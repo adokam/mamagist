@@ -7,18 +7,18 @@ import { Menu } from "lucide-react";
 
 import { PrimaryButton } from "@/components/Buttons";
 import { LoadError } from "@/components/LoadError";
+import { LogoMark } from "@/components/Logo";
 import { TextInput } from "@/components/TextInput";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FormError } from "@/features/auth/FormField";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { cn } from "@/lib/utils";
 
-import { chipsForStage } from "./chips";
 import { applyReplyToChatList } from "./chatListUpdates";
 import { DebbyMenuPanel } from "./DebbyMenuPanel";
 import type { ChatRow } from "./debbyChats";
 import { isFirstReplyMove } from "./debbyChatView";
-import { MAX_MESSAGE_LENGTH, SHOW_COUNTER_AFTER } from "./debbyText";
+import { MAX_MESSAGE_LENGTH, SHOW_COUNTER_AFTER, startGreeting } from "./debbyText";
 import { useDebbyChat, type ChatItem } from "./useDebbyChat";
 import { CHAT_LIST_PAGE_SIZE, useDebbyChatList } from "./useDebbyChatList";
 import { useKeyboardViewport } from "./useKeyboardViewport";
@@ -71,14 +71,6 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const keepPosition = useRef<number | null>(null);
 
-  const last = chat.items[chat.items.length - 1];
-  const showChips =
-    chat.status === "ready" &&
-    !chat.sending &&
-    !chat.limited &&
-    last?.from === "debby" &&
-    !last.pending;
-
   // Newest message in view after every change; keep her place when earlier messages are added.
   useLayoutEffect(() => {
     const box = scrollRef.current;
@@ -89,7 +81,7 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
     } else {
       box.scrollTop = box.scrollHeight;
     }
-  }, [chat.items, chat.status, showChips, keyboard?.height]);
+  }, [chat.items, chat.status, keyboard?.height]);
 
   // Switching chats resets the input text and the scroll position. The chat
   // itself resets in useDebbyChat; the draft and the scroll position live
@@ -122,11 +114,8 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
     if (chat.send(draft)) setDraft("");
   };
 
-  // A new chat has no messages of its own — only the first greeting, which
-  // is not a message. (After the greeting is removed, this is just an empty
-  // list; every() on an empty list is true, so the check still holds.)
-  const isEmptyNewChat =
-    chatId === null && !chat.sending && chat.items.every((item) => item.id === "welcome");
+  // A new chat has no messages of its own, so an empty list means an empty chat.
+  const isEmptyNewChat = chatId === null && !chat.sending && chat.items.length === 0;
 
   // New chat from the menu panel (which closes itself first). Already in an
   // empty new chat: nothing to do. Already on /debby with messages: reset
@@ -198,6 +187,20 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
           <LoadError onRetry={chat.retryLoad} />
         ) : chat.status === "loading" ? (
           <ChatSkeleton />
+        ) : chat.items.length === 0 && !chat.gone ? (
+          // The start screen is not a message and is never saved: the logo
+          // mark, the greeting for this time of day in her time zone, and
+          // the note that Debby is an AI guide, not a doctor. It disappears
+          // as soon as she sends her first message.
+          <div className="flex min-h-full flex-col items-center justify-center px-6 py-8 text-center">
+            <LogoMark />
+            <p className="mt-5 text-center text-[26px] leading-snug font-bold text-foreground">
+              {startGreeting(chat.fullName, chat.timezone)}
+            </p>
+            <p className="mt-2 text-center text-[13px] text-muted">
+              Debby is an AI guide, not a doctor.
+            </p>
+          </div>
         ) : (
           <div className="space-y-3">
             {chat.canLoadEarlier ? (
@@ -229,21 +232,6 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
                 >
                   Start a new chat
                 </button>
-              </div>
-            ) : null}
-
-            {showChips ? (
-              <div className="flex flex-wrap gap-2">
-                {chipsForStage(chat.stage).map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => chat.send(chip)}
-                    className="h-10 rounded-full border-[1.5px] border-primary bg-transparent px-4 text-sm font-medium text-foreground"
-                  >
-                    {chip}
-                  </button>
-                ))}
               </div>
             ) : null}
           </div>

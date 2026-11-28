@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { guideLine, welcomeText } from "./debbyText";
+import { guideLine, startGreeting } from "./debbyText";
 
 const base = {
   full_name: "Ada Obi",
@@ -38,16 +38,48 @@ describe("guideLine", () => {
   });
 });
 
-describe("welcomeText", () => {
-  it("uses her first name only", () => {
-    expect(welcomeText("Ada Obi", "pregnant")).toBe(
-      "Hello Ada. I am Debby, your pregnancy guide. I am an AI, not a doctor. Tell me how you feel today.",
+describe("startGreeting", () => {
+  it("says Morning before 12:00 in her time zone", () => {
+    // 09:00 in Lagos.
+    expect(startGreeting("Ada Obi", "Africa/Lagos", new Date("2026-11-28T08:00:00Z"))).toBe(
+      "Morning, Ada. How are you feeling?",
     );
   });
 
-  it("uses the new mothers wording for new mother and breastfeeding", () => {
-    expect(welcomeText("Ada", "breastfeeding")).toBe(
-      "Hello Ada. I am Debby, your guide for new mothers. I am an AI, not a doctor. Tell me how you feel today.",
+  it("says Afternoon from 12:00 and before 17:00", () => {
+    // 12:00 in Lagos is the first afternoon minute.
+    expect(startGreeting("Ada Obi", "Africa/Lagos", new Date("2026-11-28T11:00:00Z"))).toBe(
+      "Afternoon, Ada. How are you feeling?",
+    );
+    // 16:59 in Lagos.
+    expect(startGreeting("Ada Obi", "Africa/Lagos", new Date("2026-11-28T15:59:00Z"))).toBe(
+      "Afternoon, Ada. How are you feeling?",
+    );
+  });
+
+  it("says Evening from 17:00", () => {
+    // 17:00 in Lagos.
+    expect(startGreeting("Ada Obi", "Africa/Lagos", new Date("2026-11-28T16:00:00Z"))).toBe(
+      "Evening, Ada. How are you feeling?",
+    );
+  });
+
+  it("uses her time zone, not the phone's", () => {
+    // 13:00 UTC is 14:00 in Lagos (Afternoon) but 08:00 in New York (Morning).
+    expect(startGreeting("Ada", "Africa/Lagos", new Date("2026-11-28T13:00:00Z"))).toBe(
+      "Afternoon, Ada. How are you feeling?",
+    );
+    expect(startGreeting("Ada", "America/New_York", new Date("2026-11-28T13:00:00Z"))).toBe(
+      "Morning, Ada. How are you feeling?",
+    );
+  });
+
+  it("leaves out the name and the comma when there is no name", () => {
+    expect(startGreeting(null, "Africa/Lagos", new Date("2026-11-28T16:00:00Z"))).toBe(
+      "Evening. How are you feeling?",
+    );
+    expect(startGreeting("  ", "Africa/Lagos", new Date("2026-11-28T08:00:00Z"))).toBe(
+      "Morning. How are you feeling?",
     );
   });
 });

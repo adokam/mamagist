@@ -16,7 +16,7 @@ import {
   shouldResetChatView,
 } from "./debbyChatView";
 import type { DebbyReplyState } from "./debbyResponse";
-import { guideLine, MAX_MESSAGE_LENGTH, welcomeText } from "./debbyText";
+import { guideLine, MAX_MESSAGE_LENGTH } from "./debbyText";
 
 const HISTORY_PAGE = 50;
 
@@ -182,20 +182,7 @@ export function useDebbyChat(
             pending: false,
           },
     );
-    const welcome: ChatItem[] =
-      saved.length === 0
-        ? [
-            {
-              id: "welcome",
-              from: "debby",
-              text: welcomeText(profile.data.full_name, profile.data.stage),
-              tone: "normal",
-              retryMessage: null,
-              pending: false,
-            },
-          ]
-        : [];
-    return [...welcome, ...saved, ...local];
+    return [...saved, ...local];
   }, [profile.data, history.data, local, chatId]);
 
   /**
@@ -298,7 +285,6 @@ export function useDebbyChat(
       if (history.isError) void history.refetch();
     },
     guide,
-    stage: profile.data?.stage ?? null,
     /** Her full name, for the menu avatar. Null until the profile loads. */
     fullName: profile.data?.full_name ?? null,
     /** Her time zone, for grouping chats into Today, Yesterday, Earlier. */

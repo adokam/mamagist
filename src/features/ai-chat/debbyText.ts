@@ -1,4 +1,4 @@
-// Header line and first message. Pure functions.
+// Header line and start-screen greeting. Pure functions.
 import { homeCard, weeksAndDays } from "@/features/home/homeSummary";
 import type { CalendarDate } from "@/features/pregnancy-calculator/calendarDate";
 import type { LifeStage, ProfileSummary } from "@/features/profile/privateProfile";
@@ -19,10 +19,38 @@ export function guideLine(profile: ProfileSummary, today: CalendarDate): string 
     : "Your pregnancy guide";
 }
 
-/** Debby's first message when there is no history. Not saved. First name only. */
-export function welcomeText(fullName: string | null, stage: LifeStage | null): string {
-  const first = (fullName ?? "").trim().split(/\s+/)[0] ?? "";
-  const hello = first ? `Hello ${first}.` : "Hello.";
-  const guide = isNewMother(stage) ? "your guide for new mothers" : "your pregnancy guide";
-  return `${hello} I am Debby, ${guide}. I am an AI, not a doctor. Tell me how you feel today.`;
+/** Her first name only, for greetings. */
+function firstName(fullName: string | null | undefined): string {
+  return (fullName ?? "").trim().split(/\s+/)[0] ?? "";
+}
+
+/** The hour of the day (0-23) in her time zone. */
+export function hourInTimeZone(
+  timeZone: string | null | undefined,
+  now: Date = new Date(),
+): number {
+  return Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: timeZone ?? undefined,
+      hour: "numeric",
+      hourCycle: "h23",
+    }).format(now),
+  );
+}
+
+/**
+ * The start-screen greeting: "Morning, Ada. How are you feeling?" before
+ * 12:00, "Afternoon, ..." before 17:00, "Evening, ..." from 17:00, in her
+ * time zone. No name and no comma when there is no name. Not a message and
+ * never saved — it only shows while the chat is empty.
+ */
+export function startGreeting(
+  fullName: string | null | undefined,
+  timeZone: string | null | undefined,
+  now: Date = new Date(),
+): string {
+  const first = firstName(fullName);
+  const hour = hourInTimeZone(timeZone, now);
+  const part = hour < 12 ? "Morning" : hour < 17 ? "Afternoon" : "Evening";
+  return first ? `${part}, ${first}. How are you feeling?` : `${part}. How are you feeling?`;
 }
