@@ -10,6 +10,11 @@ import { supabase } from "@/integrations/supabase/client";
 
 import { askDebby } from "./debbyApi";
 import { debbySupabase } from "./debbyChats";
+import {
+  effectiveSendChatId,
+  shouldApplyReply,
+  shouldResetChatView,
+} from "./debbyChatView";
 import type { DebbyReplyState } from "./debbyResponse";
 import { guideLine, MAX_MESSAGE_LENGTH, welcomeText } from "./debbyText";
 
@@ -68,7 +73,7 @@ type HistoryRow = {
  */
 export function useDebbyChat(
   chatId: string | null,
-  onReply?: (state: DebbyReplyState) => void,
+  onReply?: (state: DebbyReplyState, appliesToOpenChat: boolean) => void,
 ) {
   const { user } = useAuth();
   const userId = user?.id ?? "";
@@ -108,23 +113,56 @@ export function useDebbyChat(
   const [sending, setSending] = useState(false);
   const [limitDay, setLimitDay] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
-  const sendingRef = useRef(false);
+  /** Chats with a reply still on its way. One per chat: a second send for
+      the same chat waits, but switching chats never blocks the new chat. */
+  const inFlightRef = useRef(new Set<string | null>());
   const nextId = useRef(0);
   const todayRef = useRef(today);
   todayRef.current = today;
   const onReplyRef = useRef(onReply);
   onReplyRef.current = onReply;
+  const chatIdRef = useRef(chatId);
+  chatIdRef.current = chatId;
+  /** The chat the first reply just created for a new chat, before the
+      address has changed to it. Later sends reuse it (see send). */
+  const createdChatIdRef = useRef<string | null>(null);
+  /** Bumped whenever this view is reset, so a reply still on its way from
+      the old view cannot touch the new one. */
+  const generationRef = useRef(0);
 
-  // Opening another chat starts it fresh: drop this chat's unsaved bubbles
-  // and the gone flag. (Adjusting state during render, the React pattern
-  // for resetting state when a prop changes.)
+  // Opening another chat starts it fresh: drop this chat's unsaved bubbles,
+  // the gone and limit flags, and any in-flight send state. The one change
+  // that is not a switch — the first reply of a new chat moving the address
+  // to its chat id — only drops the unsaved bubbles, because the same
+  // messages come back from history, which the function saved before
+  // replying; the limit and gone flags belong to this conversation and stay.
+  // (Adjusting state during render, the React pattern for resetting state
+  // when a prop changes.)
   const [chatKey, setChatKey] = useState(chatId);
   if (chatKey !== chatId) {
     setChatKey(chatId);
     setLocal([]);
+    if (shouldResetChatView(chatKey, chatId, createdChatIdRef.current)) {
+      setGone(false);
+      setLimitDay(null);
+      inFlightRef.current.clear();
+      setSending(false);
+      generationRef.current += 1;
+    }
+    createdChatIdRef.current = null;
+  }
+
+  /** Reset this view without navigating (New chat while already on /debby
+      with messages). Invalidates any reply still on its way. */
+  const resetView = useCallback(() => {
+    setLocal([]);
     setGone(false);
     setLimitDay(null);
-  }
+    inFlightRef.current.clear();
+    setSending(false);
+    generationRef.current += 1;
+    createdChatIdRef.current = null;
+  }, []);
 
   const limited = limitDay !== null && limitDay === today;
 
@@ -168,10 +206,17 @@ export function useDebbyChat(
     (raw: string, retryOf?: string): boolean => {
       const message = raw.trim();
       if (!message || message.length > MAX_MESSAGE_LENGTH) return false;
-      if (sendingRef.current || limited || !userId) return false;
+      if (limited || !userId) return false;
+      // One new chat per conversation: a message sent while the first reply
+      // is still on its way reuses the chat the reply already created.
+      const target = effectiveSendChatId(chatId, createdChatIdRef.current);
+      // A send is already on its way for this chat: do not send the same
+      // message twice, and never start a second new chat for it.
+      if (inFlightRef.current.has(target)) return false;
 
-      sendingRef.current = true;
+      inFlightRef.current.add(target);
       setSending(true);
+      const generationAtSend = generationRef.current;
       const pendingId = `local-${nextId.current++}`;
       const herId = `local-${nextId.current++}`;
       setLocal((current) => [
@@ -188,26 +233,50 @@ export function useDebbyChat(
         },
       ]);
 
-      void askDebby(message, chatId).then((state) => {
-        setLocal((current) =>
-          current.map((item) =>
-            item.id === pendingId
-              ? {
-                  id: pendingId,
-                  from: "debby",
-                  text: state.text,
-                  tone: state.tone,
-                  retryMessage: state.showRetry ? message : null,
-                  pending: false,
-                }
-              : item,
-          ),
+      void askDebby(message, target).then((state) => {
+        // The view belongs to the open chat — or, for a new chat whose first
+        // reply already created one, to that created chat, before the
+        // address has changed to it.
+        const viewChatId = chatIdRef.current ?? createdChatIdRef.current;
+        // The reply belongs to the chat it was sent from. If she has since
+        // switched chats, or reset this view, it must not touch this chat's
+        // bubbles, limit or gone state — it is saved in its own chat and
+        // shows when she opens that chat. The menu list still needs it (a
+        // new chat joins the top, any other reply moves its chat to the
+        // top), and the address change only happens when the open chat is
+        // still the new chat this reply belongs to.
+        const applies = shouldApplyReply(
+          target,
+          viewChatId,
+          generationAtSend,
+          generationRef.current,
         );
-        if (state.limitReached) setLimitDay(todayRef.current);
-        if (state.kind === "gone") setGone(true);
-        onReplyRef.current?.(state);
-        sendingRef.current = false;
-        setSending(false);
+        if (applies) {
+          // Remember the chat the first reply created, before the list
+          // update and the address change, so later sends reuse it. Only
+          // for a reply that belongs to this view: a late reply from an
+          // abandoned new chat must not claim this view's next sends.
+          if (target === null && state.chatId) createdChatIdRef.current = state.chatId;
+          setLocal((current) =>
+            current.map((item) =>
+              item.id === pendingId
+                ? {
+                    id: pendingId,
+                    from: "debby",
+                    text: state.text,
+                    tone: state.tone,
+                    retryMessage: state.showRetry ? message : null,
+                    pending: false,
+                  }
+                : item,
+            ),
+          );
+          if (state.limitReached) setLimitDay(todayRef.current);
+          if (state.kind === "gone") setGone(true);
+        }
+        onReplyRef.current?.(state, applies);
+        inFlightRef.current.delete(target);
+        setSending(inFlightRef.current.size > 0);
       });
       return true;
     },
@@ -243,5 +312,7 @@ export function useDebbyChat(
     limited,
     gone,
     send,
+    /** Reset this view without navigating (New chat while already on /debby). */
+    resetView,
   } as const;
 }

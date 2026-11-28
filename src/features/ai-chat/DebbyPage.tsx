@@ -17,6 +17,7 @@ import { chipsForStage } from "./chips";
 import { applyReplyToChatList } from "./chatListUpdates";
 import { DebbyMenuPanel } from "./DebbyMenuPanel";
 import type { ChatRow } from "./debbyChats";
+import { isFirstReplyMove } from "./debbyChatView";
 import { MAX_MESSAGE_LENGTH, SHOW_COUNTER_AFTER } from "./debbyText";
 import { useDebbyChat, type ChatItem } from "./useDebbyChat";
 import { CHAT_LIST_PAGE_SIZE, useDebbyChatList } from "./useDebbyChatList";
@@ -28,10 +29,16 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const userId = user?.id ?? "";
-  const chat = useDebbyChat(chatId, (state) => {
+  /** The chat the first reply just created for a new chat, so the address
+      change that follows is recognised as a move, not a switch. */
+  const createdRef = useRef<string | null>(null);
+  const chat = useDebbyChat(chatId, (state, appliesToOpenChat) => {
     // First reply of a new chat: the function created the chat. Move to its
     // address without adding a history entry, so a refresh keeps the chat.
-    if (chatId === null && state.chatId) {
+    // Only when the reply belongs to the chat still open — a late reply
+    // from a chat she has left must not move her there.
+    if (appliesToOpenChat && chatId === null && state.chatId) {
+      createdRef.current = state.chatId;
       void navigate({
         to: "/debby/$chatId",
         params: { chatId: state.chatId },
@@ -84,6 +91,26 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
     }
   }, [chat.items, chat.status, showChips, keyboard?.height]);
 
+  // Switching chats resets the input text and the scroll position. The chat
+  // itself resets in useDebbyChat; the draft and the scroll position live
+  // here. The first reply moving the address to its chat id is not a
+  // switch: the draft is already empty (sending cleared it) and the
+  // messages stay. Runs after the scroll effect above, so the new chat's
+  // messages still end up in view once they load.
+  const prevChatIdRef = useRef(chatId);
+  useLayoutEffect(() => {
+    if (prevChatIdRef.current !== chatId) {
+      const movedFrom = prevChatIdRef.current;
+      prevChatIdRef.current = chatId;
+      const continuation = isFirstReplyMove(movedFrom, chatId, createdRef.current);
+      createdRef.current = null;
+      if (!continuation) {
+        setDraft("");
+        if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      }
+    }
+  }, [chatId]);
+
   const loadEarlier = () => {
     const box = scrollRef.current;
     keepPosition.current = box ? box.scrollHeight - box.scrollTop : null;
@@ -93,6 +120,27 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (chat.send(draft)) setDraft("");
+  };
+
+  // A new chat has no messages of its own — only the first greeting, which
+  // is not a message. (After the greeting is removed, this is just an empty
+  // list; every() on an empty list is true, so the check still holds.)
+  const isEmptyNewChat =
+    chatId === null && !chat.sending && chat.items.every((item) => item.id === "welcome");
+
+  // New chat from the menu panel (which closes itself first). Already in an
+  // empty new chat: nothing to do. Already on /debby with messages: reset
+  // this view without navigating, since the address is already /debby.
+  // Otherwise go to /debby, which resets the view through the chat change.
+  const handleNewChat = () => {
+    if (chatId === null) {
+      if (isEmptyNewChat) return;
+      chat.resetView();
+      setDraft("");
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      return;
+    }
+    void navigate({ to: "/debby" });
   };
 
   const inputOff = chat.sending || chat.limited || chat.gone || chat.status !== "ready";
@@ -244,7 +292,7 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
         loadingMore={chatList.loadingMore}
         onLoadMore={chatList.loadMore}
         onSelectChat={(id) => void navigate({ to: "/debby/$chatId", params: { chatId: id } })}
-        onNewChat={() => void navigate({ to: "/debby" })}
+        onNewChat={handleNewChat}
         onProfile={() => void navigate({ to: "/profile" })}
       />
     </>
