@@ -1,7 +1,18 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronRight, Loader2 } from "lucide-react";
-import { useState } from "react";
+import {
+  Baby,
+  CalendarDays,
+  ChevronRight,
+  Download,
+  FileText,
+  Loader2,
+  MapPin,
+  Settings,
+  ShieldCheck,
+  User,
+} from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { OutlineButton, PrimaryButton } from "@/components/Buttons";
 import { SurfaceCard, LineCard } from "@/components/Cards";
@@ -14,7 +25,7 @@ import { TextInput } from "@/components/TextInput";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { FormError, FormField } from "@/features/auth/FormField";
-import { homeCard, weeksAndDays } from "@/features/home/homeSummary";
+import { homeCard, trimesterName, weeksAndDays } from "@/features/home/homeSummary";
 import {
   daysBetween,
   formatCalendarDate,
@@ -46,7 +57,7 @@ type FullProfile = {
 };
 
 export function ProfilePage() {
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
   const userId = user?.id ?? "";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -108,17 +119,41 @@ export function ProfilePage() {
       due_date: data.due_date,
       stage: data.stage,
       baby_birth_date: data.baby_birth_date,
+      timezone: null,
     },
     today,
   );
+  const displayName = data.full_name?.trim() ? data.full_name : "Hello";
+  const initial = displayName[0]?.toUpperCase() ?? "?";
+  const stageLabel = data.stage ? STAGE_LABELS[data.stage] : null;
 
   async function refresh() {
     await queryClient.invalidateQueries({ queryKey: privateProfileKey(userId) });
   }
 
+  async function onLogOut() {
+    await signOut();
+    await navigate({ to: "/login", replace: true });
+  }
+
   return (
     <main className="page-shell">
-      <PageHeader title="Profile" />
+      <div className="flex flex-col items-center text-center">
+        <span
+          aria-hidden
+          className="grid h-[84px] w-[84px] place-items-center rounded-full bg-primary text-[32px] font-extrabold text-primary-contrast"
+        >
+          {initial}
+        </span>
+        <h1 className="mt-3 text-2xl leading-tight font-extrabold text-foreground">
+          {displayName}
+        </h1>
+        {stageLabel ? (
+          <span className="mt-2 inline-flex rounded-full bg-accent px-3 py-1 text-[13px] font-bold text-ink">
+            {stageLabel}
+          </span>
+        ) : null}
+      </div>
 
       {editing ? (
         <EditDetails
@@ -131,80 +166,161 @@ export function ProfilePage() {
           onCancel={() => setEditing(false)}
         />
       ) : (
-        <div className="mt-4 space-y-3">
+        <div className="mt-6 space-y-3.5">
           <SurfaceCard>
-            <p className="text-[20px] leading-tight font-extrabold text-foreground">
-              {data.full_name?.trim() ? data.full_name : "Hello"}
-            </p>
             {card.kind === "pregnancy" ? (
               <>
-                <p className="mt-2 text-[32px] leading-tight font-extrabold tracking-tight text-foreground">
+                <p className="text-[20px] leading-tight font-extrabold text-foreground">
                   {weeksAndDays(card.age)}
                 </p>
                 <p className="mt-1 text-base text-foreground">
-                  Due {formatCalendarDate(card.dueDate)}
+                  {trimesterName(card.age.trimester)} · Due {formatCalendarDate(card.dueDate)}
                 </p>
+                <OutlineButton
+                  type="button"
+                  className="mt-4"
+                  onClick={() => void navigate({ to: "/pregnancy-date" })}
+                >
+                  Edit date
+                </OutlineButton>
               </>
             ) : card.kind === "baby" && data.baby_birth_date ? (
-              <p className="mt-2 text-base text-foreground">
+              <p className="text-base leading-relaxed text-foreground">
                 Baby born {formatCalendarDate(parseIsoDate(data.baby_birth_date) ?? today)}
               </p>
             ) : (
-              <p className="mt-2 text-base leading-relaxed text-foreground">
-                Add your last period or due date to see your week.
-              </p>
+              <>
+                <p className="text-base leading-relaxed text-foreground">
+                  Add your last period or due date to see your week.
+                </p>
+                <OutlineButton
+                  type="button"
+                  className="mt-4"
+                  onClick={() => void navigate({ to: "/pregnancy-date" })}
+                >
+                  Edit date
+                </OutlineButton>
+              </>
             )}
-            <OutlineButton
-              type="button"
-              className="mt-4"
-              onClick={() => void navigate({ to: "/pregnancy-date" })}
-            >
-              Edit date
-            </OutlineButton>
           </SurfaceCard>
 
           <LineCard>
-            <DetailRow label="Stage" value={data.stage ? STAGE_LABELS[data.stage] : null} />
-            <DetailRow label="State" value={data.state} />
-            <DetailRow
-              label="First baby"
-              value={data.first_baby === null ? null : data.first_baby ? "Yes" : "No"}
+            <h2 className="text-[20px] leading-tight font-extrabold text-foreground">
+              Your details
+            </h2>
+            <div className="mt-1">
+              <DetailRow
+                icon={<User className="h-5 w-5" aria-hidden />}
+                label="Stage"
+                value={stageLabel}
+              />
+              <DetailRow
+                icon={<MapPin className="h-5 w-5" aria-hidden />}
+                label="State"
+                value={data.state}
+              />
+              <DetailRow
+                icon={<Baby className="h-5 w-5" aria-hidden />}
+                label="First baby"
+                value={data.first_baby === null ? null : data.first_baby ? "Yes" : "No"}
+              />
+              {data.baby_birth_date ? (
+                <DetailRow
+                  icon={<CalendarDays className="h-5 w-5" aria-hidden />}
+                  label="Baby's birth date"
+                  value={formatCalendarDate(parseIsoDate(data.baby_birth_date) ?? today)}
+                />
+              ) : null}
+            </div>
+          </LineCard>
+          <PrimaryButton type="button" onClick={() => setEditing(true)}>
+            Edit details
+          </PrimaryButton>
+
+          <LineCard>
+            <LinkRow
+              to="/settings"
+              icon={<Settings className="h-5 w-5" aria-hidden />}
+              label="Settings"
             />
-            <DetailRow
-              label="Baby's birth date"
-              value={
-                data.baby_birth_date
-                  ? formatCalendarDate(parseIsoDate(data.baby_birth_date) ?? today)
-                  : null
-              }
+            <LinkRow
+              to="/install"
+              icon={<Download className="h-5 w-5" aria-hidden />}
+              label="Install the app"
             />
-            <PrimaryButton type="button" className="mt-4" onClick={() => setEditing(true)}>
-              Edit details
-            </PrimaryButton>
+            <LinkRow
+              to="/privacy"
+              icon={<ShieldCheck className="h-5 w-5" aria-hidden />}
+              label="Privacy policy"
+            />
+            <LinkRow
+              to="/terms"
+              icon={<FileText className="h-5 w-5" aria-hidden />}
+              label="Terms of use"
+            />
           </LineCard>
 
-          <Link
-            to="/settings"
-            className="block rounded-[20px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <LineCard className="flex items-center justify-between gap-3">
-              <span className="text-base font-bold text-foreground">Settings</span>
-              <ChevronRight className="h-6 w-6 shrink-0 text-foreground" aria-hidden />
-            </LineCard>
-          </Link>
+          <OutlineButton type="button" onClick={() => void onLogOut()}>
+            Log out
+          </OutlineButton>
         </div>
       )}
     </main>
   );
 }
 
-function DetailRow({ label, value }: { label: string; value: string | null }) {
-  if (!value) return null;
+function DetailRow({
+  icon,
+  label,
+  value,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string | null;
+}) {
   return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-border py-2 last:border-b-0 last:pb-0 first:pt-0">
-      <span className="text-[15px] font-semibold text-foreground">{label}</span>
-      <span className="text-base font-bold text-foreground">{value}</span>
+    <div className="flex items-center gap-3 border-b border-line py-3 last:border-b-0 last:pb-0">
+      <span
+        aria-hidden
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface text-foreground"
+      >
+        {icon}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-semibold text-muted">{label}</p>
+        {value ? (
+          <p className="text-base font-bold text-foreground">{value}</p>
+        ) : (
+          <p className="text-base text-muted">Not set</p>
+        )}
+      </div>
     </div>
+  );
+}
+
+function LinkRow({
+  to,
+  icon,
+  label,
+}: {
+  to: "/settings" | "/install" | "/privacy" | "/terms";
+  icon: ReactNode;
+  label: string;
+}) {
+  return (
+    <Link
+      to={to}
+      className="flex items-center gap-3 border-b border-line py-3 first:pt-0 last:border-b-0 last:pb-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <span
+        aria-hidden
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface text-foreground"
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1 text-base font-bold text-foreground">{label}</span>
+      <ChevronRight className="h-6 w-6 shrink-0 text-foreground" aria-hidden />
+    </Link>
   );
 }
 
