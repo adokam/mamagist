@@ -7,6 +7,7 @@ import { OutlineButton } from "@/components/Buttons";
 import { LineCard } from "@/components/Cards";
 import { LoadError } from "@/components/LoadError";
 import { PageHeader } from "@/components/PageHeader";
+import { TextInput } from "@/components/TextInput";
 import { clearDebbyMemory } from "@/features/ai-chat/debbyMemory";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { FormError } from "@/features/auth/FormField";
@@ -16,9 +17,11 @@ import {
 } from "@/features/profile/privateProfile";
 import { friendlySaveError } from "@/features/profile/saveError";
 import { supabase } from "@/integrations/supabase/client";
+import { CONTACT_EMAIL } from "@/legal/legalInfo";
 import { cn } from "@/lib/utils";
 
 import { useDarkMode } from "./darkMode";
+import { canDeleteAccount, deleteMyAccount } from "./deleteAccount";
 
 /** "09:30:00" from the database -> "09:30" for the time input. */
 function shortTime(value: string | null): string {
@@ -55,6 +58,10 @@ export function SettingsPage() {
   const [clearing, setClearing] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
   const [clearedNote, setClearedNote] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     if (reminders.data && !loaded) {
@@ -100,6 +107,26 @@ export function SettingsPage() {
     } finally {
       setClearing(false);
     }
+  }
+
+  async function onDeleteAccount() {
+    if (!canDeleteAccount(confirmText) || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    const result = await deleteMyAccount();
+    if (result.ok) {
+      try {
+        await signOut();
+      } catch {
+        // Ignore sign out errors — the account is already gone.
+      }
+      await navigate({ to: "/login", state: { accountDeleted: true }, replace: true });
+      return;
+    }
+    setDeleteError(
+      `We could not delete your account. Please try again, or write to ${CONTACT_EMAIL}.`,
+    );
+    setDeleting(false);
   }
 
   return (
@@ -210,6 +237,21 @@ export function SettingsPage() {
               Log out
             </OutlineButton>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteError(null);
+              setConfirmText("");
+              setDeleteOpen(true);
+            }}
+            className="block w-full rounded-[20px] text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <div className="flex items-center justify-between gap-3 rounded-[20px] border-2 border-alert-border bg-alert p-4 shadow-[0_1px_2px_rgb(0_0_0/0.05),0_6px_20px_rgb(0_0_0/0.05)]">
+              <span className="text-base font-bold text-foreground">Delete my account</span>
+              <ChevronRight className="h-6 w-6 shrink-0 text-foreground" aria-hidden />
+            </div>
+          </button>
         </div>
       )}
 
@@ -243,6 +285,59 @@ export function SettingsPage() {
                 type="button"
                 onClick={() => setClearOpen(false)}
                 disabled={clearing}
+                className="flex h-11 flex-1 items-center justify-center rounded-full border-2 border-primary text-base font-bold text-primary disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {deleteOpen ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 px-6">
+          <div
+            role="dialog"
+            aria-label="Delete your account"
+            className="w-full max-w-[340px] rounded-[20px] bg-card p-5 shadow-xl"
+          >
+            <p className="text-[18px] font-extrabold text-ink">Delete your account?</p>
+            <p className="mt-2 text-[15px] leading-relaxed text-foreground">
+              This permanently deletes your account, your pregnancy details, your chats,
+              your checklist history, and Debby&apos;s notes. This cannot be undone. Type
+              DELETE to confirm.
+            </p>
+            <div className="mt-3">
+              <TextInput
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                maxLength={6}
+                disabled={deleting}
+                aria-label="Type DELETE to confirm"
+                placeholder="DELETE"
+              />
+            </div>
+            {deleteError ? (
+              <div className="mt-2">
+                <FormError message={deleteError} />
+              </div>
+            ) : null}
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => void onDeleteAccount()}
+                disabled={!canDeleteAccount(confirmText) || deleting}
+                className="flex h-11 flex-1 items-center justify-center rounded-full bg-primary text-base font-bold text-primary-contrast disabled:opacity-50"
+              >
+                Delete
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteOpen(false)}
+                disabled={deleting}
                 className="flex h-11 flex-1 items-center justify-center rounded-full border-2 border-primary text-base font-bold text-primary disabled:opacity-50"
               >
                 Cancel

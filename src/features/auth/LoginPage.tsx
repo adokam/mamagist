@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { Loader2, Lock, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
@@ -15,6 +15,9 @@ import { fieldErrors, loginSchema, type LoginValues } from "./validation";
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const accountDeleted =
+    (location.state as { accountDeleted?: boolean } | null)?.accountDeleted === true;
   const [values, setValues] = useState<LoginValues>({ email: "", password: "" });
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -58,6 +61,11 @@ export function LoginPage() {
         <div className="mt-6">
           <PageHeader title="Welcome back" />
         </div>
+        {accountDeleted ? (
+          <p className="mt-3 text-base leading-relaxed font-semibold text-foreground">
+            Your account and data have been deleted.
+          </p>
+        ) : null}
 
         <form noValidate onSubmit={onSubmit} className="mt-6 flex flex-1 flex-col">
           <div className="space-y-5">
