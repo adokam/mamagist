@@ -15,7 +15,7 @@
 - `src/features/community` - Phase 2 community. For now only the notify_list waiting list.
 - `src/components` - Shared UI components; `ui/` holds base shadcn components.
 - `src/components/BottomBar.tsx` - Shared bottom bar (Home, Debby, Community, Daily, Profile). Shown on pages under the `_tabs` layout route; /login and /signup have no bar.
-- `src/legal` - Terms of use and privacy policy pages (/terms, /privacy). Draft text for now.
+- `src/legal` - Terms of use and privacy policy pages (/terms, /privacy). All legal details live in one place, `src/legal/legalInfo.ts` (company name, contact email, address, data region, backup days, last updated, court city) — both pages read those constants, so fill them in there. The legal text is a draft for review by a Nigerian lawyer before launch.
 - Route rules: signed-out visitors on /home, /debby, /community, /daily or /profile go to /login. Signed-in users on /login or /signup go to /home. /terms and /privacy are open to everyone. The bottom bar is hidden on /login, /signup, /terms and /privacy.
 - `docs/design` - The design screenshots. Every screen must match them.
 - `src/config` - App-wide constants (`constants.ts`). No secrets.
@@ -27,7 +27,7 @@
 ## Tables (row level security is on for every table)
 Every user_id / id that points to auth.users uses ON DELETE CASCADE: deleting an account deletes all her rows.
 - `profiles` - Any signed-in user can read. Only the owner can insert or update.
-- `private_profiles` - Only the owner can read, insert or update. Nobody else can read it. updated_at auto-updates.
+- `private_profiles` - Only the owner can read, insert or update. Nobody else can read it. updated_at auto-updates. Holds `health_consent_at` (when she agreed to the use of her health information, set by the signup trigger) alongside `terms_accepted_at` and `privacy_accepted_at`.
 - `user_roles` - Owner can read her own role. Only the service role can insert, update or delete.
 - `daily_tasks` - Signed-in users can read active tasks. No app writes; edited in the Supabase dashboard.
 - `task_completions` - Only the owner can read, insert and delete. One row per user, task and day.
@@ -47,6 +47,7 @@ Every user_id / id that points to auth.users uses ON DELETE CASCADE: deleting an
 
 Signup trigger `on_auth_user_created` (function `handle_new_user`, security definer, fixed search_path) creates a profiles, private_profiles and user_roles (role user) row for every new user.
 Migration `20261113100220` replaces `handle_new_user` so it also saves the signup metadata: `full_name` goes into private_profiles.full_name, and when `terms_accepted` is true, terms_accepted_at and privacy_accepted_at are set to now() on the server. The trigger, tables and policies are unchanged.
+Migration `20261129120000` (not yet run — the user runs it in the Supabase SQL Editor) adds `health_consent_at` to private_profiles and replaces `handle_new_user` again so it also sets health_consent_at to now() when the signup metadata field `health_consent` is true. The app sends `health_consent: true` in the signUp metadata (`buildSignupMetadata` in `src/features/auth/signupData.ts`); no date is ever sent from the phone.
 
 Storage bucket `avatars`: 1 MB limit, image extensions only, users can only write inside a folder named with their own user id. Currently private (see report).
 
@@ -81,7 +82,7 @@ Trimesters: 1 is up to 13 weeks 6 days. 2 is 14 weeks 0 days to 27 weeks 6 days.
 
 ## Signup flow
 
-- /signup: step 1 of 3. Name, email, password, and acceptance of the Terms and Privacy Policy.
+- /signup: step 1 of 3. Name, email, password, and two required boxes: acceptance of the Terms and Privacy Policy, and a separate consent for the use of her health information ("I agree that Mamagist can use my health information..."). The Continue button stays disabled until both are ticked. SignUp sends `health_consent: true` in the user metadata next to `full_name` and `terms_accepted`.
 - /signup/period: step 2 of 3. Last period date or due date. Saves last_period_date and due_date to private_profiles. Signed in users only.
 - /signup/details: step 3 of 3. Stage, first baby, state, and baby birth date (new mothers only). Saves to private_profiles. Signed in users only.
 
@@ -154,7 +155,7 @@ Multi-chat design (like Claude and ChatGPT, but Mamagist's own look):
 - Offline content: only generic daily task titles and the weekly tip text are kept in localStorage (`src/features/pwa/offlineCache.ts`), so Daily and Home can show what was last loaded when there is no internet.
 
 ## Settings
-- `/settings` (SettingsPage, under the bottom bar). Rows: Dark mode, Daily reminders, Reminder time, Language, Clear what Debby remembers, Install the app, Privacy policy, Terms of use, Log out.
+- `/settings` (SettingsPage, under the bottom bar). Rows: Dark mode, Daily reminders, Reminder time, Language, Clear what Debby remembers, Install the app, Privacy policy, Terms of use, Log out, Delete my account (alert tokens, below Log out). Delete my account opens a dialog that needs the exact word DELETE, then calls the `delete-account` edge function with `{ confirm: "DELETE" }` (deployed by the user in Supabase). On `{ ok: true }` she is signed out, sent to /login, and shown "Your account and data have been deleted." On failure the dialog stays open with a friendly error. The service worker never caches this call: it is a POST to an edge function (public/sw.js skips non-GET requests and all /functions/ paths).
 - Dark mode (`src/features/settings/darkMode.ts`): saved on the device in localStorage as light, dark or system; system follows the phone setting and is the default. The `.dark` class on `<html>` switches the tokens in `src/styles.css`; `initTheme` runs once in `src/routes/__root.tsx`.
 - Reminders save `reminders_enabled` and `reminder_time` to her own private_profiles row only. The screen says "Reminders will start soon." — sending is built later.
 - Language shows English with the note "Debby answers in the language you write."
