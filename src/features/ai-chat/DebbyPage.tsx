@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { InfiniteData } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Menu } from "lucide-react";
+import { Check, Menu, Mic, X } from "lucide-react";
 
 import { PrimaryButton } from "@/components/Buttons";
 import { LoadError } from "@/components/LoadError";
@@ -22,6 +22,8 @@ import { MAX_MESSAGE_LENGTH, SHOW_COUNTER_AFTER, startGreeting } from "./debbyTe
 import { useDebbyChat, type ChatItem } from "./useDebbyChat";
 import { CHAT_LIST_PAGE_SIZE, useDebbyChatList } from "./useDebbyChatList";
 import { useKeyboardViewport } from "./useKeyboardViewport";
+import { useVoiceRecorder } from "./useVoiceRecorder";
+import { appendTranscription, formatRecordSeconds } from "./voice";
 
 /** One Debby chat. chatId is the open chat, or null for a new empty chat. */
 export function DebbyPage({ chatId }: { chatId: string | null }) {
@@ -66,6 +68,13 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
   });
   const keyboard = useKeyboardViewport();
   const [draft, setDraft] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  // The mic puts the transcribed words into the input and focuses it. It
+  // never sends the message — she reads it and taps Go herself.
+  const voice = useVoiceRecorder((text) => {
+    setDraft((current) => appendTranscription(current, text));
+    inputRef.current?.focus();
+  });
   const [menuOpen, setMenuOpen] = useState(false);
   const chatList = useDebbyChatList();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -132,7 +141,8 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
     void navigate({ to: "/debby" });
   };
 
-  const inputOff = chat.sending || chat.limited || chat.gone || chat.status !== "ready";
+  const inputOff =
+    chat.sending || chat.limited || chat.gone || chat.status !== "ready" || voice.state === "transcribing";
 
   // The menu panel is a sibling of <main>, not a child of it: <main> is a
   // fixed box that ends above the bottom bar, and a panel nested inside it
@@ -242,22 +252,82 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
         <p className="mb-2 text-center text-[13px] text-foreground">
           Debby gives general guidance, not a diagnosis.
         </p>
-        <form onSubmit={submit} className="flex items-center gap-2">
-          <TextInput
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            maxLength={MAX_MESSAGE_LENGTH}
-            disabled={inputOff}
-            placeholder={chat.limited ? "Debby will be back tomorrow" : "Tell Debby how you feel"}
-            aria-label="Message to Debby"
-            enterKeyHint="send"
-            autoComplete="off"
-            className="min-w-0 flex-1 disabled:opacity-60"
-          />
-          <PrimaryButton type="submit" disabled={inputOff} className="h-12 w-12 shrink-0 px-0">
-            Go
-          </PrimaryButton>
-        </form>
+        {voice.state === "recording" ? (
+          <div className="flex h-12 items-center gap-3" role="group" aria-label="Recording">
+            <span
+              aria-hidden
+              className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-alert"
+            />
+            <span className="text-base font-bold text-foreground">
+              {formatRecordSeconds(voice.seconds)}
+            </span>
+            <span className="flex-1" aria-hidden />
+            <button
+              type="button"
+              onClick={voice.cancel}
+              aria-label="Cancel recording"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line bg-card text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <X className="h-5 w-5" aria-hidden />
+            </button>
+            <button
+              type="button"
+              onClick={voice.done}
+              aria-label="Done recording"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-primary-contrast focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <Check className="h-5 w-5" aria-hidden />
+            </button>
+          </div>
+        ) : voice.state === "transcribing" ? (
+          <div
+            className="flex h-12 items-center gap-2"
+            role="status"
+            aria-label="Writing it down"
+          >
+            <span className="text-base font-semibold text-foreground">Writing it down...</span>
+            <span className="flex gap-1" aria-hidden>
+              <span className="h-2 w-2 animate-bounce rounded-full bg-primary" />
+              <span className="h-2 w-2 animate-bounce rounded-full bg-primary [animation-delay:150ms]" />
+              <span className="h-2 w-2 animate-bounce rounded-full bg-primary [animation-delay:300ms]" />
+            </span>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="flex items-center gap-2">
+            <TextInput
+              ref={inputRef}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              maxLength={MAX_MESSAGE_LENGTH}
+              disabled={inputOff}
+              placeholder={chat.limited ? "Debby will be back tomorrow" : "Tell Debby how you feel"}
+              aria-label="Message to Debby"
+              enterKeyHint="send"
+              autoComplete="off"
+              className="min-w-0 flex-1 disabled:opacity-60"
+            />
+            {draft.trim() === "" && voice.supported ? (
+              <button
+                type="button"
+                onClick={() => void voice.start()}
+                disabled={inputOff}
+                aria-label="Record a voice message"
+                className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-primary text-primary-contrast focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+              >
+                <Mic className="h-5 w-5" aria-hidden />
+              </button>
+            ) : (
+              <PrimaryButton type="submit" disabled={inputOff} className="h-12 w-12 shrink-0 px-0">
+                Go
+              </PrimaryButton>
+            )}
+          </form>
+        )}
+        {voice.notice ? (
+          <p className="mt-1 px-5 text-[13px] text-foreground" aria-live="polite">
+            {voice.notice}
+          </p>
+        ) : null}
         {draft.length > SHOW_COUNTER_AFTER ? (
           <p className="mt-1 px-5 text-[13px] text-foreground" aria-live="polite">
             {draft.length}/{MAX_MESSAGE_LENGTH}
