@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ProfileSummary } from "@/features/profile/privateProfile";
 
-import { babyAge, babyAgeText, greeting, homeCard, weeksAndDays } from "./homeSummary";
+import { babyAge, babyAgeText, daysToGoText, greeting, homeCard, weeksAndDays } from "./homeSummary";
 
 const d = (year: number, month: number, day: number) => ({ year, month, day });
 const empty: ProfileSummary = {
@@ -11,6 +11,7 @@ const empty: ProfileSummary = {
   due_date: null,
   stage: null,
   baby_birth_date: null,
+  timezone: null,
 };
 
 describe("greeting", () => {
@@ -100,5 +101,19 @@ describe("baby card", () => {
     expect(babyAgeText({ unit: "weeks", value: 0 })).toBe("Less than 1 week old");
     expect(babyAgeText({ unit: "weeks", value: 1 })).toBe("1 week old");
     expect(babyAgeText({ unit: "months", value: 5 })).toBe("5 months old");
+  });
+});
+
+describe("daysToGoText", () => {
+  it("counts down in days, singular for one", () => {
+    expect(daysToGoText(d(2027, 2, 14), d(2027, 1, 31))).toBe("14 days to go");
+    expect(daysToGoText(d(2027, 2, 14), d(2027, 2, 13))).toBe("1 day to go");
+  });
+  it("says Due today on the due date", () => {
+    expect(daysToGoText(d(2027, 2, 14), d(2027, 2, 14))).toBe("Due today");
+  });
+  it("counts past the due date, singular for one", () => {
+    expect(daysToGoText(d(2027, 2, 14), d(2027, 2, 15))).toBe("1 day past your due date");
+    expect(daysToGoText(d(2027, 2, 14), d(2027, 2, 17))).toBe("3 days past your due date");
   });
 });

@@ -1,3 +1,4 @@
+import { Download } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 
 import { SurfaceCard } from "@/components/Cards";
@@ -11,6 +12,12 @@ export function InstallCard() {
   return (
     <SurfaceCard>
       <div className="flex items-start gap-3">
+        <span
+          aria-hidden
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-accent text-ink"
+        >
+          <Download className="h-5 w-5" />
+        </span>
         <div className="flex-1">
           <h2 className="text-[20px] leading-tight font-extrabold text-foreground">
             Install Mamagist

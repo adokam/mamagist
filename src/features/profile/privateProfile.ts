@@ -21,7 +21,7 @@ export async function updateMyPrivateProfile(userId: string, changes: PrivatePro
 
 export type ProfileSummary = Pick<
   Database["public"]["Tables"]["private_profiles"]["Row"],
-  "full_name" | "last_period_date" | "due_date" | "stage" | "baby_birth_date"
+  "full_name" | "last_period_date" | "due_date" | "stage" | "baby_birth_date" | "timezone"
 >;
 
 /** Her name, dates and stage. Used by Home and the edit date screen. */
@@ -32,12 +32,12 @@ export const profileSummaryQuery = (userId: string) =>
     queryFn: async (): Promise<ProfileSummary> => {
       const { data, error } = await supabase
         .from("private_profiles")
-        .select("full_name, last_period_date, due_date, stage, baby_birth_date")
+        .select("full_name, last_period_date, due_date, stage, baby_birth_date, timezone")
         .eq("id", userId)
         .maybeSingle();
       if (error) throw error;
       return (
-        data ?? { full_name: null, last_period_date: null, due_date: null, stage: null, baby_birth_date: null }
+        data ?? { full_name: null, last_period_date: null, due_date: null, stage: null, baby_birth_date: null, timezone: null }
       );
     },
   });

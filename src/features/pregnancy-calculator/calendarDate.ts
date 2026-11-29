@@ -48,3 +48,23 @@ export function todayInLocalTimeZone(now: Date = new Date()): CalendarDate {
 export function formatCalendarDate(d: CalendarDate): string {
   return `${d.day} ${MONTHS[d.month - 1]} ${d.year}`;
 }
+
+/** "Thursday, 27 November" in the given time zone (her time zone, or the phone's when empty or unknown). */
+export function formatDateLine(now: Date, timeZone: string | null | undefined): string {
+  const zone = timeZone?.trim();
+  const format = (tz: string | undefined) => {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      timeZone: tz,
+    }).formatToParts(now);
+    const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+    return `${get("weekday")}, ${get("day")} ${get("month")}`;
+  };
+  try {
+    return format(zone ? zone : undefined);
+  } catch {
+    return format(undefined);
+  }
+}

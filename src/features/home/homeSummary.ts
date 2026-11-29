@@ -69,6 +69,15 @@ export function homeCard(profile: ProfileSummary, today: CalendarDate): HomeCard
   };
 }
 
+/** "14 days to go", "1 day to go", "Due today", "3 days past your due date". */
+export function daysToGoText(dueDate: CalendarDate, today: CalendarDate): string {
+  const diff = daysBetween(today, dueDate);
+  if (diff > 0) return `${diff} ${diff === 1 ? "day" : "days"} to go`;
+  if (diff === 0) return "Due today";
+  const past = -diff;
+  return `${past} ${past === 1 ? "day" : "days"} past your due date`;
+}
+
 /** "26 weeks, 4 days" — always both parts, even "0 weeks, 3 days". */
 export function weeksAndDays({ weeks, days }: PregnancyAge): string {
   const w = `${weeks} ${weeks === 1 ? "week" : "weeks"}`;
