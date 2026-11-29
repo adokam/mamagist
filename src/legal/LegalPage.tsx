@@ -18,8 +18,8 @@ export function LegalPage({
   sections,
 }: {
   title: string;
-  lastUpdated?: string;
-  sections?: LegalSection[];
+  lastUpdated: string;
+  sections: LegalSection[];
 }) {
   const router = useRouter();
   const canGoBack = useCanGoBack();
@@ -39,29 +39,21 @@ export function LegalPage({
       <div className="mt-4">
         <PageHeader title={title} />
       </div>
-      {sections && lastUpdated ? (
-        <>
-          <p className="mt-3 text-base leading-relaxed text-muted">
-            Last updated: {lastUpdated}
-          </p>
-          {sections.map((section) => (
-            <section key={section.heading} className="mt-6">
-              <h2 className="text-base leading-snug font-bold text-foreground">
-                {section.heading}
-              </h2>
-              {section.paragraphs.map((paragraph, index) => (
-                <p key={index} className="mt-2 text-base leading-relaxed text-foreground">
-                  {paragraph}
-                </p>
-              ))}
-            </section>
+      <p className="mt-3 text-base leading-relaxed text-muted">
+        Last updated: {lastUpdated}
+      </p>
+      {sections.map((section) => (
+        <section key={section.heading} className="mt-6">
+          <h2 className="text-base leading-snug font-bold text-foreground">
+            {section.heading}
+          </h2>
+          {section.paragraphs.map((paragraph, index) => (
+            <p key={index} className="mt-2 text-base leading-relaxed text-foreground">
+              {paragraph}
+            </p>
           ))}
-        </>
-      ) : (
-        <p className="mt-3 text-base leading-relaxed text-foreground">
-          Draft. The final text will be added before launch.
-        </p>
-      )}
+        </section>
+      ))}
     </main>
   );
 }
