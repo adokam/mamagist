@@ -37,6 +37,12 @@ describe("privacy policy page", () => {
     expect(text).toContain("5. Debby is an AI");
     expect(text).toContain("13. Contact");
     expect(text).toContain("Mamagist is for women aged 18 and over.");
+    expect(text).toContain(
+      "Your voice, if you use the microphone. We turn it into text and we do not keep the recording.",
+    );
+    expect(text).toContain(
+      "If you use the microphone, we send your recording to Groq to turn it into text. We do not keep the recording.",
+    );
     expect(text).not.toContain("Draft. The final text will be added before launch.");
   });
 });

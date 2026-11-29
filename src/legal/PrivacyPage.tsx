@@ -24,6 +24,7 @@ const sections: LegalSection[] = [
       "Your daily checklist ticks and your reminder settings.",
       "The times when you accepted our Terms and agreed to the use of your health information.",
       "Small pieces of data stored on your phone, like your login session and your dark mode choice.",
+      "Your voice, if you use the microphone. We turn it into text and we do not keep the recording.",
     ],
   },
   {
@@ -46,7 +47,8 @@ const sections: LegalSection[] = [
   {
     heading: "5. Debby is an AI",
     paragraphs: [
-      "Debby is an AI guide. She is not a doctor. When you send a message, we send it to our AI provider, Groq, so it can write a reply. With your message we also send your first name, your pregnancy week or your baby's age, your stage, Debby's short notes about you, and your recent messages in that chat. We do not send your email, your last name, or your password. Debby can make mistakes and she cannot diagnose you. In an emergency, go to a hospital.",
+      "Debby is an AI guide. She is not a doctor. When you send a message, we send it to our AI provider, Groq, so it can write a reply. With your message we also send your first name, your pregnancy week or your baby's age, your stage, Debby's short notes about you, and your recent messages in that chat. We do not send your email, your last name, or your password. Debby can make mistakes and she cannot diagnose you.",
+      "If you use the microphone, we send your recording to Groq to turn it into text. We do not keep the recording. In an emergency, go to a hospital.",
     ],
   },
   {
