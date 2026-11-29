@@ -6,7 +6,9 @@ import { PrimaryButton } from "@/components/Buttons";
 import { AuthHero, AuthSheet, AuthSwitch } from "@/features/auth/AuthHero";
 import { PageHeader } from "@/components/PageHeader";
 import { TextInput } from "@/components/TextInput";
+import { useAuth } from "@/features/auth/AuthProvider";
 import { supabase } from "@/integrations/supabase/client";
+import { signOutMessage } from "@/config/session";
 
 import { friendlyAuthError } from "./authErrors";
 import { FormError, FormField } from "./FormField";
@@ -16,6 +18,7 @@ import { fieldErrors, loginSchema, type LoginValues } from "./validation";
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { inactivitySignedOut } = useAuth();
   const accountDeleted =
     (location.state as { accountDeleted?: boolean } | null)?.accountDeleted === true;
   const [values, setValues] = useState<LoginValues>({ email: "", password: "" });
@@ -64,6 +67,11 @@ export function LoginPage() {
         {accountDeleted ? (
           <p className="mt-3 text-base leading-relaxed font-semibold text-foreground">
             Your account and data have been deleted.
+          </p>
+        ) : null}
+        {inactivitySignedOut ? (
+          <p className="mt-3 text-base leading-relaxed font-semibold text-foreground">
+            {signOutMessage()}
           </p>
         ) : null}
 

@@ -6,6 +6,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { useToday } from "@/features/daily-checklist/useToday";
 import { parseIsoDate } from "@/features/pregnancy-calculator/calendarDate";
 import { privateProfileKey } from "@/features/profile/privateProfile";
+import { touchActivity } from "@/config/session";
 import { supabase } from "@/integrations/supabase/client";
 
 import { askDebby } from "./debbyApi";
@@ -203,6 +204,8 @@ export function useDebbyChat(
 
       inFlightRef.current.add(target);
       setSending(true);
+      // Waiting for Debby's reply counts as activity.
+      touchActivity();
       const generationAtSend = generationRef.current;
       const pendingId = `local-${nextId.current++}`;
       const herId = `local-${nextId.current++}`;
@@ -221,6 +224,7 @@ export function useDebbyChat(
       ]);
 
       void askDebby(message, target).then((state) => {
+        touchActivity();
         // The view belongs to the open chat — or, for a new chat whose first
         // reply already created one, to that created chat, before the
         // address has changed to it.

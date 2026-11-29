@@ -11,6 +11,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import { AuthProvider } from "@/features/auth/AuthProvider";
+import { InactivityWatcher } from "@/features/auth/InactivityWatcher";
 import { activePalette } from "@/config/theme";
 import { initTheme } from "@/features/settings/darkMode";
 
@@ -158,6 +159,8 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
+        {/* Warns in the last minute of inactivity, then signs her out on this phone. */}
+        <InactivityWatcher />
         {/* App column: full width on phones, centered 430px column on bigger screens. */}
         <div className="mx-auto min-h-dvh w-full max-w-[430px] bg-background">
           {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
