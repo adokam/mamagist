@@ -24,6 +24,9 @@ export const signupSchema = z.object({
     .string()
     .min(PASSWORD_MIN, `Your password needs at least ${PASSWORD_MIN} characters.`),
   acceptedTerms: z.boolean().refine((v) => v, "Please accept the Terms of Use and Privacy Policy."),
+  acceptedHealth: z
+    .boolean()
+    .refine((v) => v, "Please agree to the use of your health information."),
 });
 
 export const loginSchema = z.object({

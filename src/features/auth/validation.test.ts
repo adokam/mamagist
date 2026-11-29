@@ -7,6 +7,7 @@ const good = {
   email: "ada@example.com",
   password: "12345678",
   acceptedTerms: true,
+  acceptedHealth: true,
 };
 
 describe("signup validation", () => {
@@ -32,6 +33,18 @@ describe("signup validation", () => {
   });
   it("needs the terms box ticked", () => {
     expect(signupSchema.safeParse({ ...good, acceptedTerms: false }).success).toBe(false);
+  });
+  it("needs the health information box ticked", () => {
+    expect(signupSchema.safeParse({ ...good, acceptedHealth: false }).success).toBe(false);
+  });
+  it("needs both boxes ticked before Continue works", () => {
+    expect(
+      signupSchema.safeParse({ ...good, acceptedTerms: false, acceptedHealth: true }).success,
+    ).toBe(false);
+    expect(
+      signupSchema.safeParse({ ...good, acceptedTerms: true, acceptedHealth: false }).success,
+    ).toBe(false);
+    expect(signupSchema.safeParse(good).success).toBe(true);
   });
 });
 

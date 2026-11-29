@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { AUTH_MESSAGES, friendlyAuthError } from "./authErrors";
 import { FormError, FormField } from "./FormField";
 import { PasswordInput } from "./PasswordInput";
+import { buildSignupMetadata } from "./signupData";
 import { fieldErrors, signupSchema, type SignupValues } from "./validation";
 
 const linkClass = "font-bold underline underline-offset-4";
@@ -22,6 +23,7 @@ export function SignupPage({ onSigningUp }: { onSigningUp?: (value: boolean) => 
     email: "",
     password: "",
     acceptedTerms: false,
+    acceptedHealth: false,
   });
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -48,7 +50,7 @@ export function SignupPage({ onSigningUp }: { onSigningUp?: (value: boolean) => 
         email,
         password,
         options: {
-          data: { full_name: fullName, terms_accepted: true },
+          data: buildSignupMetadata(fullName),
           emailRedirectTo: `${window.location.origin}/signup/period`,
         },
       });
@@ -177,6 +179,22 @@ export function SignupPage({ onSigningUp }: { onSigningUp?: (value: boolean) => 
                 Privacy Policy
               </Link>
               .
+            </label>
+          </div>
+
+          <div className="flex items-start gap-3 pt-1">
+            <input
+              id="acceptedHealth"
+              type="checkbox"
+              required
+              checked={values.acceptedHealth}
+              onChange={(e) => setValues((v) => ({ ...v, acceptedHealth: e.target.checked }))}
+              className="mt-0.5 h-6 w-6 shrink-0 accent-primary"
+            />
+            <label htmlFor="acceptedHealth" className="text-base leading-snug text-foreground">
+              I agree that Mamagist can use my health information, like my pregnancy dates
+              and my chats with Debby, to guide me. I can take this back by deleting my
+              account.
             </label>
           </div>
         </div>
