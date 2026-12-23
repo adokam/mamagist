@@ -82,12 +82,16 @@ export function useDebbyChat(
   const profile = useQuery(debbyProfileQuery(userId));
   const today = useToday(profile.data?.timezone);
 
-  // Newest 50 first, then 50 older per page, for this chat only. Not
-  // refetched while open, so nothing shows twice. A new chat has no history.
+  // Newest 50 first, then 50 older per page, for this chat only. Fetches
+  // on mount once enabled: the session lives in browser storage, so the
+  // query starts disabled on the server and first client render, and a
+  // never-stale cache would keep that empty start forever. A new chat
+  // has no history.
   const history = useInfiniteQuery({
     queryKey: ["chat-messages", userId, chatId],
     enabled: Boolean(userId) && chatId !== null,
-    staleTime: Infinity,
+    staleTime: 0,
+    refetchOnMount: "always",
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
