@@ -1,7 +1,8 @@
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { House, ListChecks, MessageCircleHeart, User, Users, type LucideIcon } from "lucide-react";
 
-import { debbyTabAction } from "@/features/ai-chat/debbyChats";
+import { debbyEntryAction } from "@/features/ai-chat/debbyChats";
+import { useOpenDebby } from "@/features/ai-chat/useOpenDebby";
 import { cn } from "@/lib/utils";
 
 type BarItem = {
@@ -32,20 +33,22 @@ function SideItem({ item }: { item: BarItem }) {
 }
 
 /**
- * Debby is not a plain link: opening Debby always starts a new empty chat,
- * except when she is already on a Debby screen, where tapping it does nothing.
+ * Debby is not a plain link: opening Debby reopens her most recent chat
+ * when one exists, and a new empty chat when she has none yet. Tapping it
+ * while she is already on a Debby screen does nothing. Starting fresh is
+ * the New chat pill in the menu panel.
  */
 function DebbyItem() {
   const location = useLocation();
-  const navigate = useNavigate();
-  const active = debbyTabAction(location.pathname) === "stay";
+  const { openDebby, opening } = useOpenDebby(location.pathname);
+  const active = debbyEntryAction(location.pathname, null).kind === "stay";
   return (
     <button
       type="button"
       aria-label="Debby"
-      onClick={() => {
-        if (debbyTabAction(location.pathname) === "new-chat") void navigate({ to: "/debby" });
-      }}
+      aria-busy={opening}
+      disabled={opening}
+      onClick={openDebby}
       className={cn(
         "flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-1 text-foreground",
         active && "text-primary",

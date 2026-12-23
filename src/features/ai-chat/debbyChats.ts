@@ -77,12 +77,48 @@ export type DebbyChatDatabase = {
 export const debbySupabase = supabase as unknown as SupabaseClient<DebbyChatDatabase>;
 
 /**
- * What tapping Debby in the bottom bar should do. Opening Debby always
- * starts a new empty chat — except when she is already on a Debby screen,
- * where tapping it changes nothing.
+ * What opening Debby should do. On a Debby screen, tapping Debby changes
+ * nothing. From any other screen it reopens her most recent chat, so coming
+ * back to the app continues the conversation instead of landing in a blank
+ * new chat. With no chat yet, or when the latest chat lookup failed (null),
+ * it opens a new empty chat. Starting fresh stays explicit: the New chat
+ * pill in the menu panel.
  */
-export function debbyTabAction(currentPath: string): "stay" | "new-chat" {
-  return currentPath === "/debby" || currentPath.startsWith("/debby/")
-    ? "stay"
-    : "new-chat";
+export type DebbyEntryAction =
+  | { kind: "stay" }
+  | { kind: "open-chat"; chatId: string }
+  | { kind: "new-chat" };
+
+export function debbyEntryAction(
+  currentPath: string,
+  latestChatId: string | null,
+): DebbyEntryAction {
+  if (currentPath === "/debby" || currentPath.startsWith("/debby/")) {
+    return { kind: "stay" };
+  }
+  if (latestChatId) return { kind: "open-chat", chatId: latestChatId };
+  return { kind: "new-chat" };
+}
+
+/**
+ * The id of her most recent chat, or null when she has none or the lookup
+ * fails. Reads only the id and updated_at of her own newest chats row.
+ * No message text is read for this.
+ */
+export async function fetchLatestChatId(userId: string): Promise<string | null> {
+  if (!userId) return null;
+  try {
+    const { data, error } = await debbySupabase
+      .from("chats")
+      .select("id, updated_at")
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) return null;
+    return data?.id ?? null;
+  } catch {
+    return null;
+  }
 }

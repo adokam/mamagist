@@ -17,6 +17,7 @@ import { LoadError } from "@/components/LoadError";
 import { ProgressRing } from "@/components/ProgressRing";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { useOpenDebby } from "@/features/ai-chat/useOpenDebby";
 import { doneText } from "@/features/daily-checklist/checklistText";
 import { useDailyChecklist } from "@/features/daily-checklist/useDailyChecklist";
 import {
@@ -353,6 +354,9 @@ function ChecklistCard() {
 }
 
 function AskDebbyCard() {
+  // Same entry as the Debby bottom bar tab: reopen her most recent chat
+  // when one exists, a new empty chat when she has none yet.
+  const { openDebby, opening } = useOpenDebby("/home");
   return (
     <div className="rounded-[20px] bg-accent p-4 text-ink">
       <div className="flex items-start gap-3">
@@ -369,9 +373,12 @@ function AskDebbyCard() {
           </p>
         </div>
       </div>
-      <Link
-        to="/debby"
-        className="mt-4 flex h-[52px] items-center gap-2 rounded-full bg-card px-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      <button
+        type="button"
+        aria-busy={opening}
+        disabled={opening}
+        onClick={openDebby}
+        className="mt-4 flex h-[52px] w-full items-center gap-2 rounded-full bg-card px-4 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
         <span className="min-w-0 flex-1 truncate text-base text-muted">
           Tell Debby how you feel
@@ -382,7 +389,7 @@ function AskDebbyCard() {
         >
           <ArrowRight className="h-5 w-5" />
         </span>
-      </Link>
+      </button>
     </div>
   );
 }
