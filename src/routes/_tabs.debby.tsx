@@ -1,6 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
-
-import { DebbyPage } from "@/features/ai-chat/DebbyPage";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_tabs/debby")({
   head: () => ({
@@ -13,5 +11,5 @@ export const Route = createFileRoute("/_tabs/debby")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: () => <DebbyPage chatId={null} />,
+  component: () => <Outlet />,
 });

@@ -48,4 +48,17 @@ describe("App routing", () => {
     expect(leaf).not.toBe("/$");
     expect(leaf).not.toBe("__root__");
   });
+
+  it("opens a saved chat at /debby/<id> with that chat id", () => {
+    const router = makeRouter("/debby/chat-123");
+    const leaf = router.matchRoutes("/debby/chat-123").at(-1);
+    expect(leaf?.routeId).toBe("/_tabs/debby/$chatId");
+    expect(leaf?.params).toEqual({ chatId: "chat-123" });
+  });
+
+  it("opens a new chat at /debby", () => {
+    const router = makeRouter("/debby");
+    const leaf = router.matchRoutes("/debby").at(-1);
+    expect(leaf?.routeId).toBe("/_tabs/debby/");
+  });
 });

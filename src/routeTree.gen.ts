@@ -30,6 +30,7 @@ import { Route as CommunityCreatePostRouteImport } from './routes/community_.cre
 import { Route as SignupDetailsRouteImport } from './routes/signup_.details'
 import { Route as SignupPeriodRouteImport } from './routes/signup_.period'
 import { Route as TabsCommunityGroupsRouteImport } from './routes/_tabs.community.groups'
+import { Route as TabsDebbyIndexRouteImport } from './routes/_tabs.debby.index'
 import { Route as TabsDebbyChatIdRouteImport } from './routes/_tabs.debby.$chatId'
 import { Route as TabsCommunityGroupsGroupIdRouteImport } from './routes/_tabs.community.groups.$groupId'
 
@@ -137,6 +138,11 @@ const TabsCommunityGroupsRoute = TabsCommunityGroupsRouteImport.update({
   path: '/groups',
   getParentRoute: () => TabsCommunityRoute,
 } as any)
+const TabsDebbyIndexRoute = TabsDebbyIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => TabsDebbyRoute,
+} as any)
 const TabsDebbyChatIdRoute = TabsDebbyChatIdRouteImport.update({
   id: '/$chatId',
   path: '/$chatId',
@@ -171,6 +177,7 @@ export interface FileRoutesByFullPath {
   '/signup/period': typeof SignupPeriodRoute
   '/community/groups': typeof TabsCommunityGroupsRouteWithChildren
   '/debby/$chatId': typeof TabsDebbyChatIdRoute
+  '/debby/': typeof TabsDebbyIndexRoute
   '/community/groups/$groupId': typeof TabsCommunityGroupsGroupIdRoute
 }
 export interface FileRoutesByTo {
@@ -185,7 +192,6 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/community': typeof TabsCommunityRouteWithChildren
   '/daily': typeof TabsDailyRoute
-  '/debby': typeof TabsDebbyRouteWithChildren
   '/home': typeof TabsHomeRoute
   '/pregnancy-date': typeof TabsPregnancyDateRoute
   '/profile': typeof TabsProfileRoute
@@ -195,6 +201,7 @@ export interface FileRoutesByTo {
   '/signup/period': typeof SignupPeriodRoute
   '/community/groups': typeof TabsCommunityGroupsRouteWithChildren
   '/debby/$chatId': typeof TabsDebbyChatIdRoute
+  '/debby': typeof TabsDebbyIndexRoute
   '/community/groups/$groupId': typeof TabsCommunityGroupsGroupIdRoute
 }
 export interface FileRoutesById {
@@ -221,6 +228,7 @@ export interface FileRoutesById {
   '/signup_/period': typeof SignupPeriodRoute
   '/_tabs/community/groups': typeof TabsCommunityGroupsRouteWithChildren
   '/_tabs/debby/$chatId': typeof TabsDebbyChatIdRoute
+  '/_tabs/debby/': typeof TabsDebbyIndexRoute
   '/_tabs/community/groups/$groupId': typeof TabsCommunityGroupsGroupIdRoute
 }
 export interface FileRouteTypes {
@@ -247,6 +255,7 @@ export interface FileRouteTypes {
     | '/signup/period'
     | '/community/groups'
     | '/debby/$chatId'
+    | '/debby/'
     | '/community/groups/$groupId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -261,7 +270,6 @@ export interface FileRouteTypes {
     | '/terms'
     | '/community'
     | '/daily'
-    | '/debby'
     | '/home'
     | '/pregnancy-date'
     | '/profile'
@@ -271,6 +279,7 @@ export interface FileRouteTypes {
     | '/signup/period'
     | '/community/groups'
     | '/debby/$chatId'
+    | '/debby'
     | '/community/groups/$groupId'
   id:
     | '__root__'
@@ -296,6 +305,7 @@ export interface FileRouteTypes {
     | '/signup_/period'
     | '/_tabs/community/groups'
     | '/_tabs/debby/$chatId'
+    | '/_tabs/debby/'
     | '/_tabs/community/groups/$groupId'
   fileRoutesById: FileRoutesById
 }
@@ -464,6 +474,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TabsCommunityGroupsRouteImport
       parentRoute: typeof TabsCommunityRoute
     }
+    '/_tabs/debby/': {
+      id: '/_tabs/debby/'
+      path: '/'
+      fullPath: '/debby/'
+      preLoaderRoute: typeof TabsDebbyIndexRouteImport
+      parentRoute: typeof TabsDebbyRoute
+    }
     '/_tabs/debby/$chatId': {
       id: '/_tabs/debby/$chatId'
       path: '/$chatId'
@@ -506,10 +523,12 @@ const TabsCommunityRouteWithChildren = TabsCommunityRoute._addFileChildren(
 
 interface TabsDebbyRouteChildren {
   TabsDebbyChatIdRoute: typeof TabsDebbyChatIdRoute
+  TabsDebbyIndexRoute: typeof TabsDebbyIndexRoute
 }
 
 const TabsDebbyRouteChildren: TabsDebbyRouteChildren = {
   TabsDebbyChatIdRoute: TabsDebbyChatIdRoute,
+  TabsDebbyIndexRoute: TabsDebbyIndexRoute,
 }
 
 const TabsDebbyRouteWithChildren = TabsDebbyRoute._addFileChildren(
