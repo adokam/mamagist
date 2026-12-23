@@ -96,7 +96,6 @@ export function useDebbyChat(
       let query = debbySupabase
         .from("chat_messages")
         .select("id, role, content, safety_triggered, created_at")
-        .eq("user_id", userId)
         .eq("chat_id", chatId)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false });
