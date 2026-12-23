@@ -401,15 +401,6 @@ export function useDebbyChat(
     loadEarlierFailed:
       chatId !== null && history.forChatId === chatId && history.loadEarlierFailed,
     loadEarlier,
-    /** Temporary history diagnostic, shown only with ?debug=1. No message
-        text and no full user id. Remove once history loading is fixed. */
-    debug: {
-      userIdPresent: Boolean(userId),
-      chatId,
-      historyRows: history.rows ? history.rows.length : null,
-      historyError: history.error,
-      historyForChatId: history.forChatId,
-    },
     sending,
     limited,
     gone,

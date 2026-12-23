@@ -67,10 +67,6 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
     }
   });
   const keyboard = useKeyboardViewport();
-  // Temporary history diagnostic: only with ?debug=1 in the address.
-  const showDebug =
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("debug") === "1";
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   // The mic puts the transcribed words into the input and focuses it. It
@@ -190,12 +186,6 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
           )}
         </div>
       </header>
-
-      {showDebug ? (
-        <p className="shrink-0 px-5 py-1 text-[12px] break-all text-muted">
-          {`debug user=${chat.debug.userIdPresent ? "yes" : "no"} chat=${chat.debug.chatId ?? "null"} rows=${chat.debug.historyRows ?? "null"} error=${chat.debug.historyError ? "yes" : "no"} for=${chat.debug.historyForChatId ?? "null"}`}
-        </p>
-      ) : null}
 
       <div
         ref={scrollRef}
