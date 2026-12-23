@@ -57,6 +57,9 @@ vi.mock("./debbyChats", () => ({
   debbySupabase: {
     from: () => {
       let chatId: string | null = null;
+      let before: string | null = null;
+      let rangeFrom = 0;
+      let rangeTo = Number.MAX_SAFE_INTEGER;
       const chain: Record<string, unknown> = {};
       chain.select = () => chain;
       chain.eq = (col: string, value: unknown) => {
@@ -64,10 +67,25 @@ vi.mock("./debbyChats", () => ({
         return chain;
       };
       chain.order = () => chain;
-      chain.range = () => chain;
-      chain.lt = () => chain;
+      chain.range = (from: number, to: number) => {
+        rangeFrom = from;
+        rangeTo = to;
+        return chain;
+      };
+      chain.lt = (_col: string, value: unknown) => {
+        before = value as string;
+        return chain;
+      };
       chain.then = (resolve: (value: unknown) => void) => {
-        resolve({ data: chatId ? (historyRows[chatId] ?? []) : [], error: null });
+        const rows = [...(chatId ? (historyRows[chatId] ?? []) : [])]
+          .filter((row) => !before || row.created_at < before)
+          .sort((a, b) =>
+            a.created_at === b.created_at
+              ? b.id.localeCompare(a.id)
+              : b.created_at.localeCompare(a.created_at),
+          )
+          .slice(rangeFrom, rangeTo + 1);
+        resolve({ data: rows, error: null });
       };
       return chain;
     },
@@ -283,5 +301,30 @@ describe("useDebbyChat switching chats", () => {
       expect.objectContaining({ chatId: "chat-a" }),
       false,
     );
+  });
+
+  it("loadEarlier appends the next older page", async () => {
+    historyRows["chat-long"] = Array.from({ length: 52 }, (_, index) => ({
+      id: `m${index}`,
+      role: index % 2 === 0 ? ("user" as const) : ("assistant" as const),
+      content: `Message ${index}`,
+      safety_triggered: false,
+      created_at: new Date(Date.UTC(2026, 10, 28, 9, index)).toISOString(),
+    }));
+    const hook = renderChat("chat-long");
+    await waitFor(() => expect(hook.result.current.status).toBe("ready"));
+    expect(hook.result.current.items).toHaveLength(50);
+    expect(texts(hook.result)[0]).toBe("Message 2");
+    expect(hook.result.current.canLoadEarlier).toBe(true);
+
+    act(() => {
+      hook.result.current.loadEarlier();
+    });
+    await waitFor(() => expect(hook.result.current.items).toHaveLength(52));
+    expect(texts(hook.result)[0]).toBe("Message 0");
+    expect(texts(hook.result)[51]).toBe("Message 51");
+    expect(hook.result.current.canLoadEarlier).toBe(false);
+    expect(hook.result.current.loadingEarlier).toBe(false);
+    expect(hook.result.current.loadEarlierFailed).toBe(false);
   });
 });

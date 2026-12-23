@@ -1,6 +1,6 @@
 // Data for the Ask Debby screen. Reads only her own rows. Messages are kept in memory only.
-import { queryOptions, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { queryOptions, useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useToday } from "@/features/daily-checklist/useToday";
@@ -82,36 +82,133 @@ export function useDebbyChat(
   const profile = useQuery(debbyProfileQuery(userId));
   const today = useToday(profile.data?.timezone);
 
-  // Newest 50 first, then 50 older per page, for this chat only. Fetches
-  // on mount once enabled: the session lives in browser storage, so the
-  // query starts disabled on the server and first client render, and a
-  // never-stale cache would keep that empty start forever. A new chat
-  // has no history.
-  const history = useInfiniteQuery({
-    queryKey: ["chat-messages", userId, chatId],
-    enabled: Boolean(userId) && chatId !== null,
-    staleTime: 0,
-    refetchOnMount: "always",
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }): Promise<HistoryRow[]> => {
+  // History loads with a plain effect fetch, not React Query: live, the
+  // infinite query never sent its GET, so saved chats opened empty after
+  // refresh. Newest 50 first, then 50 older per loadEarlier, for this
+  // chat only. Rows stay newest first here; items reverses them. A new
+  // chat has no history.
+  const [history, setHistory] = useState<{
+    forChatId: string | null;
+    rows: HistoryRow[] | null;
+    error: boolean;
+    hasMore: boolean;
+    loadingEarlier: boolean;
+    loadEarlierFailed: boolean;
+  }>({
+    forChatId: chatId,
+    rows: chatId === null ? [] : null,
+    error: false,
+    hasMore: false,
+    loadingEarlier: false,
+    loadEarlierFailed: false,
+  });
+  const [historyRetry, setHistoryRetry] = useState(0);
+  /** Bumped on every history load, so a stale fetch for a chat she has
+      left cannot land in the open chat. */
+  const historyGenerationRef = useRef(0);
+
+  const fetchHistoryPage = useCallback(
+    async (forChatId: string, before: string | null): Promise<HistoryRow[]> => {
       let query = debbySupabase
         .from("chat_messages")
         .select("id, role, content, safety_triggered, created_at")
-        .eq("chat_id", chatId)
+        .eq("chat_id", forChatId)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false });
-      if (pageParam) query = query.lt("created_at", pageParam);
+      if (before) query = query.lt("created_at", before);
       query = query.range(0, HISTORY_PAGE - 1);
       const { data, error } = await query;
       if (error) throw error;
       return data ?? [];
     },
-    getNextPageParam: (last) =>
-      last.length === HISTORY_PAGE ? (last[last.length - 1]?.created_at ?? undefined) : undefined,
-  });
+    [],
+  );
+
+  useEffect(() => {
+    const generation = ++historyGenerationRef.current;
+    if (!userId || chatId === null) {
+      setHistory({
+        forChatId: chatId,
+        rows: chatId === null ? [] : null,
+        error: false,
+        hasMore: false,
+        loadingEarlier: false,
+        loadEarlierFailed: false,
+      });
+      return;
+    }
+    setHistory({
+      forChatId: chatId,
+      rows: null,
+      error: false,
+      hasMore: false,
+      loadingEarlier: false,
+      loadEarlierFailed: false,
+    });
+    let cancelled = false;
+    void fetchHistoryPage(chatId, null)
+      .then((rows) => {
+        if (cancelled || generation !== historyGenerationRef.current) return;
+        setHistory({
+          forChatId: chatId,
+          rows,
+          error: false,
+          hasMore: rows.length === HISTORY_PAGE,
+          loadingEarlier: false,
+          loadEarlierFailed: false,
+        });
+      })
+      .catch(() => {
+        if (cancelled || generation !== historyGenerationRef.current) return;
+        setHistory({
+          forChatId: chatId,
+          rows: null,
+          error: true,
+          hasMore: false,
+          loadingEarlier: false,
+          loadEarlierFailed: false,
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, chatId, historyRetry, fetchHistoryPage]);
+
+  const loadEarlier = useCallback(() => {
+    if (chatId === null || history.forChatId !== chatId) return;
+    if (!history.rows || history.rows.length === 0) return;
+    if (!history.hasMore || history.loadingEarlier) return;
+    const generation = historyGenerationRef.current;
+    const oldest = history.rows[history.rows.length - 1];
+    setHistory((current) =>
+      current.forChatId === chatId
+        ? { ...current, loadingEarlier: true, loadEarlierFailed: false }
+        : current,
+    );
+    void fetchHistoryPage(chatId, oldest.created_at)
+      .then((older) => {
+        if (generation !== historyGenerationRef.current) return;
+        setHistory((current) =>
+          current.forChatId === chatId && current.rows
+            ? {
+                ...current,
+                rows: [...current.rows, ...older],
+                hasMore: older.length === HISTORY_PAGE,
+                loadingEarlier: false,
+                loadEarlierFailed: false,
+              }
+            : current,
+        );
+      })
+      .catch(() => {
+        if (generation !== historyGenerationRef.current) return;
+        setHistory((current) =>
+          current.forChatId === chatId
+            ? { ...current, loadingEarlier: false, loadEarlierFailed: true }
+            : current,
+        );
+      });
+  }, [chatId, history, fetchHistoryPage]);
 
   const [local, setLocal] = useState<ChatItem[]>([]);
   const [sending, setSending] = useState(false);
@@ -172,8 +269,8 @@ export function useDebbyChat(
 
   const items = useMemo((): ChatItem[] | null => {
     if (!profile.data) return null;
-    if (chatId !== null && !history.data) return null;
-    const rows = (history.data?.pages.flat() ?? []).reverse();
+    if (chatId !== null && (history.forChatId !== chatId || !history.rows)) return null;
+    const rows = [...(history.forChatId === chatId ? (history.rows ?? []) : [])].reverse();
     const saved: ChatItem[] = rows.map((row) =>
       row.role === "user"
         ? { id: row.id, from: "her", text: row.content }
@@ -187,7 +284,7 @@ export function useDebbyChat(
           },
     );
     return [...saved, ...local];
-  }, [profile.data, history.data, local, chatId]);
+  }, [profile.data, history, local, chatId]);
 
   /**
    * Sends her message. With `retryOf`, replaces that failed Debby bubble and does not add her bubble again.
@@ -282,14 +379,15 @@ export function useDebbyChat(
 
   return {
     status:
-      profile.isError || (chatId !== null && history.isError && !history.data)
+      profile.isError ||
+      (chatId !== null && history.forChatId === chatId && history.error && !history.rows)
         ? "error"
         : items
           ? "ready"
           : "loading",
     retryLoad: () => {
       if (profile.isError) void profile.refetch();
-      if (history.isError) void history.refetch();
+      if (history.error) setHistoryRetry((count) => count + 1);
     },
     guide,
     /** Her full name, for the menu avatar. Null until the profile loads. */
@@ -297,10 +395,12 @@ export function useDebbyChat(
     /** Her time zone, for grouping chats into Today, Yesterday, Earlier. */
     timezone: profile.data?.timezone ?? null,
     items: items ?? [],
-    canLoadEarlier: history.hasNextPage,
-    loadingEarlier: history.isFetchingNextPage,
-    loadEarlierFailed: history.isFetchNextPageError,
-    loadEarlier: () => void history.fetchNextPage(),
+    canLoadEarlier: chatId !== null && history.forChatId === chatId && history.hasMore,
+    loadingEarlier:
+      chatId !== null && history.forChatId === chatId && history.loadingEarlier,
+    loadEarlierFailed:
+      chatId !== null && history.forChatId === chatId && history.loadEarlierFailed,
+    loadEarlier,
     sending,
     limited,
     gone,
