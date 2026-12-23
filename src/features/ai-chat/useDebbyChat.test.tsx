@@ -64,7 +64,7 @@ vi.mock("./debbyChats", () => ({
         return chain;
       };
       chain.order = () => chain;
-      chain.limit = () => chain;
+      chain.range = () => chain;
       chain.lt = () => chain;
       chain.then = (resolve: (value: unknown) => void) => {
         resolve({ data: chatId ? (historyRows[chatId] ?? []) : [], error: null });

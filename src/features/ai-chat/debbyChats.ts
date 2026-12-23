@@ -114,10 +114,9 @@ export async function fetchLatestChatId(userId: string): Promise<string | null> 
       .eq("user_id", userId)
       .order("updated_at", { ascending: false })
       .order("id", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .range(0, 0);
     if (error) return null;
-    return data?.id ?? null;
+    return data?.[0]?.id ?? null;
   } catch {
     return null;
   }

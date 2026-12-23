@@ -99,9 +99,9 @@ export function useDebbyChat(
         .eq("user_id", userId)
         .eq("chat_id", chatId)
         .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(HISTORY_PAGE);
+        .order("id", { ascending: false });
       if (pageParam) query = query.lt("created_at", pageParam);
+      query = query.range(0, HISTORY_PAGE - 1);
       const { data, error } = await query;
       if (error) throw error;
       return data ?? [];
