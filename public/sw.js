@@ -4,7 +4,7 @@
  * no chat messages, dates, names or health data, and no Supabase auth or
  * debby-chat requests are ever cached or intercepted for storage.
  */
-const CACHE = "mamagist-shell-v1";
+const CACHE = "mamagist-shell-v2";
 const SHELL = ["/offline.html", "/icon-192.png", "/favicon.png"];
 
 self.addEventListener("install", (event) => {
@@ -52,9 +52,31 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Same-origin static files (scripts, styles, icons): serve from the cache
-  // when saved, otherwise fetch once and save a copy.
   if (url.origin === self.location.origin) {
+    const isScriptOrStyle =
+      request.destination === "script" ||
+      request.destination === "style" ||
+      /\.(?:js|mjs|css)$/.test(url.pathname);
+
+    // Scripts and styles: network first so a new deploy is never masked by
+    // stale cached code, with the cached copy only as an offline fallback.
+    if (isScriptOrStyle) {
+      event.respondWith(
+        fetch(request)
+          .then((response) => {
+            if (response.ok) {
+              const copy = response.clone();
+              caches.open(CACHE).then((cache) => cache.put(request, copy));
+            }
+            return response;
+          })
+          .catch(() => caches.match(request, { ignoreSearch: true })),
+      );
+      return;
+    }
+
+    // Other same-origin static files (icons): serve from the cache when
+    // saved, otherwise fetch once and save a copy.
     event.respondWith(
       caches.match(request, { ignoreSearch: true }).then(
         (cached) =>
