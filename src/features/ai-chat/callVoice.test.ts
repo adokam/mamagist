@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  afterReplyAction,
+  callStateLabel,
+  canInterrupt,
+  DEBBY_VOICE_KEY,
+  loadVoiceChoice,
+  parseVoiceChoice,
+  pickVoice,
+  saveVoiceChoice,
+  silenceAction,
+  splitSpeechText,
+  type VoiceLike,
+} from "./callVoice";
+
+const voice = (name: string, lang = "en-US", isDefault = false): VoiceLike => ({
+  name,
+  lang,
+  default: isDefault,
+});
+
+describe("voice choice storage", () => {
+  it("defaults to female for missing or unknown values", () => {
+    expect(parseVoiceChoice(null)).toBe("female");
+    expect(parseVoiceChoice(undefined)).toBe("female");
+    expect(parseVoiceChoice("robot")).toBe("female");
+    expect(parseVoiceChoice("male")).toBe("male");
+    expect(parseVoiceChoice("default")).toBe("default");
+  });
+
+  it("loads and saves through the storage key", () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    };
+    expect(loadVoiceChoice(storage)).toBe("female");
+    saveVoiceChoice(storage, "male");
+    expect(store.get(DEBBY_VOICE_KEY)).toBe("male");
+    expect(loadVoiceChoice(storage)).toBe("male");
+    expect(loadVoiceChoice(null)).toBe("female");
+  });
+
+  it("survives blocked storage", () => {
+    const blocked = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    };
+    expect(loadVoiceChoice(blocked)).toBe("female");
+    expect(() => saveVoiceChoice(blocked, "male")).not.toThrow();
+  });
+});
+
+describe("pickVoice", () => {
+  const voices = [
+    voice("Microsoft David - English (United States)"),
+    voice("Microsoft Zira - English (United States)"),
+    voice("Google UK English Female", "en-GB"),
+    voice("Google UK English Male", "en-GB"),
+    voice("Amelie", "fr-FR", true),
+  ];
+
+  it("picks a female English voice by default choice", () => {
+    expect(pickVoice(voices, "female")?.name).toContain("Zira");
+  });
+
+  it("picks a male English voice", () => {
+    expect(pickVoice(voices, "male")?.name).toContain("David");
+  });
+
+  it("picks the phone default voice", () => {
+    expect(pickVoice(voices, "default")?.name).toBe("Amelie");
+  });
+
+  it("falls back to first English, then first voice, then null", () => {
+    expect(pickVoice([voice("Voice One"), voice("Voice Two", "fr-FR")], "female")?.name).toBe(
+      "Voice One",
+    );
+    expect(pickVoice([voice("Voix", "fr-FR")], "female")?.name).toBe("Voix");
+    expect(pickVoice([], "female")).toBe(null);
+  });
+
+  it("does not pick a male voice for female when a neutral English voice exists", () => {
+    const list = [voice("Microsoft David"), voice("English Voice")];
+    expect(pickVoice(list, "female")?.name).toBe("English Voice");
+  });
+});
+
+describe("splitSpeechText", () => {
+  it("splits sentences and keeps all words", () => {
+    const pieces = splitSpeechText("Hello mama. How are you feeling today? Rest well.");
+    expect(pieces).toEqual(["Hello mama.", "How are you feeling today?", "Rest well."]);
+  });
+
+  it("cuts very long text into pieces under the cap", () => {
+    const long = `word `.repeat(120).trim();
+    const pieces = splitSpeechText(long);
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(pieces.every((piece) => piece.length <= 180)).toBe(true);
+    expect(pieces.join(" ")).toBe(long);
+  });
+
+  it("returns nothing for empty text", () => {
+    expect(splitSpeechText("   ")).toEqual([]);
+  });
+});
+
+describe("call state helpers", () => {
+  it("labels every phase", () => {
+    expect(callStateLabel("listening")).toBe("Listening");
+    expect(callStateLabel("thinking")).toBe("Thinking");
+    expect(callStateLabel("speaking")).toBe("Speaking");
+    expect(callStateLabel("muted")).toBe("Muted");
+    expect(callStateLabel("ended")).toBe("Call ended");
+  });
+
+  it("sends after quiet, restarts after long silence, caps length", () => {
+    expect(silenceAction({ heardSpeech: true, silentMs: 1_300, elapsedMs: 4_000 })).toBe("send");
+    expect(silenceAction({ heardSpeech: true, silentMs: 400, elapsedMs: 4_000 })).toBe("keep");
+    expect(silenceAction({ heardSpeech: false, silentMs: 12_000, elapsedMs: 12_000 })).toBe(
+      "restart",
+    );
+    expect(silenceAction({ heardSpeech: false, silentMs: 3_000, elapsedMs: 3_000 })).toBe("keep");
+    expect(silenceAction({ heardSpeech: true, silentMs: 0, elapsedMs: 46_000 })).toBe("send");
+  });
+
+  it("ends after limit or gone, listens after normal and safety replies", () => {
+    expect(afterReplyAction({ safety: false, limited: false, gone: false })).toBe("listen");
+    expect(afterReplyAction({ safety: true, limited: false, gone: false })).toBe("listen");
+    expect(afterReplyAction({ safety: false, limited: true, gone: false })).toBe("end");
+    expect(afterReplyAction({ safety: false, limited: false, gone: true })).toBe("end");
+  });
+
+  it("never allows interrupting a safety reply", () => {
+    expect(canInterrupt("speaking", false)).toBe(true);
+    expect(canInterrupt("speaking", true)).toBe(false);
+    expect(canInterrupt("listening", false)).toBe(false);
+  });
+});

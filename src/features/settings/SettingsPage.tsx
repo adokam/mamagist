@@ -8,6 +8,12 @@ import { LineCard } from "@/components/Cards";
 import { LoadError } from "@/components/LoadError";
 import { PageHeader } from "@/components/PageHeader";
 import { TextInput } from "@/components/TextInput";
+import {
+  loadVoiceChoice,
+  saveVoiceChoice,
+  VOICE_CHOICES,
+  type VoiceChoice,
+} from "@/features/ai-chat/callVoice";
 import { clearDebbyMemory } from "@/features/ai-chat/debbyMemory";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { FormError } from "@/features/auth/FormField";
@@ -62,6 +68,10 @@ export function SettingsPage() {
   const [confirmText, setConfirmText] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [voiceChoice, setVoiceChoice] = useState<VoiceChoice>("female");
+  useEffect(() => {
+    setVoiceChoice(loadVoiceChoice(window.localStorage));
+  }, []);
 
   useEffect(() => {
     if (reminders.data && !loaded) {
@@ -205,6 +215,33 @@ export function SettingsPage() {
             <Row label="Language" hint="Debby answers in the language you write.">
               <span className="text-base font-bold text-foreground">English</span>
             </Row>
+          </LineCard>
+
+          <LineCard>
+            <Row label="Debby voice" hint="The voice Debby speaks with on a voice call. It comes from your phone.">
+              <span aria-hidden />
+            </Row>
+            <div className="mt-3 flex gap-2" role="group" aria-label="Debby voice">
+              {VOICE_CHOICES.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={voiceChoice === option.value}
+                  onClick={() => {
+                    setVoiceChoice(option.value);
+                    saveVoiceChoice(window.localStorage, option.value);
+                  }}
+                  className={cn(
+                    "min-h-11 flex-1 rounded-full px-2 text-[14px] font-bold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    voiceChoice === option.value
+                      ? "bg-primary text-primary-contrast"
+                      : "border border-line bg-card text-foreground",
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
           </LineCard>
 
           <button

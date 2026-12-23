@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 
 import type { InfiniteData } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Check, Menu, Mic, X } from "lucide-react";
+import { Check, Menu, Mic, Phone, X } from "lucide-react";
 
 import { PrimaryButton } from "@/components/Buttons";
 import { LoadError } from "@/components/LoadError";
@@ -15,6 +15,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { cn } from "@/lib/utils";
 
 import { applyReplyToChatList } from "./chatListUpdates";
+import { callSupported, DebbyCall } from "./DebbyCall";
 import { DebbyMenuPanel } from "./DebbyMenuPanel";
 import type { ChatRow } from "./debbyChats";
 import { isFirstReplyMove } from "./debbyChatView";
@@ -34,6 +35,9 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
   /** The chat the first reply just created for a new chat, so the address
       change that follows is recognised as a move, not a switch. */
   const createdRef = useRef<string | null>(null);
+  const callOpenRef = useRef(false);
+  /** Chat created by the first reply during a call, to open when it ends. */
+  const pendingCallNavRef = useRef<string | null>(null);
   const chat = useDebbyChat(chatId, (state, appliesToOpenChat) => {
     // First reply of a new chat: the function created the chat. Move to its
     // address without adding a history entry, so a refresh keeps the chat.
@@ -41,11 +45,17 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
     // from a chat she has left must not move her there.
     if (appliesToOpenChat && chatId === null && state.chatId) {
       createdRef.current = state.chatId;
-      void navigate({
-        to: "/debby/$chatId",
-        params: { chatId: state.chatId },
-        replace: true,
-      });
+      // During a voice call the address change waits until the call ends:
+      // moving now would remount this screen and drop the call.
+      if (callOpenRef.current) {
+        pendingCallNavRef.current = state.chatId;
+      } else {
+        void navigate({
+          to: "/debby/$chatId",
+          params: { chatId: state.chatId },
+          replace: true,
+        });
+      }
     }
     // Keep the menu list fresh: a new chat joins the top with its title,
     // every other reply moves its chat to the top, a gone chat leaves it.
@@ -76,6 +86,20 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
     inputRef.current?.focus();
   });
   const [menuOpen, setMenuOpen] = useState(false);
+  const [callOpen, setCallOpen] = useState(false);
+  const [canCall, setCanCall] = useState(false);
+  useEffect(() => {
+    setCanCall(callSupported());
+  }, []);
+  const closeCall = () => {
+    callOpenRef.current = false;
+    setCallOpen(false);
+    const pending = pendingCallNavRef.current;
+    pendingCallNavRef.current = null;
+    if (pending && chatId === null) {
+      void navigate({ to: "/debby/$chatId", params: { chatId: pending }, replace: true });
+    }
+  };
   const chatList = useDebbyChatList();
   const scrollRef = useRef<HTMLDivElement>(null);
   const keepPosition = useRef<number | null>(null);
@@ -185,6 +209,21 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
             <Skeleton className="mt-1 h-4 w-48" />
           )}
         </div>
+        <span className="flex-1" aria-hidden />
+        {canCall ? (
+          <button
+            type="button"
+            onClick={() => {
+              callOpenRef.current = true;
+              setCallOpen(true);
+            }}
+            disabled={chat.status !== "ready"}
+            aria-label="Call Debby by voice"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-primary-contrast focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+          >
+            <Phone className="h-5 w-5" aria-hidden />
+          </button>
+        ) : null}
       </header>
 
       <div
@@ -335,6 +374,16 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
         ) : null}
       </div>
       </main>
+
+      {callOpen ? (
+        <DebbyCall
+          items={chat.items}
+          limited={chat.limited}
+          gone={chat.gone}
+          onSend={(text) => chat.send(text)}
+          onClose={closeCall}
+        />
+      ) : null}
 
       <DebbyMenuPanel
         open={menuOpen}
