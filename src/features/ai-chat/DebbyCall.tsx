@@ -2,12 +2,12 @@
 // listens by itself. One browser speech recognition session stays running
 // for the whole call where possible, gated in code while Debby speaks or
 // thinks, so the phone voice typing beep is not repeated every turn. Its
-// words are provisional live captions only. A recording of the same turn,
-// kept in memory only, gives the final words through transcribe-audio,
-// which hears Pidgin better. If recognition and recording conflict on a
-// phone, whichever fails drops out and the other carries the call. She can
-// pause and continue in the same message; a clear stop of about two
-// seconds sends it. No chat text is logged or stored by this screen.
+// words are live captions and send at once, with no transcription wait,
+// so the call flows. People speak correct English to Debby. A recording
+// of the same turn, kept in memory only, is sent to transcribe-audio only
+// when the browser has no live recognition. A finished sounding turn
+// sends after about one second of quiet; a clearly unfinished sentence
+// gets about two. No chat text is logged or stored by this screen.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PhoneOff, Settings, Volume2, VolumeX } from "lucide-react";
 
@@ -21,6 +21,7 @@ import {
   chooseFinalTranscript,
   combineLiveTranscript,
   loadVoiceChoice,
+  shouldUseRecordingFallback,
   nextRecognitionLanguage,
   pickVoice,
   recognitionEndAction,
@@ -159,6 +160,8 @@ export function DebbyCall({
   const safetySpeakingRef = useRef(false);
   const speechTokenRef = useRef(0);
   const captionSeqRef = useRef(0);
+  /** Phone voices loaded early, so the first reply sentence speaks at once. */
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // One microphone stream and one recognition session for the whole call.
@@ -276,7 +279,8 @@ export function DebbyCall({
       } catch {
         // Keep going. Speaking may still work.
       }
-      const voice = pickVoice(synth.getVoices(), choiceRef.current);
+      const loaded = voicesRef.current.length > 0 ? voicesRef.current : synth.getVoices();
+      const voice = pickVoice(loaded, choiceRef.current);
       let left = pieces.length;
       // Some phones pause long speech by themselves. Nudge it along.
       const keepAlive = window.setInterval(() => {
@@ -522,7 +526,7 @@ export function DebbyCall({
 
   const listenRef = useRef<() => void>(() => undefined);
 
-  /** Finish her turn. Send uses recorded final words, live words fallback. */
+  /** Finish her turn. Live words send at once; recording is fallback only. */
   const finishTurn = useCallback(
     (mode: "send" | "cancel") => {
       const turn = turnRef.current;
@@ -540,6 +544,31 @@ export function DebbyCall({
           if (turn.recorder?.state === "recording") turn.recorder.stop();
         } catch {
           // Already stopped.
+        }
+        return;
+      }
+      // Fast path: live English words go straight to Debby. Waiting for
+      // transcription here was the thinking pause she felt. The recording
+      // is dropped unsent. It is used below only when the browser has no
+      // live recognition.
+      const useRecording = shouldUseRecordingFallback({
+        liveText,
+        hasLiveRecognition: !recognitionFailedRef.current,
+      });
+      if (!useRecording) {
+        try {
+          if (turn.recorder?.state === "recording") turn.recorder.stop();
+        } catch {
+          // Already stopped.
+        }
+        turn.chunks = [];
+        if (liveText) {
+          sendHerText(liveText);
+        } else {
+          setLiveWords("");
+          const line = "I did not hear anything. Please try again.";
+          addCaption("debby", line);
+          speak(line, { after: () => listenRef.current() });
         }
         return;
       }
@@ -572,8 +601,8 @@ export function DebbyCall({
           );
         }
         if (!activeRef.current) return;
-        // Final words from the recording, so Pidgin is heard properly.
-        // Live words stay on screen while this runs, then replace cleanly.
+        // Fallback only: no live recognition on this browser, so final
+        // words come from the recording.
         let recordedText: string | null = null;
         let transcribeCode: string | null = null;
         if (blob && blob.size > 0) {
@@ -659,8 +688,9 @@ export function DebbyCall({
   listenRef.current = listen;
 
   // Sound level and quiet timing for the open turn. Loud sound counts as
-  // speech even when browser voice typing misses Pidgin words, so her turn
-  // stays open while she talks and sends after a clear two second stop.
+  // speech even when browser voice typing misses words. A finished
+  // sounding turn sends after about one second of quiet; a clearly
+  // unfinished sentence gets about two, so pauses do not cut her off.
   useEffect(() => {
     const timer = window.setInterval(() => {
       const turn = turnRef.current;
@@ -693,6 +723,7 @@ export function DebbyCall({
         heardSpeech: turn.heardSpeech,
         silentMs: now - turn.lastSpeechAt,
         elapsedMs: now - turn.startedAt,
+        liveText: combineLiveTranscript(turn.finalText, turn.interimText),
       });
       if (action === "send") {
         finishTurn("send");
@@ -702,7 +733,7 @@ export function DebbyCall({
         finishTurn("cancel");
         window.setTimeout(() => listenRef.current(), 150);
       }
-    }, 120);
+    }, 80);
     return () => window.clearInterval(timer);
   }, [finishTurn]);
 
@@ -743,7 +774,14 @@ export function DebbyCall({
     if (openedRef.current) return;
     openedRef.current = true;
     try {
-      window.speechSynthesis?.getVoices();
+      const synth = window.speechSynthesis;
+      const loadVoices = () => {
+        voicesRef.current = synth?.getVoices() ?? [];
+      };
+      loadVoices();
+      // Voices often arrive late. Cache them when they land so speaking a
+      // reply never waits on the phone voice list.
+      synth?.addEventListener?.("voiceschanged", loadVoices);
     } catch {
       // Captions still work without a voice.
     }
@@ -981,8 +1019,6 @@ export function DebbyCall({
                 ? "Keep talking. You can pause and continue. Stop when you finish and Debby will answer."
                 : "Listening… talk now. Stop when you finish and Debby will answer."}
             </p>
-          ) : phase === "thinking" ? (
-            <p className="text-center text-[14px] text-white/60">Debby is thinking…</p>
           ) : phase === "speaking" && !safetySpeakingRef.current ? (
             <p className="text-center text-[14px] text-white/60">Tap to talk over Debby.</p>
           ) : null}

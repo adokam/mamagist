@@ -8,7 +8,9 @@ import {
   chooseListenMode,
   combineLiveTranscript,
   DEBBY_VOICE_KEY,
+  liveWordsLookComplete,
   loadVoiceChoice,
+  shouldUseRecordingFallback,
   nextRecognitionLanguage,
   parseVoiceChoice,
   pickVoice,
@@ -17,7 +19,10 @@ import {
   saveVoiceChoice,
   silenceAction,
   splitSpeechText,
+  turnSilenceMs,
   TURN_SILENCE_MS,
+  TURN_SILENCE_NO_WORDS_MS,
+  TURN_SILENCE_UNFINISHED_MS,
   voiceCallSupported,
   VOICE_CALL_UNSUPPORTED_MESSAGE,
   type VoiceLike,
@@ -145,16 +150,39 @@ describe("call state helpers", () => {
     expect(callStateLabel("ended")).toBe("Call ended");
   });
 
-  it("keeps building through a short pause, sends after a clear stop", () => {
-    expect(TURN_SILENCE_MS).toBe(2_000);
-    expect(silenceAction({ heardSpeech: true, silentMs: 1_200, elapsedMs: 4_000 })).toBe("keep");
-    expect(silenceAction({ heardSpeech: true, silentMs: 1_999, elapsedMs: 4_000 })).toBe("keep");
-    expect(silenceAction({ heardSpeech: true, silentMs: 2_000, elapsedMs: 4_000 })).toBe("send");
+  it("sends a finished sounding turn after about one second of quiet", () => {
+    expect(TURN_SILENCE_MS).toBe(1_000);
+    const done = "hello Debby how are you";
+    expect(silenceAction({ heardSpeech: true, silentMs: 900, elapsedMs: 4_000, liveText: done })).toBe("keep");
+    expect(silenceAction({ heardSpeech: true, silentMs: 1_000, elapsedMs: 4_000, liveText: done })).toBe("send");
     expect(silenceAction({ heardSpeech: false, silentMs: 12_000, elapsedMs: 12_000 })).toBe("keep");
     expect(silenceAction({ heardSpeech: false, silentMs: 45_000, elapsedMs: 45_000 })).toBe(
       "restart",
     );
     expect(silenceAction({ heardSpeech: true, silentMs: 0, elapsedMs: 46_000 })).toBe("send");
+  });
+
+  it("gives a clearly unfinished sentence longer before sending", () => {
+    expect(TURN_SILENCE_UNFINISHED_MS).toBe(2_000);
+    expect(liveWordsLookComplete("I feel tired today")).toBe(true);
+    expect(liveWordsLookComplete("I feel tired and")).toBe(false);
+    expect(liveWordsLookComplete("I want to ask about my")).toBe(false);
+    expect(liveWordsLookComplete("how are you")).toBe(true);
+    expect(liveWordsLookComplete("")).toBe(false);
+    expect(turnSilenceMs("hello Debby")).toBe(1_000);
+    expect(turnSilenceMs("I feel tired and")).toBe(2_000);
+    expect(turnSilenceMs("")).toBe(TURN_SILENCE_NO_WORDS_MS);
+    const mid = "I feel tired and";
+    expect(silenceAction({ heardSpeech: true, silentMs: 1_200, elapsedMs: 4_000, liveText: mid })).toBe("keep");
+    expect(silenceAction({ heardSpeech: true, silentMs: 2_000, elapsedMs: 4_000, liveText: mid })).toBe("send");
+  });
+
+  it("sends live English words at once, recording only without live recognition", () => {
+    expect(shouldUseRecordingFallback({ liveText: "hello Debby", hasLiveRecognition: true })).toBe(false);
+    expect(shouldUseRecordingFallback({ liveText: "hello", hasLiveRecognition: true })).toBe(false);
+    expect(shouldUseRecordingFallback({ liveText: "", hasLiveRecognition: true })).toBe(false);
+    expect(shouldUseRecordingFallback({ liveText: "", hasLiveRecognition: false })).toBe(true);
+    expect(shouldUseRecordingFallback({ liveText: "hello Debby", hasLiveRecognition: false })).toBe(false);
   });
 
   it("ends after limit or gone, listens after normal and safety replies", () => {

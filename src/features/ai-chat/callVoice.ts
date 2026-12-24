@@ -206,26 +206,71 @@ export function callStateLabel(phase: CallPhase): string {
   }
 }
 
-/** Quiet after her last words before her turn sends. Short pauses keep building. */
-export const TURN_SILENCE_MS = 2_000;
+/** Quiet after her last words before a finished sounding turn sends. */
+export const TURN_SILENCE_MS = 1_000;
+/** Longer quiet when her words clearly sound unfinished, or none typed yet. */
+export const TURN_SILENCE_UNFINISHED_MS = 2_000;
+export const TURN_SILENCE_NO_WORDS_MS = 1_400;
+
+/** Last words that mean she is clearly mid sentence, in English. */
+const UNFINISHED_ENDINGS = new Set([
+  "and", "but", "or", "because", "so", "if", "when", "while", "to", "for",
+  "with", "of", "the", "a", "an", "my", "your", "is", "are", "was", "were",
+  "am", "be", "been", "i", "she", "he", "we", "they",
+  "make", "say",
+]);
+
+function wordsOf(text: string): string[] {
+  return text.toLowerCase().replace(/[^a-z0-9'\s-]/g, " ").split(/\s+/).filter(Boolean);
+}
+
+/** True when her live words sound like a finished thought. */
+export function liveWordsLookComplete(liveText: string): boolean {
+  const clean = liveText.trim();
+  if (!clean) return false;
+  if (/[,;:\-–—…]$/.test(clean)) return false;
+  const words = wordsOf(clean);
+  if (words.length === 0) return false;
+  return !UNFINISHED_ENDINGS.has(words[words.length - 1]);
+}
+
+/** How long to wait in quiet before sending, from her live words. */
+export function turnSilenceMs(liveText: string): number {
+  if (!liveText.trim()) return TURN_SILENCE_NO_WORDS_MS;
+  return liveWordsLookComplete(liveText) ? TURN_SILENCE_MS : TURN_SILENCE_UNFINISHED_MS;
+}
 
 /**
  * What the listening loop should do, from how long she has been quiet.
- * She can pause, then continue in the same message. Only a clear stop of
- * about two seconds sends it. With no speech at all, the recording segment
- * rolls over at the cap while speech recognition stays running. At the
- * hard cap, send whatever was said.
+ * A finished sounding turn sends after about one second of quiet, so the
+ * call flows. A clearly unfinished sentence gets about two seconds, so a
+ * pause mid thought does not cut her off. With no speech at all, the
+ * recording segment rolls over at the cap while speech recognition stays
+ * running. At the hard cap, send whatever was said.
  */
 export function silenceAction(input: {
   heardSpeech: boolean;
   silentMs: number;
   elapsedMs: number;
+  liveText?: string;
 }): "keep" | "send" | "restart" {
   const { heardSpeech, silentMs, elapsedMs } = input;
   if (elapsedMs >= 45_000) return heardSpeech ? "send" : "restart";
-  if (heardSpeech && silentMs >= TURN_SILENCE_MS) return "send";
-  if (!heardSpeech && elapsedMs >= 45_000) return "restart";
+  if (heardSpeech && silentMs >= turnSilenceMs(input.liveText ?? "")) return "send";
   return "keep";
+}
+
+/**
+ * Recording fallback rule. People speak correct English to Debby, so live
+ * words send at once with no transcription wait. The recording through
+ * transcribe-audio is used only when the browser has no live recognition
+ * and there are no live words.
+ */
+export function shouldUseRecordingFallback(input: {
+  liveText: string;
+  hasLiveRecognition: boolean;
+}): boolean {
+  return !input.liveText.trim() && !input.hasLiveRecognition;
 }
 
 /**
@@ -250,10 +295,8 @@ export function canInterrupt(phase: CallPhase, safetySpeaking: boolean): boolean
 export type ListenMode = "live-words" | "recording";
 
 /**
- * Live words are provisional captions only. A recording of the same turn
- * gives the final words through transcribe-audio, which hears Pidgin
- * better than browser voice typing. Browsers without live words still
- * record and send by themselves.
+ * Live words send at once. Browsers without live words record the turn
+ * and send by themselves through transcribe-audio.
  */
 export function chooseListenMode(hasSpeechRecognition: boolean): ListenMode {
   return hasSpeechRecognition ? "live-words" : "recording";
@@ -287,9 +330,8 @@ export function nextRecognitionLanguage(current: string): string | null {
 }
 
 /**
- * Final words for her turn. The recording transcript wins because it hears
- * Pidgin better. Live browser words are the fallback if transcription
- * fails, so the call does not break.
+ * Final words on the recording fallback path. Live browser words are the
+ * fallback if transcription fails, so the call does not break.
  */
 export function chooseFinalTranscript(input: {
   recordedText: string | null | undefined;
