@@ -23,14 +23,14 @@ const sections: LegalSection[] = [
       "Your chats with Debby, and short notes that Debby keeps about you so she can answer better.",
       "Your daily checklist ticks and your reminder settings.",
       "The times when you accepted our Terms and agreed to the use of your health information.",
-      "Small pieces of data stored on your phone, like your login session and your dark mode choice.",
-      "Your voice, if you use the microphone. We turn it into text and we do not keep the recording.",
+      "Small pieces of data stored on your phone: your login session, your dark mode choice, your Debby voice choice, the time you were last active, whether you dismissed the install card, whether you accepted the voice call notice, which Privacy Policy version you have seen, and the last daily task titles and weekly tip so the app can show something useful offline.",
+      "Your voice, if you use the microphone or voice call. We turn it into text and we do not keep the recording.",
     ],
   },
   {
     heading: "3. Health information",
     paragraphs: [
-      "Information about your pregnancy and your health is sensitive personal data. We only use it with your clear consent. You give this consent when you create your account. You can take it back at any time by deleting your account.",
+      "Information about your pregnancy and your health is sensitive personal data. We only use it with your clear consent. You give this consent when you create your account. It covers your pregnancy dates, your chats with Debby and your voice if you choose to use the microphone or voice call. You can take it back at any time by deleting your account.",
     ],
   },
   {
@@ -49,15 +49,16 @@ const sections: LegalSection[] = [
     paragraphs: [
       "Debby is an AI guide. She is not a doctor. When you send a message, we send it to our AI provider, Groq, so it can write a reply. With your message we also send your first name, your pregnancy week or your baby's age, your stage, Debby's short notes about you, and your recent messages in that chat. We do not send your email, your last name, or your password. Debby can make mistakes and she cannot diagnose you.",
       "If you use the microphone, we send your recording to Groq to turn it into text. We do not keep the recording. In an emergency, go to a hospital.",
-      "On a voice call, Debby's replies are spoken by your phone's own voice on your device. Her reply text is not sent to a voice company. If your browser can write your words live, your browser speech service may hear your voice to write them, including while Debby is speaking so you can interrupt her, and no recording is made. Only when your browser cannot write your words live, or gives no words for sound it heard, does the call use your microphone to record your turn and send that recording to Groq to write your final words. We do not keep a recording of the call.",
+      "The AI also writes a short title for each chat. To write it, we send Groq your first message in that chat and Debby's reply. We do not send your name for the title. The title is shown only to you in your chat list.",
+      "On a voice call, Debby's replies are spoken by your phone's own voice. We choose a voice stored on your phone first when one is available. On some phones, the available voice is an online voice from the phone maker or browser, so Debby's reply words could leave your phone to be spoken. The microphone is closed while Debby thinks or speaks. If your browser can write your words live, your browser speech service may hear your voice to write them, and no recording is made by Mamagist. In Chrome, live words may send your voice to Google to turn it into words. This happens only when you use the voice call in Chrome. Only when your browser cannot write your words live, or gives no words for sound it heard, does the call use your microphone to record your turn and send that recording to Groq to write your final words. We do not keep a recording of the call.",
     ],
   },
   {
     heading: "6. Who else handles your information",
     paragraphs: [
       `Supabase hosts our database and sign in. Your data is stored in ${DATA_REGION}.`,
-      "Groq provides the AI. It handles your messages outside Nigeria.",
-      "Your browser speech service may handle your voice during a voice call if live words are on.",
+      "Groq provides the AI. It handles your messages, chat title text and microphone recordings outside Nigeria.",
+      "Google may handle your voice during a voice call in Chrome if live words are on. In another browser, that browser speech service may handle your voice. Your phone maker or browser may handle Debby's reply words if your phone uses an online voice to speak them.",
       "Vercel hosts the website. It does not receive your health information.",
       "We share only what each service needs to work.",
     ],
@@ -83,7 +84,7 @@ const sections: LegalSection[] = [
   {
     heading: "10. Security",
     paragraphs: [
-      "Each person can read only her own health information. Information travels over secure connections. Only the people who must work on the system can reach it, and only when needed. No system is perfectly safe. If a breach affects you, we will tell you and the authorities as the law requires.",
+      "Each person can read only her own health information. Information travels over secure connections. You are signed out on your phone after 20 minutes with no activity. Only the people who must work on the system can reach it, and only when needed. No system is perfectly safe. If a breach affects you, we will tell you and the authorities as the law requires.",
     ],
   },
   {

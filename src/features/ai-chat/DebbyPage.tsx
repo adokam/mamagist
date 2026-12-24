@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Check, Menu, Mic, Phone, X } from "lucide-react";
 
-import { PrimaryButton } from "@/components/Buttons";
+import { OutlineButton, PrimaryButton } from "@/components/Buttons";
 import { LoadError } from "@/components/LoadError";
 import { LogoMark } from "@/components/Logo";
 import { TextInput } from "@/components/TextInput";
@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { FormError } from "@/features/auth/FormField";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { cn } from "@/lib/utils";
+import { hasVoiceCallConsent, saveVoiceCallConsent } from "@/legal/privacyNotice";
 
 import { applyReplyToChatList } from "./chatListUpdates";
 import { VOICE_CALL_UNSUPPORTED_MESSAGE } from "./callVoice";
@@ -88,6 +89,7 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
+  const [voiceConsentOpen, setVoiceConsentOpen] = useState(false);
   const [callNotice, setCallNotice] = useState<string | null>(null);
   const [speechRecognitionAvailable, setSpeechRecognitionAvailable] = useState(true);
   useEffect(() => {
@@ -95,14 +97,28 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
   }, []);
   // The call button always shows. Some in-app browsers cannot do the
   // call, so the tap explains plainly instead of the button hiding.
+  const startCall = () => {
+    setCallNotice(null);
+    callOpenRef.current = true;
+    setCallOpen(true);
+  };
   const openCall = () => {
     if (!callSupported()) {
       setCallNotice(VOICE_CALL_UNSUPPORTED_MESSAGE);
       return;
     }
-    setCallNotice(null);
-    callOpenRef.current = true;
-    setCallOpen(true);
+    // First voice call on this device for this user: explain browser voice
+    // handling before DebbyCall mounts, so the mic cannot start early.
+    if (!hasVoiceCallConsent(window.localStorage, userId)) {
+      setVoiceConsentOpen(true);
+      return;
+    }
+    startCall();
+  };
+  const continueVoiceCall = () => {
+    saveVoiceCallConsent(window.localStorage, userId);
+    setVoiceConsentOpen(false);
+    startCall();
   };
   const closeCall = () => {
     callOpenRef.current = false;
@@ -396,6 +412,36 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
         ) : null}
       </div>
       </main>
+
+      {voiceConsentOpen ? (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/50 px-5"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="voice-call-consent-title"
+        >
+          <div className="w-full max-w-[390px] rounded-[24px] bg-card p-5 shadow-xl">
+            <h2
+              id="voice-call-consent-title"
+              className="text-[20px] leading-tight font-extrabold text-foreground"
+            >
+              Before your first voice call
+            </h2>
+            <p className="mt-3 text-base leading-relaxed text-foreground">
+              Your voice is turned into words by your browser, which may send it to Google.
+              Continue?
+            </p>
+            <div className="mt-5 space-y-3">
+              <PrimaryButton type="button" onClick={continueVoiceCall}>
+                Continue
+              </PrimaryButton>
+              <OutlineButton type="button" onClick={() => setVoiceConsentOpen(false)}>
+                Cancel
+              </OutlineButton>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {callOpen ? (
         <DebbyCall

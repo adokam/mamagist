@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { InactivityWatcher } from "@/features/auth/InactivityWatcher";
+import { PrivacyUpdateNotice } from "@/legal/PrivacyUpdateNotice";
 import { activePalette } from "@/config/theme";
 import { initTheme } from "@/features/settings/darkMode";
 import { initPwa, INSTALL_CAPTURE_SCRIPT } from "@/features/pwa/useInstallPrompt";
@@ -163,6 +164,7 @@ function RootComponent() {
         <InactivityWatcher />
         {/* App column: full width on phones, centered 430px column on bigger screens. */}
         <div className="mx-auto min-h-dvh w-full max-w-[430px] bg-background">
+          <PrivacyUpdateNotice />
           {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
           <Outlet />
         </div>

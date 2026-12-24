@@ -11,7 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { AUTH_MESSAGES, friendlyAuthError } from "./authErrors";
 import { FormError, FormField } from "./FormField";
 import { PasswordInput } from "./PasswordInput";
-import { buildSignupMetadata } from "./signupData";
+import { buildSignupMetadata, HEALTH_CONSENT_TEXT } from "./signupData";
 import { fieldErrors, signupSchema, type SignupValues } from "./validation";
 
 const linkClass = "font-bold underline underline-offset-4";
@@ -192,9 +192,7 @@ export function SignupPage({ onSigningUp }: { onSigningUp?: (value: boolean) => 
               className="mt-0.5 h-6 w-6 shrink-0 accent-primary"
             />
             <label htmlFor="acceptedHealth" className="text-base leading-snug text-foreground">
-              I agree that Mamagist can use my health information, like my pregnancy dates
-              and my chats with Debby, to guide me. I can take this back by deleting my
-              account.
+              {HEALTH_CONSENT_TEXT}
             </label>
           </div>
         </div>
