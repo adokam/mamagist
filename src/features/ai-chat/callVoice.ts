@@ -42,6 +42,7 @@ export type VoiceLike = {
   name: string;
   lang: string;
   default?: boolean;
+  localService?: boolean;
 };
 
 const FEMALE_HINTS = [
@@ -131,13 +132,21 @@ export function pickVoice<T extends VoiceLike>(
   choice: VoiceChoice,
 ): T | null {
   if (voices.length === 0) return null;
-  const phoneDefault = voices.find((voice) => voice.default) ?? voices[0];
+  // Local voices start without network delay. Prefer them in every pool.
+  const localFirst = [...voices].sort(
+    (a, b) => Number(Boolean(b.localService)) - Number(Boolean(a.localService)),
+  );
+  const phoneDefault =
+    localFirst.find((voice) => voice.default && voice.localService) ??
+    localFirst.find((voice) => voice.localService) ??
+    voices.find((voice) => voice.default) ??
+    voices[0];
   if (choice === "default") return phoneDefault;
 
   const hints = choice === "female" ? FEMALE_HINTS : MALE_HINTS;
   const otherHints = choice === "female" ? MALE_HINTS : FEMALE_HINTS;
-  const english = voices.filter(isEnglish);
-  const pool = english.length > 0 ? english : [...voices];
+  const english = localFirst.filter(isEnglish);
+  const pool = english.length > 0 ? english : localFirst;
 
   const named = pool.find(
     (voice) => hasHint(voice.name, hints) && !hasHint(voice.name, otherHints),
@@ -183,11 +192,15 @@ export function extractCompleteSentences(
 ): { sentences: string[]; nextUpTo: number } {
   const rest = fullText.slice(spokenUpTo);
   const sentences: string[] = [];
-  const pattern = /[^.!?…]+[.!?…]+["')\]]*\s+/g;
+  const pattern = /[^.!?…]+[.!?…]+["')\]]*(?:\s+|$)/g;
   let match: RegExpExecArray | null;
   let consumed = 0;
   while ((match = pattern.exec(rest)) !== null) {
     const sentence = match[0].trim();
+    // At the very end of the arrived text, only speak early when the
+    // piece has at least four words, so a short fragment waits.
+    const atEnd = pattern.lastIndex >= rest.length && !/\s$/.test(match[0]);
+    if (atEnd && sentence.split(/\s+/).filter(Boolean).length < 4) break;
     if (sentence) sentences.push(...splitSpeechText(sentence));
     consumed = pattern.lastIndex;
   }
@@ -196,7 +209,7 @@ export function extractCompleteSentences(
 
 /** Shown when the browser cannot do a voice call at all. */
 export const VOICE_CALL_UNSUPPORTED_MESSAGE =
-  "Voice call is not supported in this browser. Try Chrome.";
+  "Voice call works best in Chrome on Android.";
 
 /**
  * True when this browser can do the call: phone voice, microphone and
@@ -207,8 +220,48 @@ export function voiceCallSupported(input: {
   hasSpeechSynthesis: boolean;
   hasGetUserMedia: boolean;
   hasMediaRecorder: boolean;
+  hasSpeechRecognition: boolean;
 }): boolean {
-  return input.hasSpeechSynthesis && input.hasGetUserMedia && input.hasMediaRecorder;
+  return (
+    input.hasSpeechSynthesis &&
+    input.hasGetUserMedia &&
+    input.hasMediaRecorder &&
+    input.hasSpeechRecognition
+  );
+}
+
+/** Words in a heard turn. Turns under two words are ignored. */
+export function countTurnWords(text: string): number {
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+export function hasAtLeastTwoWords(text: string): boolean {
+  return countTurnWords(text) >= 2;
+}
+
+/** Recognition may start only in listening, after the echo guard. */
+export function shouldStartRecognition(input: {
+  phase: CallPhase;
+  msSinceSpeechEnd: number;
+  muted?: boolean;
+}): boolean {
+  return input.phase === "listening" && !input.muted && input.msSinceSpeechEnd >= ECHO_GUARD_MS;
+}
+
+export function isCurrentRecognitionSession(current: number, session: number): boolean {
+  return current === session;
+}
+
+export const SILENCE_PROMPT_MS = 60_000;
+export const SILENCE_END_MS = 30_000;
+
+/** 60 seconds of silence prompts, 30 more without a tap ends. */
+export function silenceTimeoutAction(input: {
+  silentMs: number;
+  promptedMs: number | null;
+}): "keep" | "prompt" | "end" {
+  if (input.promptedMs !== null) return input.promptedMs >= SILENCE_END_MS ? "end" : "keep";
+  return input.silentMs >= SILENCE_PROMPT_MS ? "prompt" : "keep";
 }
 
 /** Call screen phases. */
@@ -285,9 +338,13 @@ export function silenceAction(input: {
   // present, a stuck speaking flag must not block the turn forever:
   // continuous recognition on Android may never fire speechend, so the
   // last new words time decides the end of turn, not the flag.
-  if (input.speakingNow && !input.liveText?.trim() && elapsedMs < 45_000) return "keep";
-  if (elapsedMs >= 45_000) return heardSpeech ? "send" : "restart";
-  if (heardSpeech && silentMs >= turnSilenceMs(input.liveText ?? "")) return "send";
+  void elapsedMs;
+  if (input.speakingNow && !input.liveText?.trim()) return "keep";
+  // Turns method: words unchanged for 1.2 seconds sends the turn.
+  if (heardSpeech && input.liveText?.trim() && silentMs >= TURN_SILENCE_MS) return "send";
+  if (heardSpeech && !input.liveText?.trim() && silentMs >= TURN_SILENCE_NO_WORDS_MS) {
+    return "send";
+  }
   return "keep";
 }
 
@@ -449,7 +506,9 @@ export function liveWatchdogAction(input: {
  * starts. Her voice tail and late recognition results from the old
  * session must not become the mother's next turn.
  */
-export const ECHO_GUARD_MS = 800;
+export const ECHO_GUARD_MS = 600;
+/** After tap interrupt, the mic opens again after this short delay. */
+export const TAP_INTERRUPT_DELAY_MS = 300;
 
 const CONTRACTIONS: Record<string, string[]> = {
   "i'm": ["i", "am"],

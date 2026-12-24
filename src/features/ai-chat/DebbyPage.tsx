@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 
 import type { InfiniteData } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 
 import { applyReplyToChatList } from "./chatListUpdates";
 import { VOICE_CALL_UNSUPPORTED_MESSAGE } from "./callVoice";
-import { callSupported, DebbyCall } from "./DebbyCall";
+import { callSupported, DebbyCall, hasSpeechRecognition } from "./DebbyCall";
 import { DebbyMenuPanel } from "./DebbyMenuPanel";
 import type { ChatRow } from "./debbyChats";
 import { isFirstReplyMove } from "./debbyChatView";
@@ -89,6 +89,10 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
   const [callNotice, setCallNotice] = useState<string | null>(null);
+  const [speechRecognitionAvailable, setSpeechRecognitionAvailable] = useState(true);
+  useEffect(() => {
+    setSpeechRecognitionAvailable(hasSpeechRecognition());
+  }, []);
   // The call button always shows. Some in-app browsers cannot do the
   // call, so the tap explains plainly instead of the button hiding.
   const openCall = () => {
@@ -219,14 +223,20 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
           )}
         </div>
         <span className="flex-1" aria-hidden />
-        <button
-          type="button"
-          onClick={openCall}
-          aria-label="Call Debby by voice"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-primary-contrast focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          <Phone className="h-5 w-5" aria-hidden />
-        </button>
+        {speechRecognitionAvailable ? (
+          <button
+            type="button"
+            onClick={openCall}
+            aria-label="Call Debby by voice"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-primary-contrast focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <Phone className="h-5 w-5" aria-hidden />
+          </button>
+        ) : (
+          <p className="max-w-[150px] shrink-0 text-right text-[13px] leading-snug font-semibold text-foreground">
+            Voice call works best in Chrome on Android.
+          </p>
+        )}
       </header>
 
       {callNotice ? (

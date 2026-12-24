@@ -33,6 +33,11 @@ import {
   TURN_SILENCE_NO_WORDS_MS,
   TURN_SILENCE_UNFINISHED_MS,
   voiceCallSupported,
+  hasAtLeastTwoWords,
+  shouldStartRecognition,
+  isCurrentRecognitionSession,
+  silenceTimeoutAction,
+  TAP_INTERRUPT_DELAY_MS,
   VOICE_CALL_UNSUPPORTED_MESSAGE,
   type VoiceLike,
 } from "./callVoice";
@@ -115,18 +120,19 @@ describe("pickVoice", () => {
 });
 
 describe("voiceCallSupported", () => {
-  const all = { hasSpeechSynthesis: true, hasGetUserMedia: true, hasMediaRecorder: true };
+  const all = { hasSpeechSynthesis: true, hasGetUserMedia: true, hasMediaRecorder: true, hasSpeechRecognition: true };
 
   it("needs phone voice, microphone and recorder", () => {
     expect(voiceCallSupported(all)).toBe(true);
     expect(voiceCallSupported({ ...all, hasSpeechSynthesis: false })).toBe(false);
     expect(voiceCallSupported({ ...all, hasGetUserMedia: false })).toBe(false);
     expect(voiceCallSupported({ ...all, hasMediaRecorder: false })).toBe(false);
+    expect(voiceCallSupported({ ...all, hasSpeechRecognition: false })).toBe(false);
   });
 
   it("has a plain message for browsers that cannot call", () => {
     expect(VOICE_CALL_UNSUPPORTED_MESSAGE).toBe(
-      "Voice call is not supported in this browser. Try Chrome.",
+      "Voice call works best in Chrome on Android.",
     );
   });
 });
@@ -166,12 +172,11 @@ describe("call state helpers", () => {
     expect(silenceAction({ heardSpeech: true, silentMs: 1_200, elapsedMs: 4_000, liveText: done })).toBe("send");
     expect(silenceAction({ heardSpeech: false, silentMs: 12_000, elapsedMs: 12_000 })).toBe("keep");
     expect(silenceAction({ heardSpeech: false, silentMs: 45_000, elapsedMs: 45_000 })).toBe(
-      "restart",
+      "keep",
     );
-    expect(silenceAction({ heardSpeech: true, silentMs: 0, elapsedMs: 46_000 })).toBe("send");
   });
 
-  it("gives a clearly unfinished sentence longer before sending", () => {
+  it("sends when words unchanged 1.2 seconds, even if unfinished sounding", () => {
     expect(TURN_SILENCE_UNFINISHED_MS).toBe(2_000);
     expect(liveWordsLookComplete("I feel tired today")).toBe(true);
     expect(liveWordsLookComplete("I feel tired and")).toBe(false);
@@ -182,8 +187,8 @@ describe("call state helpers", () => {
     expect(turnSilenceMs("I feel tired and")).toBe(2_000);
     expect(turnSilenceMs("")).toBe(TURN_SILENCE_NO_WORDS_MS);
     const mid = "I feel tired and";
-    expect(silenceAction({ heardSpeech: true, silentMs: 1_200, elapsedMs: 4_000, liveText: mid })).toBe("keep");
-    expect(silenceAction({ heardSpeech: true, silentMs: 2_000, elapsedMs: 4_000, liveText: mid })).toBe("send");
+    expect(silenceAction({ heardSpeech: true, silentMs: 1_199, elapsedMs: 4_000, liveText: mid })).toBe("keep");
+    expect(silenceAction({ heardSpeech: true, silentMs: 1_200, elapsedMs: 4_000, liveText: mid })).toBe("send");
   });
 
   it("sends live English words at once, recording only without live recognition", () => {
@@ -290,7 +295,7 @@ describe("hands free listening", () => {
         liveText: mid,
         speakingNow: true,
       }),
-    ).toBe("keep");
+    ).toBe("send");
     expect(
       silenceAction({
         heardSpeech: true,
@@ -353,7 +358,7 @@ describe("hands free listening", () => {
 
   it("drops Debby hearing her own last words, keeps real differing words", () => {
     const spoken = "Hey there. How are you feeling today? Any questions about pregnancy or baby care?";
-    expect(ECHO_GUARD_MS).toBe(800);
+    expect(ECHO_GUARD_MS).toBe(600);
     expect(isDebbyEcho("how are you feeling today", spoken)).toBe(true);
     expect(isDebbyEcho("any question about pregnancy or baby care", spoken)).toBe(true);
     expect(isDebbyEcho("baby care", spoken)).toBe(true);
@@ -422,7 +427,65 @@ describe("extractCompleteSentences", () => {
     expect(second.sentences).toEqual(["How are you feeling today?"]);
   });
 
-  it("holds a sentence with no space after its end mark yet", () => {
+  it("holds a short piece, speaks first piece at four words with end mark", () => {
     expect(extractCompleteSentences("Hello mama.", 0).sentences).toEqual([]);
+    expect(extractCompleteSentences("You are doing well.", 0).sentences).toEqual([
+      "You are doing well.",
+    ]);
+  });
+});
+
+describe("turns method", () => {
+  it("mic starts only in listening after speech end plus 600ms", () => {
+    expect(shouldStartRecognition({ phase: "speaking", msSinceSpeechEnd: 5_000 })).toBe(false);
+    expect(shouldStartRecognition({ phase: "thinking", msSinceSpeechEnd: 5_000 })).toBe(false);
+    expect(shouldStartRecognition({ phase: "listening", msSinceSpeechEnd: 599 })).toBe(false);
+    expect(shouldStartRecognition({ phase: "listening", msSinceSpeechEnd: 600 })).toBe(true);
+    expect(TAP_INTERRUPT_DELAY_MS).toBe(300);
+  });
+
+  it("old recognition sessions are ignored", () => {
+    expect(isCurrentRecognitionSession(4, 3)).toBe(false);
+    expect(isCurrentRecognitionSession(4, 4)).toBe(true);
+  });
+
+  it("tap interrupt only while speaking, never safety", () => {
+    expect(canInterrupt("speaking", false)).toBe(true);
+    expect(canInterrupt("speaking", true)).toBe(false);
+    expect(canInterrupt("listening", false)).toBe(false);
+  });
+
+  it("ignores turns under two words", () => {
+    expect(hasAtLeastTwoWords("hello")).toBe(false);
+    expect(hasAtLeastTwoWords("hey Debby")).toBe(true);
+    expect(hasAtLeastTwoWords("")).toBe(false);
+  });
+
+  it("60 second silence prompts, 30 more ends", () => {
+    expect(silenceTimeoutAction({ silentMs: 59_999, promptedMs: null })).toBe("keep");
+    expect(silenceTimeoutAction({ silentMs: 60_000, promptedMs: null })).toBe("prompt");
+    expect(silenceTimeoutAction({ silentMs: 80_000, promptedMs: 29_999 })).toBe("keep");
+    expect(silenceTimeoutAction({ silentMs: 90_000, promptedMs: 30_000 })).toBe("end");
+  });
+
+  it("prefers local voice before network voice", () => {
+    const list: VoiceLike[] = [
+      { name: "Google UK English Female", lang: "en-GB", localService: false },
+      { name: "Local Female", lang: "en-US", localService: true },
+    ];
+    expect(pickVoice(list, "female")?.name).toBe("Local Female");
+  });
+
+  it("simulated 10 turn fake echo gives 0 self replies", () => {
+    let selfReplies = 0;
+    for (let turn = 0; turn < 10; turn += 1) {
+      const debby = "I am Debby, your friendly chat buddy. How are you feeling today?";
+      // Mic closed while speaking, so echo can only arrive as a late
+      // fragment in listening. Safety net drops it, nothing sends.
+      const heard = turn % 2 === 0 ? "I'm" : "I'm Deb";
+      const cleaned = isDebbyEcho(heard, debby) ? "" : stripDebbyEcho(heard, debby);
+      if (cleaned && hasAtLeastTwoWords(cleaned)) selfReplies += 1;
+    }
+    expect(selfReplies).toBe(0);
   });
 });
