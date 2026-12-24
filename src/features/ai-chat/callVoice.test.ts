@@ -17,6 +17,7 @@ import {
   recognitionEndAction,
   recognitionErrorAction,
   recognitionRapidEnd,
+  liveWatchdogAction,
   callTranscribeLine,
   saveVoiceChoice,
   silenceAction,
@@ -227,11 +228,26 @@ describe("hands free listening", () => {
     expect(recognitionEndAction({ hasWords: true, finished: true })).toBe("none");
   });
 
-  it("tries Nigerian English first, then plain fallbacks", () => {
-    expect(nextRecognitionLanguage("en-NG")).toBe("en-GB");
-    expect(nextRecognitionLanguage("en-GB")).toBe("en-US");
-    expect(nextRecognitionLanguage("en-US")).toBe(null);
-    expect(nextRecognitionLanguage("fr-FR")).toBe("en-NG");
+  it("tries plain English first, since en-NG gave no live words on the test phone", () => {
+    expect(nextRecognitionLanguage("en-US")).toBe("en-GB");
+    expect(nextRecognitionLanguage("en-GB")).toBe("en-NG");
+    expect(nextRecognitionLanguage("en-NG")).toBe(null);
+    expect(nextRecognitionLanguage("fr-FR")).toBe("en-US");
+  });
+
+  it("never cuts a turn while recognition says she is still speaking", () => {
+    expect(
+      silenceAction({ heardSpeech: true, silentMs: 5_000, elapsedMs: 6_000, speakingNow: true }),
+    ).toBe("keep");
+  });
+
+  it("watchdog restarts deaf recognition once, then uses recording", () => {
+    const base = { heardSpeech: false, hasWords: false };
+    expect(liveWatchdogAction({ ...base, elapsedMs: 5_000, stage: 0 })).toBe("keep");
+    expect(liveWatchdogAction({ ...base, elapsedMs: 12_000, stage: 0 })).toBe("restart-recognition");
+    expect(liveWatchdogAction({ ...base, elapsedMs: 12_000, stage: 1 })).toBe("recording");
+    expect(liveWatchdogAction({ elapsedMs: 20_000, heardSpeech: true, hasWords: false, stage: 1 })).toBe("keep");
+    expect(liveWatchdogAction({ elapsedMs: 20_000, heardSpeech: false, hasWords: true, stage: 1 })).toBe("keep");
   });
 
   it("uses recorded words for the final message, live words as fallback", () => {

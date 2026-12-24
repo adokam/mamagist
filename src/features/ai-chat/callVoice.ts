@@ -253,8 +253,12 @@ export function silenceAction(input: {
   silentMs: number;
   elapsedMs: number;
   liveText?: string;
+  speakingNow?: boolean;
 }): "keep" | "send" | "restart" {
   const { heardSpeech, silentMs, elapsedMs } = input;
+  // Recognition says she is still speaking, even if no interim words have
+  // typed yet. Never cut that turn off on quiet timing alone.
+  if (input.speakingNow && elapsedMs < 45_000) return "keep";
   if (elapsedMs >= 45_000) return heardSpeech ? "send" : "restart";
   if (heardSpeech && silentMs >= turnSilenceMs(input.liveText ?? "")) return "send";
   return "keep";
@@ -355,8 +359,12 @@ export function recognitionEndAction(input: {
   return input.finished ? "none" : "restart";
 }
 
-/** Recognition languages in order. Nigerian English first, then fallbacks. */
-export const RECOGNITION_LANGUAGES = ["en-NG", "en-GB", "en-US"] as const;
+/**
+ * Recognition languages in order. Plain en-US first: en-NG gave no live
+ * words at all on the test phone, and a language the phone cannot serve
+ * can fail silently instead of raising language-not-supported.
+ */
+export const RECOGNITION_LANGUAGES = ["en-US", "en-GB", "en-NG"] as const;
 
 export function nextRecognitionLanguage(current: string): string | null {
   const index = (RECOGNITION_LANGUAGES as readonly string[]).indexOf(current);
@@ -388,4 +396,23 @@ export function recognitionErrorAction(
   if (error === "no-speech") return "restart";
   if (error === "aborted") return "ignore";
   return "fallback";
+}
+
+/**
+ * Live words watchdog. In live mode there is no microphone stream beside
+ * recognition, so if recognition is deaf on this phone there is no sound
+ * level to notice her talking. A long listening turn with no speech event
+ * and no words first restarts recognition fresh, then switches the rest
+ * of the call to the recording path, which can hear sound level. Genuine
+ * silence reaches the same switch slowly and the call still works hands
+ * free on the recording path.
+ */
+export function liveWatchdogAction(input: {
+  elapsedMs: number;
+  heardSpeech: boolean;
+  hasWords: boolean;
+  stage: number;
+}): "keep" | "restart-recognition" | "recording" {
+  if (input.heardSpeech || input.hasWords || input.elapsedMs < 12_000) return "keep";
+  return input.stage >= 1 ? "recording" : "restart-recognition";
 }

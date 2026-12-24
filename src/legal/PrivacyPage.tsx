@@ -49,7 +49,7 @@ const sections: LegalSection[] = [
     paragraphs: [
       "Debby is an AI guide. She is not a doctor. When you send a message, we send it to our AI provider, Groq, so it can write a reply. With your message we also send your first name, your pregnancy week or your baby's age, your stage, Debby's short notes about you, and your recent messages in that chat. We do not send your email, your last name, or your password. Debby can make mistakes and she cannot diagnose you.",
       "If you use the microphone, we send your recording to Groq to turn it into text. We do not keep the recording. In an emergency, go to a hospital.",
-      "On a voice call, Debby's replies are spoken by your phone's own voice on your device. Her reply text is not sent to a voice company. Your microphone stays on during the call so listening can continue without restarting, but your words are only used in your turn. If your browser can write your words live, your browser speech service may hear your voice to write them. Only when your browser cannot write your words live, or gives no words for sound it heard, is a recording of your turn sent to Groq to write your final words. We do not keep a recording of the call.",
+      "On a voice call, Debby's replies are spoken by your phone's own voice on your device. Her reply text is not sent to a voice company. If your browser can write your words live, your browser speech service may hear your voice to write them, and no recording is made. Only when your browser cannot write your words live, or gives no words for sound it heard, does the call use your microphone to record your turn and send that recording to Groq to write your final words. We do not keep a recording of the call.",
     ],
   },
   {

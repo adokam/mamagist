@@ -1,15 +1,17 @@
 // Debby voice call. Talk like a call, hands free: Debby greets her, then
-// listens by itself. One browser speech recognition session stays running
-// for the whole call where possible, gated in code while Debby speaks or
-// thinks, so the phone voice typing beep is not repeated every turn. Its
-// words are live captions and send at once, with no transcription wait,
-// so the call flows. People speak correct English to Debby. A recording
-// of the same turn, kept in memory only, is sent to transcribe-audio when
-// the browser has no live recognition, or when sound was heard but
-// recognition gave no words, as can happen in an installed PWA. Silence
-// never shows a message: listening just continues. A finished sounding turn
-// sends after about one second of quiet; a clearly unfinished sentence
-// gets about two. No chat text is logged or stored by this screen.
+// listens by itself. Live words run alone: while browser speech
+// recognition works, no getUserMedia stream, recorder or sound checker
+// runs beside it, because holding the microphone that way can stop
+// Android recognition giving interim words. Recognition is a fresh
+// session in en-US first, gated in code while Debby speaks or thinks.
+// Its words type live and send at once, with no transcription wait, so
+// the call flows. People speak correct English to Debby. Only when
+// recognition truly fails does the call open the microphone and use a
+// recording, kept in memory only, sent to transcribe-audio hands free,
+// as can happen in an installed PWA. Silence never shows a message:
+// listening just continues. A finished sounding turn sends after about
+// one second of quiet; a clearly unfinished sentence gets about two.
+// No chat text is logged or stored by this screen.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PhoneOff, Settings, Volume2, VolumeX } from "lucide-react";
 
@@ -29,6 +31,7 @@ import {
   recognitionEndAction,
   recognitionErrorAction,
   recognitionRapidEnd,
+  liveWatchdogAction,
   callTranscribeLine,
   RECOGNITION_LANGUAGES,
   saveVoiceChoice,
@@ -67,6 +70,10 @@ type RecognitionLike = {
   onresult: ((event: RecognitionEventLike) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
+  onsoundstart: (() => void) | null;
+  onspeechstart: (() => void) | null;
+  onspeechend: (() => void) | null;
+  onsoundend: (() => void) | null;
   start: () => void;
   stop: () => void;
   abort: () => void;
@@ -81,6 +88,8 @@ type Turn = {
   finalText: string;
   interimText: string;
   heardSpeech: boolean;
+  speakingNow: boolean;
+  flushing: boolean;
   loudChecks: number;
   lastSpeechAt: number;
   recorder: MediaRecorder | null;
@@ -182,6 +191,8 @@ export function DebbyCall({
   const recognitionStartedAtRef = useRef(0);
   const recognitionRapidEndsRef = useRef(0);
   const suppressRecognitionEndRef = useRef(false);
+  const flushResolveRef = useRef<(() => void) | null>(null);
+  const liveWatchdogStageRef = useRef(0);
   /** Transcribe error codes already shown in this call, shown once only. */
   const shownTranscribeCodesRef = useRef<Set<string>>(new Set());
   const turnRef = useRef<Turn | null>(null);
@@ -341,9 +352,10 @@ export function DebbyCall({
   );
 
   /**
-   * Open the microphone once for the whole call. The same stream feeds the
-   * turn recorder and the sound level checker. Echo cancellation helps
-   * Debby's own voice stay out of her recording.
+   * Open the microphone for the recording fallback only, once for the
+   * rest of the call. The stream feeds the turn recorder and the sound
+   * level checker. Echo cancellation helps Debby's own voice stay out
+   * of her recording.
    */
   const ensureMic = useCallback((): Promise<boolean> => {
     const existing = micStreamRef.current;
@@ -395,11 +407,14 @@ export function DebbyCall({
   }, []);
 
   /**
-   * Start the one recognition session, or leave it running. It is gated by
-   * phase in onresult, so Debby speaking does not become her words, and it
-   * is restarted only when the browser ends it or an error forces it. That
-   * keeps the phone voice typing beep to once where the browser allows.
+   * Start recognition, or leave it running. It runs alone in live mode,
+   * gated by phase in onresult, so Debby speaking does not become her
+   * words. It restarts only when the browser ends it or an error forces
+   * it, so the phone voice typing beep is not repeated every turn where
+   * the browser allows.
    */
+  const listenRef = useRef<() => void>(() => undefined);
+
   const ensureRecognition = useCallback(() => {
     if (
       !activeRef.current ||
@@ -414,18 +429,20 @@ export function DebbyCall({
       recognitionFailedRef.current = true;
       return;
     }
-    let recognition = recognitionRef.current;
-    if (!recognition) {
-      try {
-        recognition = new Ctor();
-      } catch {
-        recognitionFailedRef.current = true;
-        return;
-      }
-      recognitionRef.current = recognition;
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
+    // A fresh recognition object for every start. Reusing one object
+    // after it ended can fail silently on Android, giving no words.
+    let recognition: RecognitionLike;
+    try {
+      recognition = new Ctor();
+    } catch {
+      recognitionFailedRef.current = true;
+      return;
+    }
+    recognitionRef.current = recognition;
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    {
 
       recognition.onresult = (event) => {
         const turn = turnRef.current;
@@ -435,7 +452,7 @@ export function DebbyCall({
         if (
           !activeRef.current ||
           mutedRef.current ||
-          phaseRef.current !== "listening" ||
+          (phaseRef.current !== "listening" && !turn?.flushing) ||
           !turn ||
           turn.finished ||
           Date.now() < turn.acceptAfter
@@ -468,7 +485,38 @@ export function DebbyCall({
         touchActivity();
       };
 
+      // Activity comes from recognition itself in live mode, since no
+      // microphone stream runs beside it for a sound level check.
+      const speechStarted = () => {
+        const turn = turnRef.current;
+        if (
+          !activeRef.current ||
+          mutedRef.current ||
+          phaseRef.current !== "listening" ||
+          !turn ||
+          turn.finished ||
+          Date.now() < turn.acceptAfter
+        ) {
+          return;
+        }
+        turn.heardSpeech = true;
+        turn.speakingNow = true;
+        turn.lastSpeechAt = Date.now();
+        touchActivity();
+      };
+      const speechEnded = () => {
+        const turn = turnRef.current;
+        if (!turn || turn.finished) return;
+        turn.speakingNow = false;
+        if (turn.heardSpeech) turn.lastSpeechAt = Date.now();
+      };
+      recognition.onsoundstart = speechStarted;
+      recognition.onspeechstart = speechStarted;
+      recognition.onspeechend = speechEnded;
+      recognition.onsoundend = speechEnded;
+
       recognition.onerror = (event) => {
+        if (recognitionRef.current !== recognition) return;
         if (!activeRef.current) return;
         const action = recognitionErrorAction(event.error);
         if (action === "ignore" || action === "restart") return;
@@ -491,18 +539,25 @@ export function DebbyCall({
         // words, unless there is no microphone either.
         recognitionFailedRef.current = true;
         stopRecognition();
-        if (!micStreamRef.current && phaseRef.current === "listening") {
-          const line = transcribeMessage("permission")!;
-          setNotice(line);
-          addCaption("debby", line);
-          setPhaseBoth("muted");
-          setMuted(true);
-          mutedRef.current = true;
+        if (phaseRef.current === "listening") {
+          // Recognition truly failed. Open the microphone now and keep
+          // listening on the recording path, hands free, no bubble.
+          const turn = turnRef.current;
+          if (turn) turn.finished = true;
+          turnRef.current = null;
+          setLiveWords("");
+          window.setTimeout(() => listenRef.current(), 150);
         }
       };
 
       recognition.onend = () => {
+        if (recognitionRef.current !== recognition) return;
         recognitionRunningRef.current = false;
+        if (flushResolveRef.current) {
+          const resolve = flushResolveRef.current;
+          flushResolveRef.current = null;
+          resolve();
+        }
         if (suppressRecognitionEndRef.current) {
           suppressRecognitionEndRef.current = false;
         } else if (recognitionWantedRef.current && !recognitionFailedRef.current) {
@@ -521,6 +576,13 @@ export function DebbyCall({
           if (rapid.fallback) {
             recognitionFailedRef.current = true;
             stopRecognition();
+            if (phaseRef.current === "listening" && !turnRef.current?.flushing) {
+              const turn = turnRef.current;
+              if (turn) turn.finished = true;
+              turnRef.current = null;
+              setLiveWords("");
+              window.setTimeout(() => listenRef.current(), 150);
+            }
             return;
           }
         }
@@ -549,15 +611,21 @@ export function DebbyCall({
       // Already running on some browsers. Treat it as running, no beep retry.
       recognitionRunningRef.current = true;
     }
-  }, [addCaption, setPhaseBoth, stopRecognition]);
+  }, [stopRecognition]);
 
-  /** Open microphone and recognition once, while the greeting speaks. */
+  /**
+   * Prepare listening. Live mode is recognition alone, started when her
+   * turn starts, with no microphone stream beside it. The microphone
+   * opens only when recognition is absent or has truly failed.
+   */
   const ensureAudioSession = useCallback(async () => {
-    await ensureMic();
-    if (activeRef.current && !mutedRef.current) ensureRecognition();
-  }, [ensureMic, ensureRecognition]);
+    if (!recognitionFailedRef.current && !recognitionCtor()) {
+      recognitionFailedRef.current = true;
+    }
+    if (recognitionFailedRef.current) await ensureMic();
+  }, [ensureMic]);
 
-  const listenRef = useRef<() => void>(() => undefined);
+  const finishTurnRef = useRef<(mode: "send" | "cancel") => void>(() => undefined);
 
   /** Finish her turn. Live words send at once; recording is fallback only. */
   const finishTurn = useCallback(
@@ -567,6 +635,39 @@ export function DebbyCall({
       const liveText = combineLiveTranscript(turn.finalText, turn.interimText);
       if (mode === "send" && !turn.heardSpeech && !liveText) {
         // Tapped finish with nothing heard yet: keep listening, hands free.
+        return;
+      }
+      if (
+        mode === "send" &&
+        !turn.flushing &&
+        !recognitionFailedRef.current &&
+        recognitionRunningRef.current &&
+        turn.heardSpeech &&
+        !liveText
+      ) {
+        // Sound was heard but no words have landed yet. Android can
+        // deliver final words late, after the quiet timer fires. Stop
+        // recognition to flush them and wait a short moment before
+        // deciding live words failed. Words already typing skip this,
+        // so the fast path stays fast and recognition keeps running.
+        turn.flushing = true;
+        turn.speakingNow = false;
+        setPhaseBoth("thinking");
+        recognitionWantedRef.current = false;
+        void new Promise<void>((resolve) => {
+          flushResolveRef.current = resolve;
+          window.setTimeout(resolve, 1_400);
+          try {
+            recognitionRef.current?.stop();
+          } catch {
+            resolve();
+          }
+        }).then(() => {
+          flushResolveRef.current = null;
+          if (!activeRef.current || turn.finished || turnRef.current !== turn) return;
+          turn.flushing = false;
+          finishTurnRef.current("send");
+        });
         return;
       }
       turn.finished = true;
@@ -684,17 +785,47 @@ export function DebbyCall({
     [addCaption, endCall, sendHerText, setPhaseBoth, speak, stopRecognition],
   );
 
-  /** Start her turn: new recording segment, same recognition session. */
+  finishTurnRef.current = finishTurn;
+
+  /** Start her turn. Live mode: recognition alone. Recording only on fallback. */
   const listen = useCallback(() => {
     if (!activeRef.current || mutedRef.current) return;
     setPhaseBoth("listening");
     setNotice(null);
     setLiveWords("");
     touchActivity();
+    // Her turn exists before recognition starts, so the first interim
+    // words are never dropped for arriving too early.
+    const now = Date.now();
+    const turn: Turn = {
+      token: ++turnTokenRef.current,
+      startedAt: now,
+      acceptAfter: now + 350,
+      finalText: "",
+      interimText: "",
+      heardSpeech: false,
+      speakingNow: false,
+      flushing: false,
+      loudChecks: 0,
+      lastSpeechAt: now,
+      recorder: null,
+      chunks: [],
+      finished: false,
+    };
+    turnRef.current = turn;
     void (async () => {
       await ensureAudioSession();
-      if (!activeRef.current || mutedRef.current || phaseRef.current !== "listening") return;
-      if (!micStreamRef.current && recognitionFailedRef.current) {
+      if (!activeRef.current || mutedRef.current || turn.finished || turnRef.current !== turn) {
+        return;
+      }
+      if (!recognitionFailedRef.current) {
+        // Live mode: recognition alone, no microphone stream or recorder
+        // beside it to block interim words.
+        ensureRecognition();
+        return;
+      }
+      // Recording fallback only: recognition absent or truly failed.
+      if (!micStreamRef.current) {
         const line = transcribeMessage("permission")!;
         setNotice(line);
         addCaption("debby", line);
@@ -703,38 +834,19 @@ export function DebbyCall({
         mutedRef.current = true;
         return;
       }
-      const now = Date.now();
-      const turn: Turn = {
-        token: ++turnTokenRef.current,
-        startedAt: now,
-        acceptAfter: now + 350,
-        finalText: "",
-        interimText: "",
-        heardSpeech: false,
-        loudChecks: 0,
-        lastSpeechAt: now,
-        recorder: null,
-        chunks: [],
-        finished: false,
-      };
-      turnRef.current = turn;
       const stream = micStreamRef.current;
-      if (stream) {
-        try {
-          const mimeType = pickRecordingMimeType((type) => MediaRecorder.isTypeSupported(type));
-          const recorder =
-            mimeType !== null ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-          recorder.ondataavailable = (event) => {
-            if (event.data && event.data.size > 0) turn.chunks.push(event.data);
-          };
-          recorder.start();
-          turn.recorder = recorder;
-        } catch {
-          // No recording segment. Live words still carry this turn.
-          turn.recorder = null;
-        }
+      try {
+        const mimeType = pickRecordingMimeType((type) => MediaRecorder.isTypeSupported(type));
+        const recorder =
+          mimeType !== null ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        recorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) turn.chunks.push(event.data);
+        };
+        recorder.start();
+        turn.recorder = recorder;
+      } catch {
+        turn.recorder = null;
       }
-      ensureRecognition();
     })();
   }, [addCaption, ensureAudioSession, ensureRecognition, setPhaseBoth]);
   listenRef.current = listen;
@@ -771,23 +883,51 @@ export function DebbyCall({
           turn.loudChecks = 0;
         }
       }
+      const liveTextNow = combineLiveTranscript(turn.finalText, turn.interimText);
+      if (!recognitionFailedRef.current) {
+        const watchdog = liveWatchdogAction({
+          elapsedMs: now - turn.startedAt,
+          heardSpeech: turn.heardSpeech,
+          hasWords: Boolean(liveTextNow),
+          stage: liveWatchdogStageRef.current,
+        });
+        if (watchdog === "restart-recognition") {
+          liveWatchdogStageRef.current = 1;
+          turn.startedAt = now;
+          turn.lastSpeechAt = now;
+          stopRecognition();
+          ensureRecognition();
+          return;
+        }
+        if (watchdog === "recording") {
+          // Recognition gave no speech event and no words for a long
+          // turn. It is deaf here: recording path for the rest of the
+          // call, hands free, no bubble.
+          recognitionFailedRef.current = true;
+          stopRecognition();
+          finishTurn("cancel");
+          window.setTimeout(() => listenRef.current(), 150);
+          return;
+        }
+        if (turn.heardSpeech || liveTextNow) liveWatchdogStageRef.current = 0;
+      }
       const action = silenceAction({
         heardSpeech: turn.heardSpeech,
         silentMs: now - turn.lastSpeechAt,
         elapsedMs: now - turn.startedAt,
-        liveText: combineLiveTranscript(turn.finalText, turn.interimText),
+        liveText: liveTextNow,
+        speakingNow: turn.speakingNow,
       });
       if (action === "send") {
         finishTurn("send");
       } else if (action === "restart") {
-        // Long silence: roll the recording segment only. Recognition keeps
-        // running, so no new beep.
+        // Long silence: roll the turn only, no bubble.
         finishTurn("cancel");
         window.setTimeout(() => listenRef.current(), 150);
       }
     }, 80);
     return () => window.clearInterval(timer);
-  }, [finishTurn]);
+  }, [ensureRecognition, finishTurn, stopRecognition]);
 
   // A new Debby bubble while the call waits for a reply: show it and speak it.
   useEffect(() => {
