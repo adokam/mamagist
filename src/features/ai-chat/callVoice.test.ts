@@ -16,6 +16,8 @@ import {
   pickVoice,
   recognitionEndAction,
   recognitionErrorAction,
+  recognitionRapidEnd,
+  callTranscribeLine,
   saveVoiceChoice,
   silenceAction,
   splitSpeechText,
@@ -181,6 +183,13 @@ describe("call state helpers", () => {
     expect(shouldUseRecordingFallback({ liveText: "hello Debby", hasLiveRecognition: true })).toBe(false);
     expect(shouldUseRecordingFallback({ liveText: "hello", hasLiveRecognition: true })).toBe(false);
     expect(shouldUseRecordingFallback({ liveText: "", hasLiveRecognition: true })).toBe(false);
+    // Sound heard but no live words, as in an installed PWA: recording path.
+    expect(
+      shouldUseRecordingFallback({ liveText: "", hasLiveRecognition: true, heardSpeech: true }),
+    ).toBe(true);
+    expect(
+      shouldUseRecordingFallback({ liveText: "hello", hasLiveRecognition: true, heardSpeech: true }),
+    ).toBe(false);
     expect(shouldUseRecordingFallback({ liveText: "", hasLiveRecognition: false })).toBe(true);
     expect(shouldUseRecordingFallback({ liveText: "hello Debby", hasLiveRecognition: false })).toBe(false);
   });
@@ -233,6 +242,36 @@ describe("hands free listening", () => {
       "hello Debby",
     );
     expect(chooseFinalTranscript({ recordedText: "  ", liveText: "" })).toBe("");
+  });
+
+  it("switches to recording after two rapid recognition ends with no words", () => {
+    expect(recognitionRapidEnd({ runMs: 300, hasWords: false, rapidEnds: 0 })).toEqual({
+      rapidEnds: 1,
+      fallback: false,
+    });
+    expect(recognitionRapidEnd({ runMs: 300, hasWords: false, rapidEnds: 1 })).toEqual({
+      rapidEnds: 2,
+      fallback: true,
+    });
+    expect(recognitionRapidEnd({ runMs: 5_000, hasWords: false, rapidEnds: 1 })).toEqual({
+      rapidEnds: 0,
+      fallback: false,
+    });
+    expect(recognitionRapidEnd({ runMs: 300, hasWords: true, rapidEnds: 1 })).toEqual({
+      rapidEnds: 0,
+      fallback: false,
+    });
+  });
+
+  it("never shows a bubble for silence and shows other errors once only", () => {
+    const line = "I did not hear anything. Please try again.";
+    expect(callTranscribeLine({ code: "empty", line, alreadyShown: false })).toBe(null);
+    expect(callTranscribeLine({ code: "too_short", line, alreadyShown: false })).toBe(null);
+    expect(callTranscribeLine({ code: null, line, alreadyShown: false })).toBe(null);
+    expect(callTranscribeLine({ code: "busy", line: "busy line", alreadyShown: false })).toBe(
+      "busy line",
+    );
+    expect(callTranscribeLine({ code: "busy", line: "busy line", alreadyShown: true })).toBe(null);
   });
 
   it("changes language when needed, else keeps recording without live words", () => {

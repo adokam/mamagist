@@ -4,8 +4,10 @@
 // thinks, so the phone voice typing beep is not repeated every turn. Its
 // words are live captions and send at once, with no transcription wait,
 // so the call flows. People speak correct English to Debby. A recording
-// of the same turn, kept in memory only, is sent to transcribe-audio only
-// when the browser has no live recognition. A finished sounding turn
+// of the same turn, kept in memory only, is sent to transcribe-audio when
+// the browser has no live recognition, or when sound was heard but
+// recognition gave no words, as can happen in an installed PWA. Silence
+// never shows a message: listening just continues. A finished sounding turn
 // sends after about one second of quiet; a clearly unfinished sentence
 // gets about two. No chat text is logged or stored by this screen.
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -26,6 +28,8 @@ import {
   pickVoice,
   recognitionEndAction,
   recognitionErrorAction,
+  recognitionRapidEnd,
+  callTranscribeLine,
   RECOGNITION_LANGUAGES,
   saveVoiceChoice,
   silenceAction,
@@ -175,6 +179,11 @@ export function DebbyCall({
   const recognitionFailedRef = useRef(false);
   const recognitionLangRef = useRef<string>(RECOGNITION_LANGUAGES[0]);
   const recognitionRestartRef = useRef<number | null>(null);
+  const recognitionStartedAtRef = useRef(0);
+  const recognitionRapidEndsRef = useRef(0);
+  const suppressRecognitionEndRef = useRef(false);
+  /** Transcribe error codes already shown in this call, shown once only. */
+  const shownTranscribeCodesRef = useRef<Set<string>>(new Set());
   const turnRef = useRef<Turn | null>(null);
   const turnTokenRef = useRef(0);
   const permissionFailedRef = useRef(false);
@@ -449,6 +458,7 @@ export function DebbyCall({
         turn.interimText = interimParts.join(" ");
         const text = combineLiveTranscript(turn.finalText, turn.interimText);
         if (text) {
+          recognitionRapidEndsRef.current = 0;
           if (!turn.heardSpeech || text !== turn.finalText) {
             turn.lastSpeechAt = Date.now();
           }
@@ -468,6 +478,7 @@ export function DebbyCall({
             recognitionLangRef.current = next;
             // Restart once in the next language. The end event below
             // restarts the session because it is still wanted.
+            suppressRecognitionEndRef.current = true;
             try {
               recognition?.abort();
             } catch {
@@ -492,6 +503,27 @@ export function DebbyCall({
 
       recognition.onend = () => {
         recognitionRunningRef.current = false;
+        if (suppressRecognitionEndRef.current) {
+          suppressRecognitionEndRef.current = false;
+        } else if (recognitionWantedRef.current && !recognitionFailedRef.current) {
+          // Ending again and again with no words means recognition is
+          // blocked here, as in some installed PWAs. Switch the rest of
+          // the call to recording plus transcribe-audio, hands free.
+          const rapid = recognitionRapidEnd({
+            runMs: Date.now() - recognitionStartedAtRef.current,
+            hasWords: Boolean(
+              turnRef.current &&
+              combineLiveTranscript(turnRef.current.finalText, turnRef.current.interimText),
+            ),
+            rapidEnds: recognitionRapidEndsRef.current,
+          });
+          recognitionRapidEndsRef.current = rapid.rapidEnds;
+          if (rapid.fallback) {
+            recognitionFailedRef.current = true;
+            stopRecognition();
+            return;
+          }
+        }
         const action = recognitionEndAction({
           hasWords: Boolean(
             turnRef.current &&
@@ -509,6 +541,7 @@ export function DebbyCall({
     }
     recognition.lang = recognitionLangRef.current;
     recognitionWantedRef.current = true;
+    recognitionStartedAtRef.current = Date.now();
     try {
       recognition.start();
       recognitionRunningRef.current = true;
@@ -549,12 +582,20 @@ export function DebbyCall({
       }
       // Fast path: live English words go straight to Debby. Waiting for
       // transcription here was the thinking pause she felt. The recording
-      // is dropped unsent. It is used below only when the browser has no
-      // live recognition.
+      // is dropped unsent. It is used below only when live words gave
+      // nothing for sound that was heard.
       const useRecording = shouldUseRecordingFallback({
         liveText,
         hasLiveRecognition: !recognitionFailedRef.current,
+        heardSpeech: turn.heardSpeech,
       });
+      if (useRecording && !liveText && turn.heardSpeech && !recognitionFailedRef.current) {
+        // Sound was heard but live words gave nothing. Recognition is not
+        // working on this phone, so the rest of the call uses recording
+        // plus transcribe-audio, hands free, instead of repeating this.
+        recognitionFailedRef.current = true;
+        stopRecognition();
+      }
       if (!useRecording) {
         try {
           if (turn.recorder?.state === "recording") turn.recorder.stop();
@@ -565,10 +606,9 @@ export function DebbyCall({
         if (liveText) {
           sendHerText(liveText);
         } else {
+          // Silence only. No bubble, no spoken line: keep listening.
           setLiveWords("");
-          const line = "I did not hear anything. Please try again.";
-          addCaption("debby", line);
-          speak(line, { after: () => listenRef.current() });
+          window.setTimeout(() => listenRef.current(), 150);
         }
         return;
       }
@@ -601,8 +641,8 @@ export function DebbyCall({
           );
         }
         if (!activeRef.current) return;
-        // Fallback only: no live recognition on this browser, so final
-        // words come from the recording.
+        // Fallback only: live words gave nothing, so final words come
+        // from the recording.
         let recordedText: string | null = null;
         let transcribeCode: string | null = null;
         if (blob && blob.size > 0) {
@@ -617,10 +657,22 @@ export function DebbyCall({
           return;
         }
         setLiveWords("");
-        const line =
-          (transcribeCode
+        // Silence gives empty or too_short: no bubble, keep listening.
+        // Other failures show once per code in this call, never in a loop.
+        const line = callTranscribeLine({
+          code: transcribeCode,
+          line: transcribeCode
             ? transcribeMessage(transcribeCode as Parameters<typeof transcribeMessage>[0])
-            : null) ?? "I did not hear anything. Please try again.";
+            : null,
+          alreadyShown: transcribeCode
+            ? shownTranscribeCodesRef.current.has(transcribeCode)
+            : false,
+        });
+        if (!line) {
+          window.setTimeout(() => listenRef.current(), 150);
+          return;
+        }
+        if (transcribeCode) shownTranscribeCodesRef.current.add(transcribeCode);
         addCaption("debby", line);
         if (transcribeCode === "limit") {
           speak(line, { after: endCall });
@@ -629,7 +681,7 @@ export function DebbyCall({
         }
       })();
     },
-    [addCaption, endCall, sendHerText, setPhaseBoth, speak],
+    [addCaption, endCall, sendHerText, setPhaseBoth, speak, stopRecognition],
   );
 
   /** Start her turn: new recording segment, same recognition session. */
@@ -700,7 +752,7 @@ export function DebbyCall({
       touchActivity();
       const now = Date.now();
       const analyser = analyserRef.current;
-      if (analyser && !mutedRef.current) {
+      if (analyser && !mutedRef.current && now >= turn.acceptAfter) {
         const data = new Uint8Array(analyser.fftSize);
         analyser.getByteTimeDomainData(data);
         let sum = 0;

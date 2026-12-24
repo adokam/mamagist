@@ -263,14 +263,49 @@ export function silenceAction(input: {
 /**
  * Recording fallback rule. People speak correct English to Debby, so live
  * words send at once with no transcription wait. The recording through
- * transcribe-audio is used only when the browser has no live recognition
- * and there are no live words.
+ * transcribe-audio is used when there are no live words and either the
+ * browser has no live recognition or sound was heard but recognition gave
+ * no words, as can happen in an installed PWA. Silence alone never sends
+ * a recording and never shows a message.
  */
 export function shouldUseRecordingFallback(input: {
   liveText: string;
   hasLiveRecognition: boolean;
+  heardSpeech?: boolean;
 }): boolean {
-  return !input.liveText.trim() && !input.hasLiveRecognition;
+  if (input.liveText.trim()) return false;
+  return !input.hasLiveRecognition || Boolean(input.heardSpeech);
+}
+
+/**
+ * A recognition session that ends very soon after starting, with no words,
+ * is not working on this phone. Two in a row switch the rest of the call to
+ * the recording path instead of restarting and beeping in a loop. A normal
+ * end after a longer run, or any words at all, clears the count.
+ */
+export function recognitionRapidEnd(input: {
+  runMs: number;
+  hasWords: boolean;
+  rapidEnds: number;
+}): { rapidEnds: number; fallback: boolean } {
+  if (input.hasWords || input.runMs >= 2_000) return { rapidEnds: 0, fallback: false };
+  const rapidEnds = input.rapidEnds + 1;
+  return { rapidEnds, fallback: rapidEnds >= 2 };
+}
+
+/**
+ * What to show when a recording turn gives no words back. Empty and too
+ * short are silence: show nothing and keep listening. Other failures show
+ * at most once per code in a call, so error bubbles never loop.
+ */
+export function callTranscribeLine(input: {
+  code: string | null;
+  line: string | null;
+  alreadyShown: boolean;
+}): string | null {
+  if (!input.code || input.code === "empty" || input.code === "too_short") return null;
+  if (input.alreadyShown) return null;
+  return input.line;
 }
 
 /**
