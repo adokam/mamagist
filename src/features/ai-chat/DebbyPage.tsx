@@ -392,7 +392,15 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
           items={chat.items}
           limited={chat.limited}
           gone={chat.gone}
-          onSend={(text) => chat.send(text)}
+          onSend={(text, handlers) =>
+            chat.send(text, undefined, {
+              stream: true,
+              signal: handlers.signal,
+              onStreamMeta: handlers.onMeta,
+              onStreamDelta: handlers.onDelta,
+              onStreamDone: handlers.onDone,
+            })
+          }
           onClose={closeCall}
         />
       ) : null}

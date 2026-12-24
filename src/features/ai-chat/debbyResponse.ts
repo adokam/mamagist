@@ -70,3 +70,35 @@ export function debbyReplyState(body: unknown): DebbyReplyState {
     title: typeof body.title === "string" && body.title !== "" ? body.title : null,
   };
 }
+
+/** One server sent event from a streaming debby-chat reply. */
+export type DebbyStreamEvent = { event: string; data: unknown };
+
+/**
+ * Split a growing SSE buffer into complete events. The rest is kept for
+ * the next chunk. Bad JSON in one event is skipped, never logged.
+ */
+export function parseDebbySse(buffer: string): { events: DebbyStreamEvent[]; rest: string } {
+  const events: DebbyStreamEvent[] = [];
+  let rest = buffer.replace(/\r\n/g, "\n");
+  let cut = rest.indexOf("\n\n");
+  while (cut >= 0) {
+    const block = rest.slice(0, cut);
+    rest = rest.slice(cut + 2);
+    let event = "message";
+    const dataLines: string[] = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+    }
+    if (dataLines.length > 0) {
+      try {
+        events.push({ event, data: JSON.parse(dataLines.join("\n")) as unknown });
+      } catch {
+        // Skip one bad event. The final done event still decides the reply.
+      }
+    }
+    cut = rest.indexOf("\n\n");
+  }
+  return { events, rest };
+}

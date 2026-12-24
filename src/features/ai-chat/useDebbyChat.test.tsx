@@ -92,7 +92,7 @@ vi.mock("./debbyChats", () => ({
   },
 }));
 
-vi.mock("./debbyApi", () => ({ askDebby: vi.fn() }));
+vi.mock("./debbyApi", () => ({ askDebby: vi.fn(), askDebbyStream: vi.fn() }));
 
 const mockAskDebby = askDebby as unknown as Mock;
 
@@ -297,10 +297,7 @@ describe("useDebbyChat switching chats", () => {
     expect(texts(hook.result)).toContain("Question in B");
     expect(hook.result.current.sending).toBe(false);
     // The menu list still hears about it, so chat-a moves to the top there.
-    expect(onReply).toHaveBeenCalledWith(
-      expect.objectContaining({ chatId: "chat-a" }),
-      false,
-    );
+    expect(onReply).toHaveBeenCalledWith(expect.objectContaining({ chatId: "chat-a" }), false);
   });
 
   it("loadEarlier appends the next older page", async () => {

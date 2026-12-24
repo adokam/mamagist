@@ -50,6 +50,7 @@ import {
   saveVoiceChoice,
   silenceAction,
   splitSpeechText,
+  extractCompleteSentences,
   voiceCallSupported,
   VOICE_CHOICES,
   type CallPhase,
@@ -57,6 +58,8 @@ import {
 } from "./callVoice";
 import { DebbyAvatar } from "./DebbyAvatar";
 import { transcribeAudio } from "./transcribeAudio";
+import type { DebbyStreamMeta } from "./debbyApi";
+import type { DebbyReplyState } from "./debbyResponse";
 import type { ChatItem } from "./useDebbyChat";
 import { pickRecordingMimeType, transcribeMessage } from "./voice";
 
@@ -154,7 +157,15 @@ export function DebbyCall({
   items: ChatItem[];
   limited: boolean;
   gone: boolean;
-  onSend: (text: string) => boolean;
+  onSend: (
+    text: string,
+    handlers: {
+      onMeta: (meta: DebbyStreamMeta) => void;
+      onDelta: (textSoFar: string) => void;
+      onDone: (state: DebbyReplyState, streamed: boolean) => void;
+      signal: AbortSignal;
+    },
+  ) => boolean;
   onClose: () => void;
 }) {
   const [phase, setPhase] = useState<CallPhase>("thinking");
@@ -188,6 +199,22 @@ export function DebbyCall({
     new Set(items.filter((item) => item.from === "debby" && !item.pending).map((item) => item.id)),
   );
   const awaitingReplyRef = useRef(false);
+  /** Streaming reply state for the open voice turn. */
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const streamHandledRef = useRef(false);
+  const streamTextRef = useRef("");
+  const streamSpokenUpToRef = useRef(0);
+  const streamSafetyRef = useRef<boolean | null>(null);
+  const streamCaptionIdRef = useRef<string | null>(null);
+  const streamDoneRef = useRef(false);
+  const streamFinishedRef = useRef(false);
+  const streamUtterancesLeftRef = useRef(0);
+  const streamSpeechTokenRef = useRef(0);
+  const streamFinalRef = useRef<{ safety: boolean; limited: boolean; gone: boolean }>({
+    safety: false,
+    limited: false,
+    gone: false,
+  });
   const safetySpeakingRef = useRef(false);
   const speechTokenRef = useRef(0);
   const captionSeqRef = useRef(0);
@@ -222,6 +249,7 @@ export function DebbyCall({
   const turnRef = useRef<Turn | null>(null);
   /** Starts voice interrupt listening while Debby speaks. Set below. */
   const startBargeRef = useRef<(token: number, spokenText: string) => void>(() => undefined);
+  const listenRef = useRef<(seedText?: string) => void>(() => undefined);
   const turnTokenRef = useRef(0);
   const permissionFailedRef = useRef(false);
 
@@ -234,6 +262,13 @@ export function DebbyCall({
     captionSeqRef.current += 1;
     const id = `caption-${captionSeqRef.current}`;
     setCaptions((current) => [...current.slice(-11), { id, from, text, safety }]);
+    return id;
+  }, []);
+
+  const updateCaption = useCallback((id: string, text: string, safety = false) => {
+    setCaptions((current) =>
+      current.map((caption) => (caption.id === id ? { ...caption, text, safety } : caption)),
+    );
   }, []);
 
   useEffect(() => {
@@ -307,6 +342,7 @@ export function DebbyCall({
     if (!activeRef.current) return;
     activeRef.current = false;
     setPhaseBoth("ended");
+    streamAbortRef.current?.abort();
     stopSpeech();
     const turn = turnRef.current;
     if (turn) {
@@ -399,6 +435,87 @@ export function DebbyCall({
     [setPhaseBoth, stopRecognition],
   );
 
+  /** Abort the open streamed reply, on interrupt or call end. */
+  const abortStream = useCallback(() => {
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
+  }, []);
+
+  /** After a streamed reply finishes speaking, listen again or end. */
+  const finishStreamSpeech = useCallback(() => {
+    if (streamFinishedRef.current || !activeRef.current) return;
+    streamFinishedRef.current = true;
+    stopRecognition();
+    if (streamTextRef.current) {
+      lastSpokenRef.current = streamTextRef.current;
+      echoGuardUntilRef.current = Date.now() + ECHO_GUARD_MS;
+    }
+    const final = streamFinalRef.current;
+    const action = afterReplyAction({
+      safety: final.safety,
+      limited: final.limited || limitedRef.current,
+      gone: final.gone || goneRef.current,
+    });
+    if (action === "end") endCall();
+    else if (mutedRef.current) setPhaseBoth("muted");
+    else listenRef.current();
+  }, [endCall, setPhaseBoth, stopRecognition]);
+
+  /**
+   * Queue complete streamed sentences on the phone voice. The first
+   * sentence starts while Groq still writes the rest. Voice interrupt
+   * listening runs over it, with echo filtered against all words so far.
+   */
+  const enqueueStreamSentences = useCallback(
+    (sentences: string[]) => {
+      if (!activeRef.current || sentences.length === 0) return;
+      if (!speakerRef.current || !("speechSynthesis" in window)) return;
+      const synth = window.speechSynthesis;
+      if (streamUtterancesLeftRef.current === 0 && phaseRef.current !== "speaking") {
+        stopRecognition();
+        streamSpeechTokenRef.current = ++speechTokenRef.current;
+        safetySpeakingRef.current = false;
+        setPhaseBoth("speaking");
+        if (!mutedRef.current) {
+          startBargeRef.current(streamSpeechTokenRef.current, streamTextRef.current);
+        }
+      }
+      const token = streamSpeechTokenRef.current;
+      const loaded = voicesRef.current.length > 0 ? voicesRef.current : synth.getVoices();
+      const voice = pickVoice(loaded, choiceRef.current);
+      lastSpokenRef.current = streamTextRef.current;
+      for (const sentence of sentences) {
+        const utterance = new SpeechSynthesisUtterance(sentence);
+        if (voice) utterance.voice = voice;
+        utterance.lang = voice?.lang ?? "en";
+        utterance.rate = 0.98;
+        streamUtterancesLeftRef.current += 1;
+        const doneOne = () => {
+          if (token !== speechTokenRef.current) return;
+          streamUtterancesLeftRef.current = Math.max(0, streamUtterancesLeftRef.current - 1);
+          if (streamDoneRef.current && streamUtterancesLeftRef.current === 0) {
+            finishStreamSpeech();
+          }
+        };
+        utterance.onend = doneOne;
+        utterance.onerror = doneOne;
+        synth.speak(utterance);
+      }
+    },
+    [finishStreamSpeech, setPhaseBoth, stopRecognition],
+  );
+
+  /** Speak any complete sentences that have arrived and are safe. */
+  const speakArrivedSentences = useCallback(() => {
+    if (streamSafetyRef.current !== false) return;
+    const { sentences, nextUpTo } = extractCompleteSentences(
+      streamTextRef.current,
+      streamSpokenUpToRef.current,
+    );
+    streamSpokenUpToRef.current = nextUpTo;
+    enqueueStreamSentences(sentences);
+  }, [enqueueStreamSentences]);
+
   /** Send her finished words into the same chat and wait for the reply. */
   const sendHerText = useCallback(
     (text: string) => {
@@ -411,14 +528,101 @@ export function DebbyCall({
       setPhaseBoth("thinking");
       addCaption("her", text);
       awaitingReplyRef.current = true;
-      if (!onSendRef.current(text)) {
+      streamHandledRef.current = false;
+      streamTextRef.current = "";
+      streamSpokenUpToRef.current = 0;
+      streamSafetyRef.current = null;
+      streamCaptionIdRef.current = null;
+      streamDoneRef.current = false;
+      streamFinishedRef.current = false;
+      streamUtterancesLeftRef.current = 0;
+      streamFinalRef.current = { safety: false, limited: false, gone: false };
+      const controller = new AbortController();
+      streamAbortRef.current = controller;
+      const sent = onSendRef.current(text, {
+        signal: controller.signal,
+        onMeta: (meta) => {
+          if (!activeRef.current || controller.signal.aborted) return;
+          streamHandledRef.current = true;
+          streamSafetyRef.current = meta.safety_triggered;
+          // Safety known and clear: sentences already arrived can speak.
+          speakArrivedSentences();
+        },
+        onDelta: (textSoFar) => {
+          if (!activeRef.current || controller.signal.aborted) return;
+          streamHandledRef.current = true;
+          streamTextRef.current = textSoFar;
+          if (streamCaptionIdRef.current) {
+            updateCaption(streamCaptionIdRef.current, textSoFar, streamSafetyRef.current === true);
+          } else {
+            streamCaptionIdRef.current = addCaption(
+              "debby",
+              textSoFar,
+              streamSafetyRef.current === true,
+            );
+          }
+          speakArrivedSentences();
+        },
+        onDone: (state, streamed) => {
+          if (!streamed || !activeRef.current || controller.signal.aborted) return;
+          streamAbortRef.current = null;
+          const safety = state.tone === "safety" || streamSafetyRef.current === true;
+          streamFinalRef.current = {
+            safety,
+            limited: state.limitReached,
+            gone: state.kind === "gone",
+          };
+          if (state.text) {
+            streamTextRef.current = state.text;
+            if (streamCaptionIdRef.current) {
+              updateCaption(streamCaptionIdRef.current, state.text, safety);
+            } else {
+              streamCaptionIdRef.current = addCaption("debby", state.text, safety);
+            }
+          }
+          streamDoneRef.current = true;
+          if (safety) {
+            // Safety reply: held until complete, spoken in full.
+            speak(state.text, {
+              safety: true,
+              after: () => {
+                streamFinishedRef.current = false;
+                finishStreamSpeech();
+              },
+            });
+            return;
+          }
+          if (state.kind === "limit" || state.kind === "gone") {
+            speak(state.text, { after: endCall });
+            return;
+          }
+          const tail = splitSpeechText(state.text.slice(streamSpokenUpToRef.current));
+          streamSpokenUpToRef.current = state.text.length;
+          enqueueStreamSentences(tail);
+          if (streamUtterancesLeftRef.current === 0) {
+            window.setTimeout(finishStreamSpeech, speakerRef.current ? 0 : 600);
+          }
+        },
+      });
+      if (!sent) {
         awaitingReplyRef.current = false;
+        streamAbortRef.current = null;
         const line = limitedRef.current ? LIMIT_LINE : GONE_LINE;
         addCaption("debby", line);
         speak(line, { after: endCall });
       }
     },
-    [addCaption, endCall, setPhaseBoth, speak, stopRecognition],
+    [
+      addCaption,
+      endCall,
+      enqueueStreamSentences,
+      finishStreamSpeech,
+      setPhaseBoth,
+      speak,
+      speakArrivedSentences,
+      stopRecognition,
+      updateCaption,
+    ],
   );
 
   /**
@@ -482,7 +686,6 @@ export function DebbyCall({
    * thinking stops and aborts it, and the next session starts only
    * after the echo guard, so her own voice cannot become her words.
    */
-  const listenRef = useRef<(seedText?: string) => void>(() => undefined);
 
   const ensureRecognition = useCallback(() => {
     if (
@@ -516,7 +719,6 @@ export function DebbyCall({
     recognition.interimResults = true;
     recognition.maxAlternatives = 1;
     {
-
       recognition.onresult = (event) => {
         const turn = turnRef.current;
         // Gate: only this fresh session, in her listening turn, accepts
@@ -603,10 +805,7 @@ export function DebbyCall({
         const turn = turnRef.current;
         if (!isCurrentSession() || !turn || turn.finished) return;
         turn.speakingNow = false;
-        if (
-          turn.echoDropped &&
-          !combineLiveTranscript(turn.finalText, turn.interimText)
-        ) {
+        if (turn.echoDropped && !combineLiveTranscript(turn.finalText, turn.interimText)) {
           turn.heardSpeech = false;
         }
         if (turn.heardSpeech) turn.lastSpeechAt = Date.now();
@@ -935,87 +1134,89 @@ export function DebbyCall({
   finishTurnRef.current = finishTurn;
 
   /** Start her turn. Live mode: recognition alone. Recording only on fallback. */
-  const listen = useCallback((seedText = "") => {
-    if (!activeRef.current || mutedRef.current) return;
-    clearListenTimer();
-    setPhaseBoth("listening");
-    setNotice(null);
-    setLiveWords(seedText);
-    touchActivity();
-    // Her turn exists before recognition starts, so the first interim
-    // words are never dropped for arriving too early. Fresh recognition
-    // or recording starts only after the echo guard following Debby's
-    // speech, so her voice tail is never captured as her turn.
-    const now = Date.now();
-    const guardDelayMs = Math.max(0, echoGuardUntilRef.current - now);
-    const turn: Turn = {
-      token: ++turnTokenRef.current,
-      startedAt: now,
-      acceptAfter: now + guardDelayMs,
-      // Words that interrupted Debby seed the turn, so they are not lost.
-      finalText: seedText,
-      interimText: "",
-      heardSpeech: Boolean(seedText),
-      speakingNow: false,
-      flushing: false,
-      echoCheck:
-        Boolean(lastSpokenRef.current) && now <= echoGuardUntilRef.current + 12_000,
-      echoDropped: false,
-      loudChecks: 0,
-      lastSpeechAt: now,
-      // Seeded words count from the end of the echo guard, so she has
-      // the full pause to continue before the turn sends by itself.
-      lastWordsAt: now + guardDelayMs,
-      lastWordsText: seedText,
-      recorder: null,
-      chunks: [],
-      finished: false,
-    };
-    turnRef.current = turn;
-    const startAudio = async () => {
-      await ensureAudioSession();
-      if (!activeRef.current || mutedRef.current || turn.finished || turnRef.current !== turn) {
-        return;
-      }
-      if (!recognitionFailedRef.current) {
-        // Live mode: recognition alone, no microphone stream or recorder
-        // beside it to block interim words.
-        ensureRecognition();
-        return;
-      }
-      // Recording fallback only: recognition absent or truly failed.
-      if (!micStreamRef.current) {
-        const line = transcribeMessage("permission")!;
-        setNotice(line);
-        addCaption("debby", line);
-        setPhaseBoth("muted");
-        setMuted(true);
-        mutedRef.current = true;
-        return;
-      }
-      const stream = micStreamRef.current;
-      try {
-        const mimeType = pickRecordingMimeType((type) => MediaRecorder.isTypeSupported(type));
-        const recorder =
-          mimeType !== null ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-        recorder.ondataavailable = (event) => {
-          if (event.data && event.data.size > 0) turn.chunks.push(event.data);
-        };
-        recorder.start();
-        turn.recorder = recorder;
-      } catch {
-        turn.recorder = null;
-      }
-    };
-    if (guardDelayMs > 0) {
-      listenTimerRef.current = window.setTimeout(() => {
-        listenTimerRef.current = null;
+  const listen = useCallback(
+    (seedText = "") => {
+      if (!activeRef.current || mutedRef.current) return;
+      clearListenTimer();
+      setPhaseBoth("listening");
+      setNotice(null);
+      setLiveWords(seedText);
+      touchActivity();
+      // Her turn exists before recognition starts, so the first interim
+      // words are never dropped for arriving too early. Fresh recognition
+      // or recording starts only after the echo guard following Debby's
+      // speech, so her voice tail is never captured as her turn.
+      const now = Date.now();
+      const guardDelayMs = Math.max(0, echoGuardUntilRef.current - now);
+      const turn: Turn = {
+        token: ++turnTokenRef.current,
+        startedAt: now,
+        acceptAfter: now + guardDelayMs,
+        // Words that interrupted Debby seed the turn, so they are not lost.
+        finalText: seedText,
+        interimText: "",
+        heardSpeech: Boolean(seedText),
+        speakingNow: false,
+        flushing: false,
+        echoCheck: Boolean(lastSpokenRef.current) && now <= echoGuardUntilRef.current + 12_000,
+        echoDropped: false,
+        loudChecks: 0,
+        lastSpeechAt: now,
+        // Seeded words count from the end of the echo guard, so she has
+        // the full pause to continue before the turn sends by itself.
+        lastWordsAt: now + guardDelayMs,
+        lastWordsText: seedText,
+        recorder: null,
+        chunks: [],
+        finished: false,
+      };
+      turnRef.current = turn;
+      const startAudio = async () => {
+        await ensureAudioSession();
+        if (!activeRef.current || mutedRef.current || turn.finished || turnRef.current !== turn) {
+          return;
+        }
+        if (!recognitionFailedRef.current) {
+          // Live mode: recognition alone, no microphone stream or recorder
+          // beside it to block interim words.
+          ensureRecognition();
+          return;
+        }
+        // Recording fallback only: recognition absent or truly failed.
+        if (!micStreamRef.current) {
+          const line = transcribeMessage("permission")!;
+          setNotice(line);
+          addCaption("debby", line);
+          setPhaseBoth("muted");
+          setMuted(true);
+          mutedRef.current = true;
+          return;
+        }
+        const stream = micStreamRef.current;
+        try {
+          const mimeType = pickRecordingMimeType((type) => MediaRecorder.isTypeSupported(type));
+          const recorder =
+            mimeType !== null ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+          recorder.ondataavailable = (event) => {
+            if (event.data && event.data.size > 0) turn.chunks.push(event.data);
+          };
+          recorder.start();
+          turn.recorder = recorder;
+        } catch {
+          turn.recorder = null;
+        }
+      };
+      if (guardDelayMs > 0) {
+        listenTimerRef.current = window.setTimeout(() => {
+          listenTimerRef.current = null;
+          void startAudio();
+        }, guardDelayMs);
+      } else {
         void startAudio();
-      }, guardDelayMs);
-    } else {
-      void startAudio();
-    }
-  }, [addCaption, clearListenTimer, ensureAudioSession, ensureRecognition, setPhaseBoth]);
+      }
+    },
+    [addCaption, clearListenTimer, ensureAudioSession, ensureRecognition, setPhaseBoth],
+  );
   listenRef.current = listen;
 
   /**
@@ -1078,9 +1279,11 @@ export function DebbyCall({
             }
           }
           const heard = combineLiveTranscript(finalText, interimParts.join(" "));
-          const seed = bargeInTranscript(heard, spokenText);
+          const seed = bargeInTranscript(heard, lastSpokenRef.current || spokenText);
           if (!seed || !canInterrupt(phaseRef.current, safetySpeakingRef.current)) return;
           triggered = true;
+          abortStream();
+          awaitingReplyRef.current = false;
           stopRecognition();
           stopSpeech();
           listen(seed);
@@ -1106,7 +1309,7 @@ export function DebbyCall({
       };
       start();
     },
-    [listen, stopRecognition, stopSpeech],
+    [abortStream, listen, stopRecognition, stopSpeech],
   );
   startBargeRef.current = startBarge;
 
@@ -1199,6 +1402,11 @@ export function DebbyCall({
     const reply = fresh[fresh.length - 1];
     if (!reply || reply.from !== "debby") return;
     spokenIdsRef.current.add(reply.id);
+    if (streamHandledRef.current) {
+      // Caption and speech already came from the stream. Never speak twice.
+      awaitingReplyRef.current = false;
+      return;
+    }
     awaitingReplyRef.current = false;
     const safety = reply.tone === "safety";
     addCaption("debby", reply.text, safety);
@@ -1254,6 +1462,7 @@ export function DebbyCall({
     const activity = window.setInterval(() => touchActivity(), 30_000);
     return () => {
       activeRef.current = false;
+      streamAbortRef.current?.abort();
       window.clearInterval(activity);
       speechTokenRef.current += 1;
       const turn = turnRef.current;
@@ -1276,7 +1485,19 @@ export function DebbyCall({
   }, [releaseAudio]);
 
   const interrupt = () => {
+    if (phaseRef.current === "thinking") {
+      // Tap while Debby is still writing: stop the stream and talk.
+      // Never once a safety reply is known.
+      if (streamSafetyRef.current === true || !streamAbortRef.current) return;
+      abortStream();
+      awaitingReplyRef.current = false;
+      stopRecognition();
+      listen();
+      return;
+    }
     if (!canInterrupt(phaseRef.current, safetySpeakingRef.current)) return;
+    abortStream();
+    awaitingReplyRef.current = false;
     stopRecognition();
     stopSpeech();
     listen();
@@ -1286,7 +1507,7 @@ export function DebbyCall({
     if (phase === "listening") {
       // Done talking: send what she said now.
       finishTurn("send");
-    } else if (phase === "speaking") {
+    } else if (phase === "speaking" || phase === "thinking") {
       interrupt();
     } else if (phase === "muted") {
       setMuted(false);
@@ -1325,6 +1546,8 @@ export function DebbyCall({
     setSpeakerOn(next);
     speakerRef.current = next;
     if (!next && phaseRef.current === "speaking" && !safetySpeakingRef.current) {
+      abortStream();
+      awaitingReplyRef.current = false;
       stopRecognition();
       stopSpeech();
       listen();

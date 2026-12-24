@@ -9,13 +9,9 @@ import { privateProfileKey } from "@/features/profile/privateProfile";
 import { touchActivity } from "@/config/session";
 import { supabase } from "@/integrations/supabase/client";
 
-import { askDebby } from "./debbyApi";
+import { askDebby, askDebbyStream, type DebbyStreamMeta } from "./debbyApi";
 import { debbySupabase } from "./debbyChats";
-import {
-  effectiveSendChatId,
-  shouldApplyReply,
-  shouldResetChatView,
-} from "./debbyChatView";
+import { effectiveSendChatId, shouldApplyReply, shouldResetChatView } from "./debbyChatView";
 import type { DebbyReplyState } from "./debbyResponse";
 import { guideLine, MAX_MESSAGE_LENGTH } from "./debbyText";
 
@@ -63,6 +59,15 @@ type HistoryRow = {
   content: string;
   safety_triggered: boolean;
   created_at: string;
+};
+
+/** Streaming voice send options. Typed chat sends whole, as before. */
+export type DebbySendOptions = {
+  stream?: boolean;
+  onStreamMeta?: (meta: DebbyStreamMeta) => void;
+  onStreamDelta?: (textSoFar: string) => void;
+  onStreamDone?: (state: DebbyReplyState, streamed: boolean) => void;
+  signal?: AbortSignal;
 };
 
 /**
@@ -291,7 +296,7 @@ export function useDebbyChat(
    * Returns false when nothing was sent (empty, too long, busy or limited), so the input is kept.
    */
   const send = useCallback(
-    (raw: string, retryOf?: string): boolean => {
+    (raw: string, retryOf?: string, options?: DebbySendOptions): boolean => {
       const message = raw.trim();
       if (!message || message.length > MAX_MESSAGE_LENGTH) return false;
       if (limited || !userId) return false;
@@ -323,7 +328,32 @@ export function useDebbyChat(
         },
       ]);
 
-      void askDebby(message, target).then((state) => {
+      let streamed = false;
+      const request = options?.stream
+        ? askDebbyStream(message, target, {
+            signal: options.signal,
+            onMeta: (meta) => {
+              streamed = true;
+              if (target === null && meta.chat_id) createdChatIdRef.current = meta.chat_id;
+              options.onStreamMeta?.(meta);
+            },
+            onDelta: (textSoFar) => {
+              streamed = true;
+              if (generationAtSend === generationRef.current) {
+                setLocal((current) =>
+                  current.map((item) =>
+                    item.id === pendingId && item.from === "debby"
+                      ? { ...item, text: textSoFar, pending: true }
+                      : item,
+                  ),
+                );
+              }
+              options.onStreamDelta?.(textSoFar);
+            },
+          })
+        : askDebby(message, target);
+      void request.then((state) => {
+        options?.onStreamDone?.(state, streamed);
         touchActivity();
         // The view belongs to the open chat — or, for a new chat whose first
         // reply already created one, to that created chat, before the
@@ -348,19 +378,24 @@ export function useDebbyChat(
           // for a reply that belongs to this view: a late reply from an
           // abandoned new chat must not claim this view's next sends.
           if (target === null && state.chatId) createdChatIdRef.current = state.chatId;
+          const aborted = Boolean(options?.signal?.aborted);
           setLocal((current) =>
-            current.map((item) =>
-              item.id === pendingId
-                ? {
-                    id: pendingId,
-                    from: "debby",
-                    text: state.text,
-                    tone: state.tone,
-                    retryMessage: state.showRetry ? message : null,
-                    pending: false,
-                  }
-                : item,
-            ),
+            current
+              .map((item) =>
+                item.id === pendingId
+                  ? {
+                      id: pendingId,
+                      from: "debby" as const,
+                      // Interrupted stream: keep partial words she heard.
+                      text:
+                        aborted && !state.text && item.from === "debby" ? item.text : state.text,
+                      tone: state.tone,
+                      retryMessage: !aborted && state.showRetry ? message : null,
+                      pending: false,
+                    }
+                  : item,
+              )
+              .filter((item) => !(aborted && item.id === pendingId && !item.text)),
           );
           if (state.limitReached) setLimitDay(todayRef.current);
           if (state.kind === "gone") setGone(true);
@@ -396,10 +431,8 @@ export function useDebbyChat(
     timezone: profile.data?.timezone ?? null,
     items: items ?? [],
     canLoadEarlier: chatId !== null && history.forChatId === chatId && history.hasMore,
-    loadingEarlier:
-      chatId !== null && history.forChatId === chatId && history.loadingEarlier,
-    loadEarlierFailed:
-      chatId !== null && history.forChatId === chatId && history.loadEarlierFailed,
+    loadingEarlier: chatId !== null && history.forChatId === chatId && history.loadingEarlier,
+    loadEarlierFailed: chatId !== null && history.forChatId === chatId && history.loadEarlierFailed,
     loadEarlier,
     sending,
     limited,

@@ -26,6 +26,7 @@ import {
   saveVoiceChoice,
   silenceAction,
   splitSpeechText,
+  extractCompleteSentences,
   turnSilenceMs,
   TURN_SILENCE_MS,
   TURN_SILENCE_NO_WORDS_MS,
@@ -384,5 +385,21 @@ describe("hands free listening", () => {
     expect(recognitionErrorAction("aborted")).toBe("ignore");
     expect(recognitionErrorAction("network")).toBe("fallback");
     expect(recognitionErrorAction("audio-capture")).toBe("fallback");
+  });
+});
+
+describe("extractCompleteSentences", () => {
+  it("speaks complete sentences and holds the half arrived tail", () => {
+    const first = extractCompleteSentences("Hello mama. How are you fee", 0);
+    expect(first.sentences).toEqual(["Hello mama."]);
+    const second = extractCompleteSentences(
+      "Hello mama. How are you feeling today? Rest",
+      first.nextUpTo,
+    );
+    expect(second.sentences).toEqual(["How are you feeling today?"]);
+  });
+
+  it("holds a sentence with no space after its end mark yet", () => {
+    expect(extractCompleteSentences("Hello mama.", 0).sentences).toEqual([]);
   });
 });

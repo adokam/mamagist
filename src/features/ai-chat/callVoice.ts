@@ -171,6 +171,29 @@ export function splitSpeechText(text: string): string[] {
   return pieces.filter(Boolean);
 }
 
+/**
+ * Complete sentences in a growing streamed reply, from a character
+ * offset already spoken. A sentence counts complete only when its end
+ * mark is followed by a space, so a half arrived sentence is never
+ * spoken early. The tail is spoken when the stream ends.
+ */
+export function extractCompleteSentences(
+  fullText: string,
+  spokenUpTo: number,
+): { sentences: string[]; nextUpTo: number } {
+  const rest = fullText.slice(spokenUpTo);
+  const sentences: string[] = [];
+  const pattern = /[^.!?…]+[.!?…]+["')\]]*\s+/g;
+  let match: RegExpExecArray | null;
+  let consumed = 0;
+  while ((match = pattern.exec(rest)) !== null) {
+    const sentence = match[0].trim();
+    if (sentence) sentences.push(...splitSpeechText(sentence));
+    consumed = pattern.lastIndex;
+  }
+  return { sentences, nextUpTo: spokenUpTo + consumed };
+}
+
 /** Shown when the browser cannot do a voice call at all. */
 export const VOICE_CALL_UNSUPPORTED_MESSAGE =
   "Voice call is not supported in this browser. Try Chrome.";
