@@ -485,7 +485,7 @@ function Bubble({
           "max-w-[85%] rounded-[20px] rounded-bl-[4px] px-4 py-3 text-foreground",
           item.tone === "safety"
             ? "border-2 border-alert-border bg-alert"
-            : "border border-line bg-card",
+            : "border border-line bg-surface",
         )}
       >
         {item.text}

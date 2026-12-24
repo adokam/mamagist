@@ -1655,7 +1655,7 @@ export function DebbyCall({
                 <p
                   className={cn(
                     "max-w-[85%] rounded-[22px] rounded-bl-[6px] px-4 py-3 text-[19px] leading-snug font-semibold text-white",
-                    caption.safety ? "border-2 border-[#f0c4ac] bg-[#3a231b]" : "bg-white/12",
+                    caption.safety ? "border-2 border-[#f0c4ac] bg-[#3a231b]" : "bg-white/15",
                   )}
                 >
                   {caption.text}
