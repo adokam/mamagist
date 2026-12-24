@@ -553,3 +553,34 @@ export function isDebbyEcho(transcript: string, lastSpoken: string): boolean {
   const matched = longestCommonSubsequence(heard, spoken);
   return matched >= 4 && matched / heard.length >= 0.8;
 }
+
+/** Single words that clearly mean stop talking, when Debby did not say them. */
+const BARGE_STOP_WORDS = new Set(["stop", "wait", "pause", "hold"]);
+
+/**
+ * Voice interrupt check while Debby is speaking. Recognition also hears
+ * Debby herself, so her own words must never interrupt her: a transcript
+ * that is her echo, or mostly her words with a small mistake, returns
+ * null. Real differing words return the cleaned transcript to seed her
+ * turn. One word is enough only for a clear stop word Debby did not
+ * say; otherwise at least two words that are not in her reply are
+ * needed, so one misheard echo word cannot cut her off.
+ */
+export function bargeInTranscript(transcript: string, spokenText: string): string | null {
+  const clean = transcript.replace(/\s+/g, " ").trim();
+  if (!clean || !spokenText.trim()) return null;
+  if (isDebbyEcho(clean, spokenText)) return null;
+  const cleaned = stripDebbyEcho(clean, spokenText);
+  if (!cleaned) return null;
+  const heard = normalizedWords(cleaned).map((entry) => entry.word);
+  const spoken = normalizedWords(spokenText).map((entry) => entry.word);
+  if (heard.length === 0) return null;
+  if (heard.length === 1) {
+    return BARGE_STOP_WORDS.has(heard[0]) && !spoken.includes(heard[0]) ? cleaned : null;
+  }
+  const matched = longestCommonSubsequence(heard, spoken);
+  if (matched / heard.length >= 0.6) return null;
+  const spokenSet = new Set(spoken);
+  const differing = heard.filter((word) => !spokenSet.has(word)).length;
+  return differing >= 2 ? cleaned : null;
+}

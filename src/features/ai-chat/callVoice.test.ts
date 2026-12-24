@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   afterReplyAction,
+  bargeInTranscript,
   callStateLabel,
   chooseFinalTranscript,
   canInterrupt,
@@ -203,6 +204,20 @@ describe("call state helpers", () => {
     expect(afterReplyAction({ safety: true, limited: false, gone: false })).toBe("listen");
     expect(afterReplyAction({ safety: false, limited: true, gone: false })).toBe("end");
     expect(afterReplyAction({ safety: false, limited: false, gone: true })).toBe("end");
+  });
+
+  it("voice interrupt needs real differing words, never Debby echo", () => {
+    const spoken = "Drink water often and rest when you feel tired during the day.";
+    expect(bargeInTranscript("drink water often and rest", spoken)).toBe(null);
+    expect(bargeInTranscript("rest when you feel tired", spoken)).toBe(null);
+    expect(bargeInTranscript("feel tired today", spoken)).toBe(null);
+    expect(bargeInTranscript("wait", spoken)).toBe("wait");
+    expect(bargeInTranscript("rest", spoken)).toBe(null);
+    expect(bargeInTranscript("wait that is not my question", spoken)).toBe(
+      "wait that is not my question",
+    );
+    expect(bargeInTranscript("I feel dizzy and weak", spoken)).toBe("I feel dizzy and weak");
+    expect(bargeInTranscript("", spoken)).toBe(null);
   });
 
   it("never allows interrupting a safety reply", () => {

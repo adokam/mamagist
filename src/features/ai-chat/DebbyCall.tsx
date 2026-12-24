@@ -1,11 +1,14 @@
-// Debby voice call. Talk like a call, hands free: Debby greets her, then
-// listens by itself. Live words run alone: while browser speech
+// Debby voice call. Talk like a call, hands free: the call opens
+// listening by itself, with no greeting to wait through. Live words run alone: while browser speech
 // recognition works, no getUserMedia stream, recorder or sound checker
 // runs beside it, because holding the microphone that way can stop
 // Android recognition giving interim words. Recognition is a fresh
-// session in en-US first. It is stopped and aborted while Debby speaks
-// or thinks, then started fresh after a short echo guard, so she does
-// not hear her own last words and reply to herself.
+// session in en-US first. While Debby speaks a non safety reply it
+// listens only for a voice interrupt: real differing words stop her
+// and start her turn, while her own echo words never interrupt her.
+// It is stopped and aborted while Debby thinks, then started fresh
+// after a short echo guard, so she does not hear her own last words
+// and reply to herself.
 // Its words type live and send at once, with no transcription wait, so
 // the call flows. People speak correct English to Debby. Only when
 // recognition truly fails does the call open the microphone and use a
@@ -15,8 +18,8 @@
 // ChatGPT voice mode: streaming speech, live transcription, and a short
 // pause with no new words triggers the reply. A finished sounding turn
 // sends after about 1.2 seconds with no new words; a clearly unfinished
-// sentence gets about two. She can interrupt Debby by tapping, never
-// over a safety reply.
+// sentence gets about two. She can interrupt Debby by voice or by
+// tapping, never over a safety reply.
 // No chat text is logged or stored by this screen.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PhoneOff, Settings, Volume2, VolumeX } from "lucide-react";
@@ -26,6 +29,7 @@ import { cn } from "@/lib/utils";
 
 import {
   afterReplyAction,
+  bargeInTranscript,
   callStateLabel,
   canInterrupt,
   chooseFinalTranscript,
@@ -58,7 +62,6 @@ import { pickRecordingMimeType, transcribeMessage } from "./voice";
 
 type Caption = { id: string; from: "her" | "debby"; text: string; safety?: boolean };
 
-const GREETING = "Hello, I am Debby. Tell me how you are feeling.";
 const LIMIT_LINE = "You have used all your messages for today. Debby will be back tomorrow.";
 const GONE_LINE = "This chat is no longer here. Please start a new chat.";
 
@@ -217,6 +220,8 @@ export function DebbyCall({
   /** Transcribe error codes already shown in this call, shown once only. */
   const shownTranscribeCodesRef = useRef<Set<string>>(new Set());
   const turnRef = useRef<Turn | null>(null);
+  /** Starts voice interrupt listening while Debby speaks. Set below. */
+  const startBargeRef = useRef<(token: number, spokenText: string) => void>(() => undefined);
   const turnTokenRef = useRef(0);
   const permissionFailedRef = useRef(false);
 
@@ -320,8 +325,8 @@ export function DebbyCall({
   const speak = useCallback(
     (text: string, options: { safety?: boolean; after: () => void }) => {
       if (!activeRef.current) return;
-      // Recognition never runs while Debby speaks. Aborting it here is
-      // what stops her hearing her own voice as the mother's turn.
+      // Any older session is aborted here, so no stale result can land
+      // in her turn. Voice interrupt listening starts fresh below.
       stopRecognition();
       const pieces = splitSpeechText(text);
       const willSpeak =
@@ -330,6 +335,9 @@ export function DebbyCall({
         "speechSynthesis" in window;
       const finish = () => {
         safetySpeakingRef.current = false;
+        // Voice interrupt listening ends with her speech. The listening
+        // turn starts its own fresh session after the echo guard.
+        stopRecognition();
         if (willSpeak) {
           lastSpokenRef.current = text;
           echoGuardUntilRef.current = Date.now() + ECHO_GUARD_MS;
@@ -347,6 +355,9 @@ export function DebbyCall({
       const token = ++speechTokenRef.current;
       safetySpeakingRef.current = Boolean(options.safety);
       setPhaseBoth("speaking");
+      // Listen for her voice over Debby, never over a safety reply.
+      // Echo of Debby's own words is filtered in bargeInTranscript.
+      if (!options.safety && !mutedRef.current) startBargeRef.current(token, text);
       const synth = window.speechSynthesis;
       try {
         synth.cancel();
@@ -471,7 +482,7 @@ export function DebbyCall({
    * thinking stops and aborts it, and the next session starts only
    * after the echo guard, so her own voice cannot become her words.
    */
-  const listenRef = useRef<() => void>(() => undefined);
+  const listenRef = useRef<(seedText?: string) => void>(() => undefined);
 
   const ensureRecognition = useCallback(() => {
     if (
@@ -924,12 +935,12 @@ export function DebbyCall({
   finishTurnRef.current = finishTurn;
 
   /** Start her turn. Live mode: recognition alone. Recording only on fallback. */
-  const listen = useCallback(() => {
+  const listen = useCallback((seedText = "") => {
     if (!activeRef.current || mutedRef.current) return;
     clearListenTimer();
     setPhaseBoth("listening");
     setNotice(null);
-    setLiveWords("");
+    setLiveWords(seedText);
     touchActivity();
     // Her turn exists before recognition starts, so the first interim
     // words are never dropped for arriving too early. Fresh recognition
@@ -941,9 +952,10 @@ export function DebbyCall({
       token: ++turnTokenRef.current,
       startedAt: now,
       acceptAfter: now + guardDelayMs,
-      finalText: "",
+      // Words that interrupted Debby seed the turn, so they are not lost.
+      finalText: seedText,
       interimText: "",
-      heardSpeech: false,
+      heardSpeech: Boolean(seedText),
       speakingNow: false,
       flushing: false,
       echoCheck:
@@ -951,8 +963,10 @@ export function DebbyCall({
       echoDropped: false,
       loudChecks: 0,
       lastSpeechAt: now,
-      lastWordsAt: now,
-      lastWordsText: "",
+      // Seeded words count from the end of the echo guard, so she has
+      // the full pause to continue before the turn sends by itself.
+      lastWordsAt: now + guardDelayMs,
+      lastWordsText: seedText,
       recorder: null,
       chunks: [],
       finished: false,
@@ -1003,6 +1017,98 @@ export function DebbyCall({
     }
   }, [addCaption, clearListenTimer, ensureAudioSession, ensureRecognition, setPhaseBoth]);
   listenRef.current = listen;
+
+  /**
+   * Voice interrupt: while Debby speaks a non safety reply, recognition
+   * listens for the mother talking over her. Her own echo is filtered
+   * by bargeInTranscript, so Debby never interrupts herself. Real
+   * differing words stop the speech and seed her listening turn with
+   * those words. A failure here never marks live words failed: tap
+   * interrupt still works and the next listening turn is untouched.
+   */
+  const startBarge = useCallback(
+    (token: number, spokenText: string) => {
+      if (
+        !activeRef.current ||
+        mutedRef.current ||
+        recognitionFailedRef.current ||
+        safetySpeakingRef.current
+      ) {
+        return;
+      }
+      const Ctor = recognitionCtor();
+      if (!Ctor) return;
+      let finalText = "";
+      let restarts = 0;
+      let triggered = false;
+      const stillSpeaking = () =>
+        activeRef.current &&
+        !triggered &&
+        !mutedRef.current &&
+        !safetySpeakingRef.current &&
+        phaseRef.current === "speaking" &&
+        token === speechTokenRef.current;
+      const start = () => {
+        if (!stillSpeaking()) return;
+        let recognition: RecognitionLike;
+        try {
+          recognition = new Ctor();
+        } catch {
+          return;
+        }
+        recognitionRef.current = recognition;
+        const session = ++recognitionSessionRef.current;
+        const isCurrentSession = () =>
+          recognitionSessionRef.current === session && recognitionRef.current === recognition;
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+        recognition.lang = recognitionLangRef.current;
+        recognition.onresult = (event) => {
+          if (!isCurrentSession() || !stillSpeaking()) return;
+          const interimParts: string[] = [];
+          for (let i = event.resultIndex; i < event.results.length; i += 1) {
+            const result = event.results[i];
+            const transcript = result?.[0]?.transcript ?? "";
+            if (!transcript.trim()) continue;
+            if (result?.isFinal) {
+              finalText = combineLiveTranscript(finalText, transcript);
+            } else {
+              interimParts.push(transcript);
+            }
+          }
+          const heard = combineLiveTranscript(finalText, interimParts.join(" "));
+          const seed = bargeInTranscript(heard, spokenText);
+          if (!seed || !canInterrupt(phaseRef.current, safetySpeakingRef.current)) return;
+          triggered = true;
+          stopRecognition();
+          stopSpeech();
+          listen(seed);
+        };
+        recognition.onerror = () => {
+          // Barge listening is best effort only. Never break live mode.
+        };
+        recognition.onend = () => {
+          if (!isCurrentSession()) return;
+          recognitionRunningRef.current = false;
+          if (!stillSpeaking() || restarts >= 3) return;
+          restarts += 1;
+          window.setTimeout(start, 250);
+        };
+        recognitionWantedRef.current = true;
+        recognitionStartedAtRef.current = Date.now();
+        try {
+          recognition.start();
+          recognitionRunningRef.current = true;
+        } catch {
+          recognitionRunningRef.current = false;
+        }
+      };
+      start();
+    },
+    [listen, stopRecognition, stopSpeech],
+  );
+  startBargeRef.current = startBarge;
 
   // Sound level and end of turn timing for the open turn. Loud sound
   // counts as speech even when browser voice typing misses words. With
@@ -1114,8 +1220,8 @@ export function DebbyCall({
     });
   }, [items, addCaption, speak, listen, endCall, setPhaseBoth]);
 
-  // Open the call: start microphone and recognition once while Debby
-  // greets, then listen. Limit and gone are said plainly and end after.
+  // Open the call listening at once, no greeting. Limit and gone are
+  // said plainly and end after.
   const openedRef = useRef(false);
   useEffect(() => {
     if (openedRef.current) return;
@@ -1139,9 +1245,7 @@ export function DebbyCall({
       addCaption("debby", LIMIT_LINE);
       speak(LIMIT_LINE, { after: endCall });
     } else {
-      void ensureAudioSession();
-      addCaption("debby", GREETING);
-      speak(GREETING, { after: () => listen() });
+      listen();
     }
   }, [addCaption, ensureAudioSession, speak, listen, endCall]);
 
@@ -1173,6 +1277,7 @@ export function DebbyCall({
 
   const interrupt = () => {
     if (!canInterrupt(phaseRef.current, safetySpeakingRef.current)) return;
+    stopRecognition();
     stopSpeech();
     listen();
   };
@@ -1220,6 +1325,7 @@ export function DebbyCall({
     setSpeakerOn(next);
     speakerRef.current = next;
     if (!next && phaseRef.current === "speaking" && !safetySpeakingRef.current) {
+      stopRecognition();
       stopSpeech();
       listen();
     }
