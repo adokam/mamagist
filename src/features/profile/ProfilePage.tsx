@@ -4,7 +4,6 @@ import {
   Baby,
   CalendarDays,
   ChevronRight,
-  Download,
   FileText,
   Loader2,
   MapPin,
@@ -35,6 +34,7 @@ import {
 } from "@/features/pregnancy-calculator/calendarDate";
 import { NIGERIAN_STATES } from "@/config/nigerian-states";
 import { supabase } from "@/integrations/supabase/client";
+import { InstallAppButton } from "@/features/pwa/InstallAppButton";
 
 import { LIFE_STAGES, detailsUpdate } from "./details";
 import { privateProfileKey, updateMyPrivateProfile, type LifeStage } from "./privateProfile";
@@ -243,11 +243,7 @@ export function ProfilePage() {
               icon={<Settings className="h-5 w-5" aria-hidden />}
               label="Settings"
             />
-            <LinkRow
-              to="/install"
-              icon={<Download className="h-5 w-5" aria-hidden />}
-              label="Install the app"
-            />
+            <InstallAppButton variant="profile" />
             <LinkRow
               to="/privacy"
               icon={<ShieldCheck className="h-5 w-5" aria-hidden />}
@@ -303,7 +299,7 @@ function LinkRow({
   icon,
   label,
 }: {
-  to: "/settings" | "/install" | "/privacy" | "/terms";
+  to: "/settings" | "/privacy" | "/terms";
   icon: ReactNode;
   label: string;
 }) {

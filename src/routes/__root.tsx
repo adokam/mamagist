@@ -14,6 +14,7 @@ import { AuthProvider } from "@/features/auth/AuthProvider";
 import { InactivityWatcher } from "@/features/auth/InactivityWatcher";
 import { activePalette } from "@/config/theme";
 import { initTheme } from "@/features/settings/darkMode";
+import { initPwa, INSTALL_CAPTURE_SCRIPT } from "@/features/pwa/useInstallPrompt";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -128,6 +129,8 @@ function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <head>
+        {/* Capture the install prompt before app code loads. */}
+        <script dangerouslySetInnerHTML={{ __html: INSTALL_CAPTURE_SCRIPT }} />
         <HeadContent />
       </head>
       <body>
@@ -141,19 +144,16 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
-  // Register the service worker once, in the browser only. It caches the app
-  // shell and shows the offline page; it never caches health data or Supabase.
+  // Start PWA capture once, in the browser only: install prompt, installed
+  // state and service worker updates. The worker caches the app shell and
+  // shows the offline page; it never caches health data or Supabase.
   useEffect(() => {
     const stopTheme = initTheme();
     return stopTheme;
   }, []);
 
   useEffect(() => {
-    if ("serviceWorker" in navigator) {
-      void navigator.serviceWorker.register("/sw.js").catch(() => {
-        // Installable extras are a nice-to-have; the app works without them.
-      });
-    }
+    initPwa();
   }, []);
 
   return (

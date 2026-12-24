@@ -4,16 +4,19 @@
  * no chat messages, dates, names or health data, and no Supabase auth or
  * debby-chat requests are ever cached or intercepted for storage.
  */
-const CACHE = "mamagist-shell-v2";
+const CACHE = "mamagist-shell-v3";
 const SHELL = ["/offline.html", "/icon-192.png", "/favicon.png"];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(SHELL))
-      .then(() => self.skipWaiting()),
-  );
+  // No skipWaiting here. A new version waits until she taps Update app in
+  // Profile or Settings, so the app never changes under her mid use.
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {

@@ -16,11 +16,9 @@ import {
 } from "@/features/ai-chat/callVoice";
 import { clearDebbyMemory } from "@/features/ai-chat/debbyMemory";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { InstallAppButton } from "@/features/pwa/InstallAppButton";
 import { FormError } from "@/features/auth/FormField";
-import {
-  privateProfileKey,
-  updateMyPrivateProfile,
-} from "@/features/profile/privateProfile";
+import { privateProfileKey, updateMyPrivateProfile } from "@/features/profile/privateProfile";
 import { friendlySaveError } from "@/features/profile/saveError";
 import { supabase } from "@/integrations/supabase/client";
 import { CONTACT_EMAIL } from "@/legal/legalInfo";
@@ -218,7 +216,10 @@ export function SettingsPage() {
           </LineCard>
 
           <LineCard>
-            <Row label="Debby voice" hint="The voice Debby speaks with on a voice call. It comes from your phone.">
+            <Row
+              label="Debby voice"
+              hint="The voice Debby speaks with on a voice call. It comes from your phone."
+            >
               <span aria-hidden />
             </Row>
             <div className="mt-3 flex gap-2" role="group" aria-label="Debby voice">
@@ -265,7 +266,7 @@ export function SettingsPage() {
             </p>
           ) : null}
 
-          <LinkRow to="/install" label="Install the app" />
+          <InstallAppButton variant="settings" />
           <LinkRow to="/privacy" label="Privacy policy" />
           <LinkRow to="/terms" label="Terms of use" />
 
@@ -301,8 +302,8 @@ export function SettingsPage() {
           >
             <p className="text-[18px] font-extrabold text-ink">Clear what Debby remembers?</p>
             <p className="mt-2 text-[15px] leading-relaxed text-foreground">
-              Debby will forget the short notes she keeps about you. Your chats stay. She
-              will still know your week and stage.
+              Debby will forget the short notes she keeps about you. Your chats stay. She will still
+              know your week and stage.
             </p>
             {clearError ? (
               <div className="mt-2">
@@ -340,9 +341,9 @@ export function SettingsPage() {
           >
             <p className="text-[18px] font-extrabold text-ink">Delete your account?</p>
             <p className="mt-2 text-[15px] leading-relaxed text-foreground">
-              This permanently deletes your account, your pregnancy details, your chats,
-              your checklist history, and Debby&apos;s notes. This cannot be undone. Type
-              DELETE to confirm.
+              This permanently deletes your account, your pregnancy details, your chats, your
+              checklist history, and Debby&apos;s notes. This cannot be undone. Type DELETE to
+              confirm.
             </p>
             <div className="mt-3">
               <TextInput
@@ -407,9 +408,12 @@ function Row({
   );
 }
 
-function LinkRow({ to, label }: { to: "/install" | "/privacy" | "/terms"; label: string }) {
+function LinkRow({ to, label }: { to: "/privacy" | "/terms"; label: string }) {
   return (
-    <Link to={to} className="block rounded-[20px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+    <Link
+      to={to}
+      className="block rounded-[20px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
       <LineCard className="flex items-center justify-between gap-3">
         <span className="text-base font-bold text-foreground">{label}</span>
         <ChevronRight className="h-6 w-6 shrink-0 text-foreground" aria-hidden />

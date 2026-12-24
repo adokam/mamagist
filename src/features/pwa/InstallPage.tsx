@@ -4,20 +4,25 @@ import { PrimaryButton } from "@/components/Buttons";
 import { Logo } from "@/components/Logo";
 import { PageHeader } from "@/components/PageHeader";
 
-import { isIOS, isInstalled, useInstallPrompt } from "./useInstallPrompt";
+import { installButtonState, installFallbackSteps } from "./pwaState";
+import { installPlatform, useInstallPrompt } from "./useInstallPrompt";
 
-/** How to install Mamagist on your phone. */
+/**
+ * Install or update Mamagist. Direct button first where the browser allows
+ * it. Short steps only when no install prompt is available.
+ */
 export function InstallPage() {
-  const { canInstall, installed, install } = useInstallPrompt();
+  const { canInstall, installed, updateReady, install, applyUpdate } = useInstallPrompt();
   const [message, setMessage] = useState<string | null>(null);
-  const ios = isIOS();
+  const state = installButtonState({ updateReady, canInstall, installed });
+  const steps = installFallbackSteps(installPlatform());
 
   async function onInstall() {
     const accepted = await install();
     setMessage(
       accepted
         ? "Thank you. Mamagist is installing."
-        : "No problem. You can install it later from this page.",
+        : "No problem. You can install it later from Profile or Settings.",
     );
   }
 
@@ -28,70 +33,51 @@ export function InstallPage() {
         <PageHeader title="Install Mamagist" />
       </div>
       <p className="mt-3 text-base leading-relaxed text-foreground">
-        Add Mamagist to your home screen so it opens like an app, even when your
-        connection is slow.
+        Add Mamagist to your home screen so it opens like an app, even when your connection is slow.
       </p>
 
-      {installed ? (
-        <div className="mt-5 rounded-[20px] bg-card p-4 text-foreground">
-          <p className="text-base font-bold">Mamagist is already installed.</p>
-          <p className="mt-1 text-base">You are using the installed app now.</p>
-        </div>
-      ) : (
-        <div className="mt-5 space-y-4">
-          {ios ? (
-            <div className="rounded-[20px] border border-border bg-surface p-4">
-              <h2 className="text-[20px] leading-tight font-extrabold text-foreground">
-                On iPhone
-              </h2>
-              <ol className="mt-2 list-decimal space-y-2 pl-5 text-base leading-relaxed text-foreground">
-                <li>Tap the Share button at the bottom of Safari.</li>
-                <li>Tap “Add to Home Screen”.</li>
-                <li>Tap “Add” at the top right.</li>
-              </ol>
-              <p className="mt-3 text-[15px] text-foreground">
-                You need iOS 16.4 or newer, and Safari. It does not work from Chrome
-                on iPhone.
-              </p>
-            </div>
-          ) : (
-            <div className="rounded-[20px] border border-border bg-surface p-4">
-              <h2 className="text-[20px] leading-tight font-extrabold text-foreground">
-                On Android
-              </h2>
-              {canInstall ? (
-                <>
-                  <p className="mt-2 text-base leading-relaxed text-foreground">
-                    Tap the button below and then “Install” in the box that appears.
-                  </p>
-                  <PrimaryButton type="button" className="mt-4" onClick={() => void onInstall()}>
-                    Install Mamagist
-                  </PrimaryButton>
-                </>
-              ) : (
-                <ol className="mt-2 list-decimal space-y-2 pl-5 text-base leading-relaxed text-foreground">
-                  <li>Tap the three dots at the top right of Chrome.</li>
-                  <li>Tap “Install app” or “Add to Home screen”.</li>
-                  <li>Tap “Install”.</li>
-                </ol>
-              )}
-              {message ? (
-                <p className="mt-3 text-base font-semibold text-foreground">{message}</p>
-              ) : null}
-            </div>
-          )}
-
-          <div className="rounded-[20px] border border-border bg-surface p-4">
-            <h2 className="text-[20px] leading-tight font-extrabold text-foreground">
-              On a computer
-            </h2>
-            <p className="mt-2 text-base leading-relaxed text-foreground">
-              Open Mamagist in Chrome or Edge, then look for the install icon in the
-              address bar.
+      <div className="mt-5 rounded-[20px] border border-border bg-surface p-4">
+        {state === "update" ? (
+          <>
+            <p className="text-base font-bold text-foreground">A new version is ready.</p>
+            <PrimaryButton
+              type="button"
+              className="mt-4"
+              onClick={() => {
+                setMessage("Updating Mamagist…");
+                applyUpdate();
+              }}
+            >
+              Update app
+            </PrimaryButton>
+          </>
+        ) : state === "installed" ? (
+          <>
+            <p className="text-base font-bold text-foreground">Installed</p>
+            <p className="mt-1 text-base text-foreground">You are using the installed app now.</p>
+          </>
+        ) : state === "install" ? (
+          <>
+            <p className="text-base leading-relaxed text-foreground">
+              Tap the button and then “Install” in the box that appears.
             </p>
-          </div>
-        </div>
-      )}
+            <PrimaryButton type="button" className="mt-4" onClick={() => void onInstall()}>
+              Install app
+            </PrimaryButton>
+          </>
+        ) : (
+          <ol className="list-decimal space-y-2 pl-5 text-base leading-relaxed text-foreground">
+            {steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        )}
+        {message ? (
+          <p className="mt-3 text-base font-semibold text-foreground" aria-live="polite">
+            {message}
+          </p>
+        ) : null}
+      </div>
     </main>
   );
 }
