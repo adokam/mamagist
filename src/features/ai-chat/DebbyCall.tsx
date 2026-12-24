@@ -1,10 +1,13 @@
 // Debby voice call. Talk like a call, hands free: Debby greets her, then
-// listens by itself. Where the browser can write speech live, her words
-// type on screen as she talks and a short pause sends them. Other
-// browsers record and send on quiet, also by themselves. Debby answers
-// by voice with the phone's own voice, then listens again. Recordings
-// stay in memory only and are dropped after sending. No chat text is
-// logged or stored by this screen.
+// listens by itself. One browser speech recognition session stays running
+// for the whole call where possible, gated in code while Debby speaks or
+// thinks, so the phone voice typing beep is not repeated every turn. Its
+// words are provisional live captions only. A recording of the same turn,
+// kept in memory only, gives the final words through transcribe-audio,
+// which hears Pidgin better. If recognition and recording conflict on a
+// phone, whichever fails drops out and the other carries the call. She can
+// pause and continue in the same message; a clear stop of about two
+// seconds sends it. No chat text is logged or stored by this screen.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PhoneOff, Settings, Volume2, VolumeX } from "lucide-react";
 
@@ -15,12 +18,14 @@ import {
   afterReplyAction,
   callStateLabel,
   canInterrupt,
-  chooseListenMode,
+  chooseFinalTranscript,
   combineLiveTranscript,
   loadVoiceChoice,
+  nextRecognitionLanguage,
   pickVoice,
   recognitionEndAction,
   recognitionErrorAction,
+  RECOGNITION_LANGUAGES,
   saveVoiceChoice,
   silenceAction,
   splitSpeechText,
@@ -62,6 +67,21 @@ type RecognitionLike = {
   abort: () => void;
 };
 type RecognitionCtor = new () => RecognitionLike;
+
+/** One of her turns: live words, recording segment and quiet timing. */
+type Turn = {
+  token: number;
+  startedAt: number;
+  acceptAfter: number;
+  finalText: string;
+  interimText: string;
+  heardSpeech: boolean;
+  loudChecks: number;
+  lastSpeechAt: number;
+  recorder: MediaRecorder | null;
+  chunks: Blob[];
+  finished: boolean;
+};
 
 /** Live words constructor, standard or webkit name, or null. */
 function recognitionCtor(): RecognitionCtor | null {
@@ -133,21 +153,28 @@ export function DebbyCall({
 
   /** Debby bubbles already spoken or already on screen when the call opened. */
   const spokenIdsRef = useRef<Set<string>>(
-    new Set(
-      items
-        .filter((item) => item.from === "debby" && !item.pending)
-        .map((item) => item.id),
-    ),
+    new Set(items.filter((item) => item.from === "debby" && !item.pending).map((item) => item.id)),
   );
   const awaitingReplyRef = useRef(false);
   const safetySpeakingRef = useRef(false);
   const speechTokenRef = useRef(0);
-  const listenTokenRef = useRef(0);
-  const stopListeningRef = useRef<((mode: "send" | "cancel") => void) | null>(null);
   const captionSeqRef = useRef(0);
-  /** Live words failed once: use the recording path for this call. */
-  const recognitionFailedRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // One microphone stream and one recognition session for the whole call.
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const micPromiseRef = useRef<Promise<boolean> | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const recognitionRef = useRef<RecognitionLike | null>(null);
+  const recognitionRunningRef = useRef(false);
+  const recognitionWantedRef = useRef(false);
+  const recognitionFailedRef = useRef(false);
+  const recognitionLangRef = useRef<string>(RECOGNITION_LANGUAGES[0]);
+  const recognitionRestartRef = useRef<number | null>(null);
+  const turnRef = useRef<Turn | null>(null);
+  const turnTokenRef = useRef(0);
+  const permissionFailedRef = useRef(false);
 
   const setPhaseBoth = useCallback((next: CallPhase) => {
     phaseRef.current = next;
@@ -175,14 +202,53 @@ export function DebbyCall({
     }
   }, []);
 
+  /** Stop the recognition session. Used on mute and call end only. */
+  const stopRecognition = useCallback(() => {
+    recognitionWantedRef.current = false;
+    if (recognitionRestartRef.current !== null) {
+      window.clearTimeout(recognitionRestartRef.current);
+      recognitionRestartRef.current = null;
+    }
+    try {
+      recognitionRef.current?.abort();
+    } catch {
+      // Already stopped.
+    }
+    recognitionRunningRef.current = false;
+  }, []);
+
+  /** Release microphone, recognition and sound checker. Call end only. */
+  const releaseAudio = useCallback(() => {
+    stopRecognition();
+    recognitionRef.current = null;
+    micStreamRef.current?.getTracks().forEach((track) => track.stop());
+    micStreamRef.current = null;
+    micPromiseRef.current = null;
+    analyserRef.current = null;
+    if (audioContextRef.current) {
+      void audioContextRef.current.close().catch(() => undefined);
+      audioContextRef.current = null;
+    }
+  }, [stopRecognition]);
+
   const endCall = useCallback(() => {
     if (!activeRef.current) return;
     activeRef.current = false;
     setPhaseBoth("ended");
     stopSpeech();
-    stopListeningRef.current?.("cancel");
+    const turn = turnRef.current;
+    if (turn) {
+      turn.finished = true;
+      try {
+        if (turn.recorder?.state === "recording") turn.recorder.stop();
+      } catch {
+        // Already stopped.
+      }
+      turnRef.current = null;
+    }
+    releaseAudio();
     onCloseRef.current();
-  }, [setPhaseBoth, stopSpeech]);
+  }, [releaseAudio, setPhaseBoth, stopSpeech]);
 
   const speak = useCallback(
     (text: string, options: { safety?: boolean; after: () => void }) => {
@@ -261,180 +327,293 @@ export function DebbyCall({
     [addCaption, endCall, setPhaseBoth, speak],
   );
 
-  const listen = useCallback(() => {
-    if (!activeRef.current || mutedRef.current) return;
-    const token = ++listenTokenRef.current;
-    setPhaseBoth("listening");
-    setNotice(null);
-    setLiveWords("");
-    touchActivity();
+  /**
+   * Open the microphone once for the whole call. The same stream feeds the
+   * turn recorder and the sound level checker. Echo cancellation helps
+   * Debby's own voice stay out of her recording.
+   */
+  const ensureMic = useCallback((): Promise<boolean> => {
+    const existing = micStreamRef.current;
+    if (existing && existing.getAudioTracks().some((track) => track.readyState === "live")) {
+      return Promise.resolve(true);
+    }
+    if (micPromiseRef.current) return micPromiseRef.current;
+    micPromiseRef.current = (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+        if (!activeRef.current) {
+          stream.getTracks().forEach((track) => track.stop());
+          return false;
+        }
+        stream.getAudioTracks().forEach((track) => {
+          track.enabled = !mutedRef.current;
+        });
+        micStreamRef.current = stream;
+        permissionFailedRef.current = false;
+        try {
+          const context = new AudioContext();
+          const source = context.createMediaStreamSource(stream);
+          const analyser = context.createAnalyser();
+          analyser.fftSize = 512;
+          source.connect(analyser);
+          audioContextRef.current = context;
+          analyserRef.current = analyser;
+          if (context.state === "suspended") {
+            void context.resume().catch(() => undefined);
+          }
+        } catch {
+          analyserRef.current = null;
+        }
+        return true;
+      } catch {
+        permissionFailedRef.current = true;
+        return false;
+      } finally {
+        micPromiseRef.current = null;
+      }
+    })();
+    return micPromiseRef.current;
+  }, []);
 
-    // Live words turn. Returns false only when recognition cannot start,
-    // so the recording path below takes over.
-    function startLiveWords(Ctor: RecognitionCtor, turnToken: number): boolean {
-      let recognition: RecognitionLike;
+  /**
+   * Start the one recognition session, or leave it running. It is gated by
+   * phase in onresult, so Debby speaking does not become her words, and it
+   * is restarted only when the browser ends it or an error forces it. That
+   * keeps the phone voice typing beep to once where the browser allows.
+   */
+  const ensureRecognition = useCallback(() => {
+    if (
+      !activeRef.current ||
+      mutedRef.current ||
+      recognitionFailedRef.current ||
+      recognitionRunningRef.current
+    ) {
+      return;
+    }
+    const Ctor = recognitionCtor();
+    if (!Ctor) {
+      recognitionFailedRef.current = true;
+      return;
+    }
+    let recognition = recognitionRef.current;
+    if (!recognition) {
       try {
         recognition = new Ctor();
       } catch {
-        return false;
+        recognitionFailedRef.current = true;
+        return;
       }
+      recognitionRef.current = recognition;
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.lang = "en-NG";
       recognition.maxAlternatives = 1;
 
-      const startedAt = Date.now();
-      let finalText = "";
-      let interimText = "";
-      let heardWords = false;
-      let lastWordsAt = startedAt;
-      let finished = false;
-
-      const currentText = () => combineLiveTranscript(finalText, interimText);
-
-      const cleanup = () => {
-        window.clearInterval(quietTimer);
-        if (stopListeningRef.current === stop) stopListeningRef.current = null;
-      };
-
-      const restart = () => {
-        if (finished) return;
-        finished = true;
-        cleanup();
-        setLiveWords("");
-        try {
-          recognition.abort();
-        } catch {
-          // Already stopped.
-        }
-        if (activeRef.current && !mutedRef.current) {
-          window.setTimeout(() => listen(), 300);
-        }
-      };
-
-      const stop = (mode: "send" | "cancel") => {
-        if (finished) return;
-        finished = true;
-        listenTokenRef.current += 1;
-        cleanup();
-        const text = currentText();
-        setLiveWords("");
-        try {
-          recognition.stop();
-        } catch {
-          try {
-            recognition.abort();
-          } catch {
-            // Already stopped.
-          }
-        }
-        if (mode === "cancel" || !activeRef.current) return;
-        if (text) {
-          sendHerText(text);
-        } else if (!mutedRef.current) {
-          // Tapped finish with no words yet: keep listening, hands free.
-          window.setTimeout(() => listen(), 150);
-        }
-      };
-      stopListeningRef.current = stop;
-
       recognition.onresult = (event) => {
-        if (finished || !activeRef.current || turnToken !== listenTokenRef.current) return;
+        const turn = turnRef.current;
+        // Gate: only her listening turn accepts words. Results while Debby
+        // speaks or thinks are dropped, and a short guard after listening
+        // starts drops the tail of Debby's own voice.
+        if (
+          !activeRef.current ||
+          mutedRef.current ||
+          phaseRef.current !== "listening" ||
+          !turn ||
+          turn.finished ||
+          Date.now() < turn.acceptAfter
+        ) {
+          return;
+        }
         const interimParts: string[] = [];
         for (let i = event.resultIndex; i < event.results.length; i += 1) {
           const result = event.results[i];
-          const transcript = result[0]?.transcript ?? "";
+          const transcript = result?.[0]?.transcript ?? "";
           if (!transcript.trim()) continue;
-          if (result.isFinal) {
-            finalText = combineLiveTranscript(finalText, transcript);
+          if (result?.isFinal) {
+            // Each finished piece joins the same message. Pause, continue,
+            // and the words keep building instead of sending early.
+            turn.finalText = combineLiveTranscript(turn.finalText, transcript);
           } else {
             interimParts.push(transcript);
           }
         }
-        interimText = interimParts.join(" ");
-        const text = currentText();
+        turn.interimText = interimParts.join(" ");
+        const text = combineLiveTranscript(turn.finalText, turn.interimText);
         if (text) {
-          heardWords = true;
-          lastWordsAt = Date.now();
+          if (!turn.heardSpeech || text !== turn.finalText) {
+            turn.lastSpeechAt = Date.now();
+          }
+          turn.heardSpeech = true;
           setLiveWords(text);
         }
         touchActivity();
       };
 
       recognition.onerror = (event) => {
-        if (finished || !activeRef.current) return;
+        if (!activeRef.current) return;
         const action = recognitionErrorAction(event.error);
-        if (action === "ignore") return;
-        if (action === "restart") {
-          restart();
-          return;
+        if (action === "ignore" || action === "restart") return;
+        if (action === "language") {
+          const next = nextRecognitionLanguage(recognitionLangRef.current);
+          if (next) {
+            recognitionLangRef.current = next;
+            // Restart once in the next language. The end event below
+            // restarts the session because it is still wanted.
+            try {
+              recognition?.abort();
+            } catch {
+              // Already stopped.
+            }
+            return;
+          }
         }
-        finished = true;
-        cleanup();
-        setLiveWords("");
-        if (action === "mute") {
+        // Live captions off for this call. The recording still gives final
+        // words, unless there is no microphone either.
+        recognitionFailedRef.current = true;
+        stopRecognition();
+        if (!micStreamRef.current && phaseRef.current === "listening") {
           const line = transcribeMessage("permission")!;
           setNotice(line);
           addCaption("debby", line);
           setPhaseBoth("muted");
           setMuted(true);
           mutedRef.current = true;
-          return;
         }
-        // Live words broke: recording path for the rest of this call.
-        recognitionFailedRef.current = true;
-        if (!mutedRef.current) window.setTimeout(() => listen(), 150);
       };
 
       recognition.onend = () => {
-        // The browser stopped by itself, often after quiet. Heard words
-        // send at once. Silence listens again. No press needed either way.
+        recognitionRunningRef.current = false;
         const action = recognitionEndAction({
-          hasWords: currentText().length > 0,
-          finished,
+          hasWords: Boolean(
+            turnRef.current &&
+            combineLiveTranscript(turnRef.current.finalText, turnRef.current.interimText),
+          ),
+          finished: !recognitionWantedRef.current || recognitionFailedRef.current,
         });
-        if (action === "send") stop("send");
-        else if (action === "restart" && activeRef.current && !mutedRef.current) restart();
+        if (action !== "restart" || !activeRef.current || mutedRef.current) return;
+        if (recognitionRestartRef.current !== null) return;
+        recognitionRestartRef.current = window.setTimeout(() => {
+          recognitionRestartRef.current = null;
+          ensureRecognition();
+        }, 250);
       };
+    }
+    recognition.lang = recognitionLangRef.current;
+    recognitionWantedRef.current = true;
+    try {
+      recognition.start();
+      recognitionRunningRef.current = true;
+    } catch {
+      // Already running on some browsers. Treat it as running, no beep retry.
+      recognitionRunningRef.current = true;
+    }
+  }, [addCaption, setPhaseBoth, stopRecognition]);
 
-      // Short pause after words ends her turn and sends, like a call.
-      const quietTimer = window.setInterval(() => {
-        if (!activeRef.current || finished) return;
-        touchActivity();
-        const now = Date.now();
-        const action = silenceAction({
-          heardSpeech: heardWords,
-          silentMs: now - lastWordsAt,
-          elapsedMs: now - startedAt,
-        });
-        if (action === "send") stop("send");
-        else if (action === "restart") restart();
-      }, 120);
+  /** Open microphone and recognition once, while the greeting speaks. */
+  const ensureAudioSession = useCallback(async () => {
+    await ensureMic();
+    if (activeRef.current && !mutedRef.current) ensureRecognition();
+  }, [ensureMic, ensureRecognition]);
 
-      try {
-        recognition.start();
-      } catch {
-        cleanup();
-        return false;
+  const listenRef = useRef<() => void>(() => undefined);
+
+  /** Finish her turn. Send uses recorded final words, live words fallback. */
+  const finishTurn = useCallback(
+    (mode: "send" | "cancel") => {
+      const turn = turnRef.current;
+      if (!turn || turn.finished) return;
+      const liveText = combineLiveTranscript(turn.finalText, turn.interimText);
+      if (mode === "send" && !turn.heardSpeech && !liveText) {
+        // Tapped finish with nothing heard yet: keep listening, hands free.
+        return;
       }
-      return true;
-    }
+      turn.finished = true;
+      turnRef.current = null;
+      if (mode === "cancel" || !activeRef.current) {
+        setLiveWords("");
+        try {
+          if (turn.recorder?.state === "recording") turn.recorder.stop();
+        } catch {
+          // Already stopped.
+        }
+        return;
+      }
+      setPhaseBoth("thinking");
+      void (async () => {
+        let blob: Blob | null = null;
+        const recorder = turn.recorder;
+        if (recorder && recorder.state === "recording") {
+          blob = await new Promise<Blob | null>((resolve) => {
+            recorder.onstop = () => {
+              resolve(
+                turn.chunks.length > 0
+                  ? new Blob(
+                      turn.chunks,
+                      recorder.mimeType ? { type: recorder.mimeType } : undefined,
+                    )
+                  : null,
+              );
+            };
+            try {
+              recorder.stop();
+            } catch {
+              resolve(null);
+            }
+          });
+        } else if (turn.chunks.length > 0) {
+          blob = new Blob(
+            turn.chunks,
+            recorder?.mimeType ? { type: recorder.mimeType } : undefined,
+          );
+        }
+        if (!activeRef.current) return;
+        // Final words from the recording, so Pidgin is heard properly.
+        // Live words stay on screen while this runs, then replace cleanly.
+        let recordedText: string | null = null;
+        let transcribeCode: string | null = null;
+        if (blob && blob.size > 0) {
+          const result = await transcribeAudio(blob);
+          if (!activeRef.current) return;
+          transcribeCode = result.code;
+          if (result.code === "ok") recordedText = result.text;
+        }
+        const text = chooseFinalTranscript({ recordedText, liveText });
+        if (text) {
+          sendHerText(text);
+          return;
+        }
+        setLiveWords("");
+        const line =
+          (transcribeCode
+            ? transcribeMessage(transcribeCode as Parameters<typeof transcribeMessage>[0])
+            : null) ?? "I did not hear anything. Please try again.";
+        addCaption("debby", line);
+        if (transcribeCode === "limit") {
+          speak(line, { after: endCall });
+        } else {
+          speak(line, { after: () => listenRef.current() });
+        }
+      })();
+    },
+    [addCaption, endCall, sendHerText, setPhaseBoth, speak],
+  );
 
-    // Hands free, live words path: the browser writes her words as she
-    // talks. A short pause sends them. She presses nothing.
-    const Ctor = recognitionCtor();
-    if (chooseListenMode(Ctor !== null && !recognitionFailedRef.current) === "live-words" && Ctor) {
-      const started = startLiveWords(Ctor, token);
-      if (started) return;
-      recognitionFailedRef.current = true;
-    }
-
+  /** Start her turn: new recording segment, same recognition session. */
+  const listen = useCallback(() => {
+    if (!activeRef.current || mutedRef.current) return;
+    setPhaseBoth("listening");
+    setNotice(null);
+    setLiveWords("");
+    touchActivity();
     void (async () => {
-      let stream: MediaStream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      } catch {
-        if (!activeRef.current || token !== listenTokenRef.current) return;
+      await ensureAudioSession();
+      if (!activeRef.current || mutedRef.current || phaseRef.current !== "listening") return;
+      if (!micStreamRef.current && recognitionFailedRef.current) {
         const line = transcribeMessage("permission")!;
         setNotice(line);
         addCaption("debby", line);
@@ -443,158 +622,95 @@ export function DebbyCall({
         mutedRef.current = true;
         return;
       }
-      if (!activeRef.current || token !== listenTokenRef.current) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-
-      const mimeType = pickRecordingMimeType((type) =>
-        MediaRecorder.isTypeSupported(type),
-      );
-      let recorder: MediaRecorder;
-      try {
-        recorder =
-          mimeType !== null
-            ? new MediaRecorder(stream, { mimeType })
-            : new MediaRecorder(stream);
-      } catch {
-        stream.getTracks().forEach((track) => track.stop());
-        if (activeRef.current) {
-          setNotice("We could not start the microphone. Please type your message.");
-          setPhaseBoth("muted");
-        }
-        return;
-      }
-
-      const chunks: Blob[] = [];
-      recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) chunks.push(event.data);
+      const now = Date.now();
+      const turn: Turn = {
+        token: ++turnTokenRef.current,
+        startedAt: now,
+        acceptAfter: now + 350,
+        finalText: "",
+        interimText: "",
+        heardSpeech: false,
+        loudChecks: 0,
+        lastSpeechAt: now,
+        recorder: null,
+        chunks: [],
+        finished: false,
       };
-
-      // Quiet detection: watch the sound level. After she speaks and goes
-      // quiet for about a second, her turn ends by itself, like a call.
-      let audioContext: AudioContext | null = null;
-      let analyser: AnalyserNode | null = null;
-      try {
-        audioContext = new AudioContext();
-        const source = audioContext.createMediaStreamSource(stream);
-        analyser = audioContext.createAnalyser();
-        analyser.fftSize = 512;
-        source.connect(analyser);
-        // The context can start asleep after the greeting. Wake it, or
-        // the sound level stays at zero and quiet is never seen.
-        if (audioContext.state === "suspended") {
-          void audioContext.resume().catch(() => undefined);
-        }
-      } catch {
-        analyser = null;
-      }
-
-      const startedAt = Date.now();
-      let heardSpeech = false;
-      let loudChecks = 0;
-      let lastLoudAt = startedAt;
-      let finished = false;
-
-      const cleanup = () => {
-        window.clearInterval(levelTimer);
-        stream.getTracks().forEach((track) => track.stop());
-        if (audioContext) void audioContext.close().catch(() => undefined);
-        if (stopListeningRef.current === stop) stopListeningRef.current = null;
-      };
-
-      const stop = (mode: "send" | "cancel") => {
-        if (finished) return;
-        finished = true;
-        listenTokenRef.current += 1;
+      turnRef.current = turn;
+      const stream = micStreamRef.current;
+      if (stream) {
         try {
-          if (recorder.state === "recording") {
-            recorder.onstop = () => {
-              cleanup();
-              if (mode === "cancel" || !activeRef.current) return;
-              void handleRecording(new Blob(chunks, { type: recorder.mimeType || undefined }));
-            };
-            recorder.stop();
-          } else {
-            cleanup();
-          }
+          const mimeType = pickRecordingMimeType((type) => MediaRecorder.isTypeSupported(type));
+          const recorder =
+            mimeType !== null ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+          recorder.ondataavailable = (event) => {
+            if (event.data && event.data.size > 0) turn.chunks.push(event.data);
+          };
+          recorder.start();
+          turn.recorder = recorder;
         } catch {
-          cleanup();
-        }
-      };
-      stopListeningRef.current = stop;
-
-      const levelTimer = window.setInterval(() => {
-        if (!activeRef.current || finished) return;
-        touchActivity();
-        const now = Date.now();
-        if (analyser) {
-          const data = new Uint8Array(analyser.fftSize);
-          analyser.getByteTimeDomainData(data);
-          let sum = 0;
-          for (const value of data) {
-            const centred = (value - 128) / 128;
-            sum += centred * centred;
-          }
-          const rms = Math.sqrt(sum / data.length);
-          if (rms > 0.015) {
-            loudChecks += 1;
-            lastLoudAt = now;
-            if (loudChecks >= 2) heardSpeech = true;
-          } else {
-            loudChecks = 0;
-          }
-        }
-        const action = silenceAction({
-          heardSpeech,
-          silentMs: now - lastLoudAt,
-          elapsedMs: now - startedAt,
-        });
-        if (action === "send") stop("send");
-        else if (action === "restart") {
-          stop("cancel");
-          if (activeRef.current && !mutedRef.current) {
-            window.setTimeout(() => listen(), 150);
-          }
-        }
-      }, 120);
-
-      try {
-        recorder.start();
-      } catch {
-        cleanup();
-        if (activeRef.current) {
-          setNotice("We could not start the microphone. Please type your message.");
-          setPhaseBoth("muted");
+          // No recording segment. Live words still carry this turn.
+          turn.recorder = null;
         }
       }
+      ensureRecognition();
     })();
+  }, [addCaption, ensureAudioSession, ensureRecognition, setPhaseBoth]);
+  listenRef.current = listen;
 
-    async function handleRecording(blob: Blob) {
-      if (!activeRef.current) return;
-      setPhaseBoth("thinking");
-      const result = await transcribeAudio(blob);
-      if (!activeRef.current) return;
-      if (result.code === "ok" && result.text) {
-        sendHerText(result.text);
+  // Sound level and quiet timing for the open turn. Loud sound counts as
+  // speech even when browser voice typing misses Pidgin words, so her turn
+  // stays open while she talks and sends after a clear two second stop.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const turn = turnRef.current;
+      if (!activeRef.current || !turn || turn.finished || phaseRef.current !== "listening") {
         return;
       }
-      const line = transcribeMessage(result.code) ?? "I did not hear anything. Please try again.";
-      addCaption("debby", line);
-      if (result.code === "limit") {
-        speak(line, { after: endCall });
-      } else {
-        speak(line, { after: () => listen() });
+      touchActivity();
+      const now = Date.now();
+      const analyser = analyserRef.current;
+      if (analyser && !mutedRef.current) {
+        const data = new Uint8Array(analyser.fftSize);
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (const value of data) {
+          const centred = (value - 128) / 128;
+          sum += centred * centred;
+        }
+        const rms = Math.sqrt(sum / data.length);
+        if (rms > 0.015) {
+          turn.loudChecks += 1;
+          if (turn.loudChecks >= 2) {
+            turn.heardSpeech = true;
+            turn.lastSpeechAt = now;
+          }
+        } else {
+          turn.loudChecks = 0;
+        }
       }
-    }
-  }, [addCaption, endCall, sendHerText, setPhaseBoth, speak]);
+      const action = silenceAction({
+        heardSpeech: turn.heardSpeech,
+        silentMs: now - turn.lastSpeechAt,
+        elapsedMs: now - turn.startedAt,
+      });
+      if (action === "send") {
+        finishTurn("send");
+      } else if (action === "restart") {
+        // Long silence: roll the recording segment only. Recognition keeps
+        // running, so no new beep.
+        finishTurn("cancel");
+        window.setTimeout(() => listenRef.current(), 150);
+      }
+    }, 120);
+    return () => window.clearInterval(timer);
+  }, [finishTurn]);
 
   // A new Debby bubble while the call waits for a reply: show it and speak it.
   useEffect(() => {
     if (!awaitingReplyRef.current) return;
     const fresh = items.filter(
-      (item) =>
-        item.from === "debby" && !item.pending && !spokenIdsRef.current.has(item.id),
+      (item) => item.from === "debby" && !item.pending && !spokenIdsRef.current.has(item.id),
     );
     const reply = fresh[fresh.length - 1];
     if (!reply || reply.from !== "debby") return;
@@ -620,13 +736,12 @@ export function DebbyCall({
     });
   }, [items, addCaption, speak, listen, endCall, setPhaseBoth]);
 
-  // Open the call: greet her, then listen. Limit and gone are said plainly
-  // and the call ends after the words finish.
+  // Open the call: start microphone and recognition once while Debby
+  // greets, then listen. Limit and gone are said plainly and end after.
   const openedRef = useRef(false);
   useEffect(() => {
     if (openedRef.current) return;
     openedRef.current = true;
-    // Voices can load late on some phones. Asking now warms the list up.
     try {
       window.speechSynthesis?.getVoices();
     } catch {
@@ -639,10 +754,11 @@ export function DebbyCall({
       addCaption("debby", LIMIT_LINE);
       speak(LIMIT_LINE, { after: endCall });
     } else {
+      void ensureAudioSession();
       addCaption("debby", GREETING);
       speak(GREETING, { after: () => listen() });
     }
-  }, [addCaption, speak, listen, endCall]);
+  }, [addCaption, ensureAudioSession, speak, listen, endCall]);
 
   // Leaving the screen stops everything: voice, microphone and timers.
   useEffect(() => {
@@ -651,15 +767,24 @@ export function DebbyCall({
       activeRef.current = false;
       window.clearInterval(activity);
       speechTokenRef.current += 1;
-      listenTokenRef.current += 1;
+      const turn = turnRef.current;
+      if (turn) {
+        turn.finished = true;
+        try {
+          if (turn.recorder?.state === "recording") turn.recorder.stop();
+        } catch {
+          // Already stopped.
+        }
+        turnRef.current = null;
+      }
       try {
         window.speechSynthesis?.cancel();
       } catch {
         // Nothing to stop.
       }
-      stopListeningRef.current?.("cancel");
+      releaseAudio();
     };
-  }, []);
+  }, [releaseAudio]);
 
   const interrupt = () => {
     if (!canInterrupt(phaseRef.current, safetySpeakingRef.current)) return;
@@ -670,12 +795,15 @@ export function DebbyCall({
   const micTap = () => {
     if (phase === "listening") {
       // Done talking: send what she said now.
-      stopListeningRef.current?.("send");
+      finishTurn("send");
     } else if (phase === "speaking") {
       interrupt();
     } else if (phase === "muted") {
       setMuted(false);
       mutedRef.current = false;
+      micStreamRef.current?.getAudioTracks().forEach((track) => {
+        track.enabled = true;
+      });
       listen();
     }
   };
@@ -684,11 +812,19 @@ export function DebbyCall({
     if (muted) {
       setMuted(false);
       mutedRef.current = false;
+      micStreamRef.current?.getAudioTracks().forEach((track) => {
+        track.enabled = true;
+      });
       if (phaseRef.current === "muted") listen();
+      else void ensureAudioSession();
     } else {
       setMuted(true);
       mutedRef.current = true;
-      stopListeningRef.current?.("cancel");
+      finishTurn("cancel");
+      stopRecognition();
+      micStreamRef.current?.getAudioTracks().forEach((track) => {
+        track.enabled = false;
+      });
       if (phaseRef.current === "listening") setPhaseBoth("muted");
     }
   };
@@ -832,15 +968,18 @@ export function DebbyCall({
             <div className="flex justify-end" aria-live="polite">
               <p className="max-w-[85%] rounded-[22px] rounded-br-[6px] bg-primary/80 px-4 py-3 text-[19px] leading-snug font-semibold text-primary-contrast">
                 {liveWords}
-                <span aria-hidden className="animate-pulse"> …</span>
+                <span aria-hidden className="animate-pulse">
+                  {" "}
+                  …
+                </span>
               </p>
             </div>
           ) : null}
           {phase === "listening" ? (
             <p className="text-center text-[14px] text-white/60">
               {liveWords
-                ? "Keep talking. Pause when you finish and Debby will answer."
-                : "Listening… talk now. Pause when you finish and Debby will answer."}
+                ? "Keep talking. You can pause and continue. Stop when you finish and Debby will answer."
+                : "Listening… talk now. Stop when you finish and Debby will answer."}
             </p>
           ) : phase === "thinking" ? (
             <p className="text-center text-[14px] text-white/60">Debby is thinking…</p>

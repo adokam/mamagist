@@ -18,9 +18,7 @@ export function parseVoiceChoice(value: string | null | undefined): VoiceChoice 
   return value === "male" || value === "default" ? value : "female";
 }
 
-export function loadVoiceChoice(
-  storage: Pick<Storage, "getItem"> | null | undefined,
-): VoiceChoice {
+export function loadVoiceChoice(storage: Pick<Storage, "getItem"> | null | undefined): VoiceChoice {
   try {
     return parseVoiceChoice(storage?.getItem(DEBBY_VOICE_KEY));
   } catch {
@@ -191,12 +189,7 @@ export function voiceCallSupported(input: {
 }
 
 /** Call screen phases. */
-export type CallPhase =
-  | "listening"
-  | "thinking"
-  | "speaking"
-  | "muted"
-  | "ended";
+export type CallPhase = "listening" | "thinking" | "speaking" | "muted" | "ended";
 
 export function callStateLabel(phase: CallPhase): string {
   switch (phase) {
@@ -213,11 +206,15 @@ export function callStateLabel(phase: CallPhase): string {
   }
 }
 
+/** Quiet after her last words before her turn sends. Short pauses keep building. */
+export const TURN_SILENCE_MS = 2_000;
+
 /**
  * What the listening loop should do, from how long she has been quiet.
- * After she has spoken, about a second of quiet ends her turn and sends it.
- * With no speech at all for a while, restart listening so the recording
- * never grows stale. At the hard cap, send whatever was said.
+ * She can pause, then continue in the same message. Only a clear stop of
+ * about two seconds sends it. With no speech at all, the recording segment
+ * rolls over at the cap while speech recognition stays running. At the
+ * hard cap, send whatever was said.
  */
 export function silenceAction(input: {
   heardSpeech: boolean;
@@ -226,8 +223,8 @@ export function silenceAction(input: {
 }): "keep" | "send" | "restart" {
   const { heardSpeech, silentMs, elapsedMs } = input;
   if (elapsedMs >= 45_000) return heardSpeech ? "send" : "restart";
-  if (heardSpeech && silentMs >= 1_200) return "send";
-  if (!heardSpeech && elapsedMs >= 12_000) return "restart";
+  if (heardSpeech && silentMs >= TURN_SILENCE_MS) return "send";
+  if (!heardSpeech && elapsedMs >= 45_000) return "restart";
   return "keep";
 }
 
@@ -253,9 +250,10 @@ export function canInterrupt(phase: CallPhase, safetySpeaking: boolean): boolean
 export type ListenMode = "live-words" | "recording";
 
 /**
- * Live words first when the browser can write speech as she talks, so she
- * sees her words typing and a short pause sends them. Browsers without it
- * keep the recording path, which also starts and sends by itself.
+ * Live words are provisional captions only. A recording of the same turn
+ * gives the final words through transcribe-audio, which hears Pidgin
+ * better than browser voice typing. Browsers without live words still
+ * record and send by themselves.
  */
 export function chooseListenMode(hasSpeechRecognition: boolean): ListenMode {
   return hasSpeechRecognition ? "live-words" : "recording";
@@ -267,27 +265,49 @@ export function combineLiveTranscript(finalText: string, interimText: string): s
 }
 
 /**
- * The browser stopped listening by itself. Words already heard go to
- * Debby. No words yet means listen again, so she never has to press
- * anything to keep the call going.
+ * The browser stopped recognition by itself. Restart the same session and
+ * keep any words already heard in the same message. Sending waits for the
+ * clear two second stop, so a browser stop never cuts her off early.
  */
 export function recognitionEndAction(input: {
   hasWords: boolean;
   finished: boolean;
-}): "send" | "restart" | "none" {
-  if (input.finished) return "none";
-  return input.hasWords ? "send" : "restart";
+}): "restart" | "none" {
+  void input.hasWords;
+  return input.finished ? "none" : "restart";
+}
+
+/** Recognition languages in order. Nigerian English first, then fallbacks. */
+export const RECOGNITION_LANGUAGES = ["en-NG", "en-GB", "en-US"] as const;
+
+export function nextRecognitionLanguage(current: string): string | null {
+  const index = (RECOGNITION_LANGUAGES as readonly string[]).indexOf(current);
+  if (index < 0) return RECOGNITION_LANGUAGES[0];
+  return RECOGNITION_LANGUAGES[index + 1] ?? null;
 }
 
 /**
- * What to do when live words fail. Blocked microphone mutes plainly.
- * Silence with no words just listens again. Anything else falls back to
- * the recording path for the rest of the call.
+ * Final words for her turn. The recording transcript wins because it hears
+ * Pidgin better. Live browser words are the fallback if transcription
+ * fails, so the call does not break.
+ */
+export function chooseFinalTranscript(input: {
+  recordedText: string | null | undefined;
+  liveText: string;
+}): string {
+  return input.recordedText?.trim() || input.liveText.trim();
+}
+
+/**
+ * What to do when live words fail. An unsupported language tries the next
+ * language. Silence restarts on the end event. Anything else turns live
+ * captions off for this call while the recording path keeps working. The
+ * component mutes only when there is no recording path either.
  */
 export function recognitionErrorAction(
   error: string,
-): "mute" | "restart" | "fallback" | "ignore" {
-  if (error === "not-allowed" || error === "service-not-allowed") return "mute";
+): "language" | "restart" | "fallback" | "ignore" {
+  if (error === "language-not-supported") return "language";
   if (error === "no-speech") return "restart";
   if (error === "aborted") return "ignore";
   return "fallback";

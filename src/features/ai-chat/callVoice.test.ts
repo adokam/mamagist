@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   afterReplyAction,
   callStateLabel,
+  chooseFinalTranscript,
   canInterrupt,
   chooseListenMode,
   combineLiveTranscript,
   DEBBY_VOICE_KEY,
   loadVoiceChoice,
+  nextRecognitionLanguage,
   parseVoiceChoice,
   pickVoice,
   recognitionEndAction,
@@ -15,6 +17,7 @@ import {
   saveVoiceChoice,
   silenceAction,
   splitSpeechText,
+  TURN_SILENCE_MS,
   voiceCallSupported,
   VOICE_CALL_UNSUPPORTED_MESSAGE,
   type VoiceLike,
@@ -142,13 +145,15 @@ describe("call state helpers", () => {
     expect(callStateLabel("ended")).toBe("Call ended");
   });
 
-  it("sends after quiet, restarts after long silence, caps length", () => {
-    expect(silenceAction({ heardSpeech: true, silentMs: 1_300, elapsedMs: 4_000 })).toBe("send");
-    expect(silenceAction({ heardSpeech: true, silentMs: 400, elapsedMs: 4_000 })).toBe("keep");
-    expect(silenceAction({ heardSpeech: false, silentMs: 12_000, elapsedMs: 12_000 })).toBe(
+  it("keeps building through a short pause, sends after a clear stop", () => {
+    expect(TURN_SILENCE_MS).toBe(2_000);
+    expect(silenceAction({ heardSpeech: true, silentMs: 1_200, elapsedMs: 4_000 })).toBe("keep");
+    expect(silenceAction({ heardSpeech: true, silentMs: 1_999, elapsedMs: 4_000 })).toBe("keep");
+    expect(silenceAction({ heardSpeech: true, silentMs: 2_000, elapsedMs: 4_000 })).toBe("send");
+    expect(silenceAction({ heardSpeech: false, silentMs: 12_000, elapsedMs: 12_000 })).toBe("keep");
+    expect(silenceAction({ heardSpeech: false, silentMs: 45_000, elapsedMs: 45_000 })).toBe(
       "restart",
     );
-    expect(silenceAction({ heardSpeech: false, silentMs: 3_000, elapsedMs: 3_000 })).toBe("keep");
     expect(silenceAction({ heardSpeech: true, silentMs: 0, elapsedMs: 46_000 })).toBe("send");
   });
 
@@ -179,15 +184,33 @@ describe("hands free listening", () => {
     expect(combineLiveTranscript("", "")).toBe("");
   });
 
-  it("sends heard words when the browser stops, restarts on silence", () => {
-    expect(recognitionEndAction({ hasWords: true, finished: false })).toBe("send");
+  it("restarts recognition without sending when the browser stops it", () => {
+    expect(recognitionEndAction({ hasWords: true, finished: false })).toBe("restart");
     expect(recognitionEndAction({ hasWords: false, finished: false })).toBe("restart");
     expect(recognitionEndAction({ hasWords: true, finished: true })).toBe("none");
   });
 
-  it("mutes on blocked mic, restarts on no speech, else falls back", () => {
-    expect(recognitionErrorAction("not-allowed")).toBe("mute");
-    expect(recognitionErrorAction("service-not-allowed")).toBe("mute");
+  it("tries Nigerian English first, then plain fallbacks", () => {
+    expect(nextRecognitionLanguage("en-NG")).toBe("en-GB");
+    expect(nextRecognitionLanguage("en-GB")).toBe("en-US");
+    expect(nextRecognitionLanguage("en-US")).toBe(null);
+    expect(nextRecognitionLanguage("fr-FR")).toBe("en-NG");
+  });
+
+  it("uses recorded words for the final message, live words as fallback", () => {
+    expect(
+      chooseFinalTranscript({ recordedText: "I no dey feel well", liveText: "I know the" }),
+    ).toBe("I no dey feel well");
+    expect(chooseFinalTranscript({ recordedText: null, liveText: "hello Debby" })).toBe(
+      "hello Debby",
+    );
+    expect(chooseFinalTranscript({ recordedText: "  ", liveText: "" })).toBe("");
+  });
+
+  it("changes language when needed, else keeps recording without live words", () => {
+    expect(recognitionErrorAction("language-not-supported")).toBe("language");
+    expect(recognitionErrorAction("not-allowed")).toBe("fallback");
+    expect(recognitionErrorAction("service-not-allowed")).toBe("fallback");
     expect(recognitionErrorAction("no-speech")).toBe("restart");
     expect(recognitionErrorAction("aborted")).toBe("ignore");
     expect(recognitionErrorAction("network")).toBe("fallback");
