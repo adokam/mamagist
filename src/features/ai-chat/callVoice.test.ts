@@ -11,6 +11,8 @@ import {
   saveVoiceChoice,
   silenceAction,
   splitSpeechText,
+  voiceCallSupported,
+  VOICE_CALL_UNSUPPORTED_MESSAGE,
   type VoiceLike,
 } from "./callVoice";
 
@@ -88,6 +90,23 @@ describe("pickVoice", () => {
   it("does not pick a male voice for female when a neutral English voice exists", () => {
     const list = [voice("Microsoft David"), voice("English Voice")];
     expect(pickVoice(list, "female")?.name).toBe("English Voice");
+  });
+});
+
+describe("voiceCallSupported", () => {
+  const all = { hasSpeechSynthesis: true, hasGetUserMedia: true, hasMediaRecorder: true };
+
+  it("needs phone voice, microphone and recorder", () => {
+    expect(voiceCallSupported(all)).toBe(true);
+    expect(voiceCallSupported({ ...all, hasSpeechSynthesis: false })).toBe(false);
+    expect(voiceCallSupported({ ...all, hasGetUserMedia: false })).toBe(false);
+    expect(voiceCallSupported({ ...all, hasMediaRecorder: false })).toBe(false);
+  });
+
+  it("has a plain message for browsers that cannot call", () => {
+    expect(VOICE_CALL_UNSUPPORTED_MESSAGE).toBe(
+      "Voice call is not supported in this browser. Try Chrome.",
+    );
   });
 });
 

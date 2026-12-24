@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 
 import type { InfiniteData } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
@@ -15,6 +15,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { cn } from "@/lib/utils";
 
 import { applyReplyToChatList } from "./chatListUpdates";
+import { VOICE_CALL_UNSUPPORTED_MESSAGE } from "./callVoice";
 import { callSupported, DebbyCall } from "./DebbyCall";
 import { DebbyMenuPanel } from "./DebbyMenuPanel";
 import type { ChatRow } from "./debbyChats";
@@ -87,10 +88,18 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
-  const [canCall, setCanCall] = useState(false);
-  useEffect(() => {
-    setCanCall(callSupported());
-  }, []);
+  const [callNotice, setCallNotice] = useState<string | null>(null);
+  // The call button always shows. Some in-app browsers cannot do the
+  // call, so the tap explains plainly instead of the button hiding.
+  const openCall = () => {
+    if (!callSupported()) {
+      setCallNotice(VOICE_CALL_UNSUPPORTED_MESSAGE);
+      return;
+    }
+    setCallNotice(null);
+    callOpenRef.current = true;
+    setCallOpen(true);
+  };
   const closeCall = () => {
     callOpenRef.current = false;
     setCallOpen(false);
@@ -210,21 +219,24 @@ export function DebbyPage({ chatId }: { chatId: string | null }) {
           )}
         </div>
         <span className="flex-1" aria-hidden />
-        {canCall ? (
-          <button
-            type="button"
-            onClick={() => {
-              callOpenRef.current = true;
-              setCallOpen(true);
-            }}
-            disabled={chat.status !== "ready"}
-            aria-label="Call Debby by voice"
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-primary-contrast focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
-          >
-            <Phone className="h-5 w-5" aria-hidden />
-          </button>
-        ) : null}
+        <button
+          type="button"
+          onClick={openCall}
+          aria-label="Call Debby by voice"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-primary-contrast focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <Phone className="h-5 w-5" aria-hidden />
+        </button>
       </header>
+
+      {callNotice ? (
+        <p
+          className="shrink-0 border-b border-border bg-surface px-5 py-3 text-center text-[14px] font-semibold text-foreground"
+          aria-live="polite"
+        >
+          {callNotice}
+        </p>
+      ) : null}
 
       <div
         ref={scrollRef}

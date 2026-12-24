@@ -3,9 +3,8 @@
 // bubbles. Recordings stay in memory only and are dropped after sending.
 // No chat text is logged or stored by this screen.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, MicOff, PhoneOff, Settings, Volume2, VolumeX, X } from "lucide-react";
+import { Mic, MicOff, PhoneOff, Settings, Volume2, VolumeX } from "lucide-react";
 
-import { LogoMark } from "@/components/Logo";
 import { touchActivity } from "@/config/session";
 import { cn } from "@/lib/utils";
 
@@ -18,10 +17,12 @@ import {
   saveVoiceChoice,
   silenceAction,
   splitSpeechText,
+  voiceCallSupported,
   VOICE_CHOICES,
   type CallPhase,
   type VoiceChoice,
 } from "./callVoice";
+import { DebbyAvatar } from "./DebbyAvatar";
 import { transcribeAudio } from "./transcribeAudio";
 import type { ChatItem } from "./useDebbyChat";
 import { pickRecordingMimeType, transcribeMessage } from "./voice";
@@ -32,15 +33,23 @@ const GREETING = "Hello, I am Debby. Tell me how you are feeling.";
 const LIMIT_LINE = "You have used all your messages for today. Debby will be back tomorrow.";
 const GONE_LINE = "This chat is no longer here. Please start a new chat.";
 
-/** True when this phone can do the call: microphone, recorder and phone voice. */
+/**
+ * True when this phone can do the call: microphone, recorder and phone
+ * voice. Some in-app browsers miss one of these, so the call button stays
+ * visible and the tap explains instead of the button hiding. The voices
+ * list is not checked: it can load late, and an empty list still speaks
+ * with the phone default voice.
+ */
 export function callSupported(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    "speechSynthesis" in window &&
-    typeof navigator !== "undefined" &&
-    Boolean(navigator.mediaDevices?.getUserMedia) &&
-    typeof MediaRecorder !== "undefined"
-  );
+  return voiceCallSupported({
+    hasSpeechSynthesis:
+      typeof window !== "undefined" &&
+      typeof window.speechSynthesis !== "undefined" &&
+      typeof SpeechSynthesisUtterance !== "undefined",
+    hasGetUserMedia:
+      typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia),
+    hasMediaRecorder: typeof MediaRecorder !== "undefined",
+  });
 }
 
 export function DebbyCall({
@@ -487,23 +496,69 @@ export function DebbyCall({
       aria-label="Voice call with Debby"
       className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#0d1712] text-white"
     >
-      <header className="flex shrink-0 items-center gap-3 px-5 pt-5 pb-2">
-        <LogoMark className="h-11 w-11 rounded-[14px]" />
-        <div className="min-w-0 flex-1">
-          <p className="text-[20px] leading-tight font-extrabold">Debby</p>
-          <p className="text-[14px] text-white/70" aria-live="polite">
-            {callStateLabel(phase)}
-            {phase === "listening" ? " — talk now" : ""}
-          </p>
-        </div>
+      <header className="relative shrink-0 px-5 pt-5 pb-2">
         <button
           type="button"
           onClick={() => setVoicePanelOpen((open) => !open)}
           aria-label="Debby voice settings"
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/10 text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+          className="absolute top-5 left-5 grid h-11 w-11 place-items-center rounded-full bg-white/10 text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
         >
           <Settings className="h-5 w-5" aria-hidden />
         </button>
+
+        {/* Side control pill: end call, mute and speaker, like a call screen. */}
+        <div className="absolute top-5 right-4 flex flex-col items-center gap-1 rounded-full bg-white/10 px-1.5 py-2">
+          <button
+            type="button"
+            onClick={endCall}
+            aria-label="End call"
+            className="grid h-11 w-11 place-items-center rounded-full bg-[#d92d20] text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+          >
+            <PhoneOff className="h-6 w-6" aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={toggleMute}
+            aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+            aria-pressed={muted}
+            className={cn(
+              "grid h-11 w-11 place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none",
+              muted ? "bg-white text-[#0d1712]" : "text-white",
+            )}
+          >
+            {muted ? (
+              <MicOff className="h-6 w-6" aria-hidden />
+            ) : (
+              <Mic className="h-6 w-6" aria-hidden />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={toggleSpeaker}
+            aria-label={speakerOn ? "Turn Debby voice off" : "Turn Debby voice on"}
+            aria-pressed={speakerOn}
+            className="grid h-11 w-11 place-items-center rounded-full text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+          >
+            {speakerOn ? (
+              <Volume2 className="h-6 w-6" aria-hidden />
+            ) : (
+              <VolumeX className="h-6 w-6" aria-hidden />
+            )}
+          </button>
+        </div>
+
+        <div className="flex flex-col items-center">
+          <div className="h-32 w-32 overflow-hidden rounded-full bg-[#dcefe3] shadow-lg ring-4 ring-white/10">
+            <DebbyAvatar phase={phase} />
+          </div>
+          <div className="-mt-5 rounded-[24px] bg-[#1d2a22] px-8 py-2.5 text-center shadow-lg">
+            <p className="text-[20px] leading-tight font-extrabold">Debby</p>
+            <p className="text-[14px] text-white/70" aria-live="polite">
+              {callStateLabel(phase)}
+              {phase === "listening" ? " — talk now" : ""}
+            </p>
+          </div>
+        </div>
       </header>
 
       {voicePanelOpen ? (
@@ -579,42 +634,15 @@ export function DebbyCall({
 
       <div className="relative shrink-0 px-5 pt-2 pb-[calc(20px+env(safe-area-inset-bottom))]">
         <div className="flex items-end justify-between">
+          <span className="h-14 w-14" aria-hidden />
           <button
             type="button"
-            onClick={toggleMute}
-            aria-label={muted ? "Unmute microphone" : "Mute microphone"}
-            aria-pressed={muted}
-            className={cn(
-              "grid h-14 w-14 place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none",
-              muted ? "bg-white text-[#0d1712]" : "bg-white/10 text-white",
-            )}
+            onClick={endCall}
+            aria-label="End call"
+            className="grid h-14 w-14 place-items-center rounded-full bg-[#d92d20] text-white shadow-lg focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
           >
-            {muted ? <MicOff className="h-6 w-6" aria-hidden /> : <Mic className="h-6 w-6" aria-hidden />}
+            <PhoneOff className="h-7 w-7" aria-hidden />
           </button>
-
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={toggleSpeaker}
-              aria-label={speakerOn ? "Turn Debby voice off" : "Turn Debby voice on"}
-              aria-pressed={speakerOn}
-              className="grid h-14 w-14 place-items-center rounded-full bg-white/10 text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
-            >
-              {speakerOn ? (
-                <Volume2 className="h-6 w-6" aria-hidden />
-              ) : (
-                <VolumeX className="h-6 w-6" aria-hidden />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={endCall}
-              aria-label="End call"
-              className="grid h-14 w-14 place-items-center rounded-full bg-white text-[#0d1712] focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
-            >
-              <X className="h-7 w-7" aria-hidden />
-            </button>
-          </div>
         </div>
 
         <button
@@ -641,7 +669,7 @@ export function DebbyCall({
         </button>
         <p className="mt-3 text-center text-[12px] text-white/50">
           <PhoneOff className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
-          Tap X to end the call. Debby is an AI guide, not a doctor.
+          Tap the red button to end the call. Debby is an AI guide, not a doctor.
         </p>
       </div>
     </div>

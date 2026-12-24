@@ -173,6 +173,23 @@ export function splitSpeechText(text: string): string[] {
   return pieces.filter(Boolean);
 }
 
+/** Shown when the browser cannot do a voice call at all. */
+export const VOICE_CALL_UNSUPPORTED_MESSAGE =
+  "Voice call is not supported in this browser. Try Chrome.";
+
+/**
+ * True when this browser can do the call: phone voice, microphone and
+ * recorder. The voices list is not checked: it can be empty until the
+ * phone loads it, and speaking still works with the phone default voice.
+ */
+export function voiceCallSupported(input: {
+  hasSpeechSynthesis: boolean;
+  hasGetUserMedia: boolean;
+  hasMediaRecorder: boolean;
+}): boolean {
+  return input.hasSpeechSynthesis && input.hasGetUserMedia && input.hasMediaRecorder;
+}
+
 /** Call screen phases. */
 export type CallPhase =
   | "listening"
