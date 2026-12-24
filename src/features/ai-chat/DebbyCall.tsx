@@ -3,7 +3,9 @@
 // recognition works, no getUserMedia stream, recorder or sound checker
 // runs beside it, because holding the microphone that way can stop
 // Android recognition giving interim words. Recognition is a fresh
-// session in en-US first, gated in code while Debby speaks or thinks.
+// session in en-US first. It is stopped and aborted while Debby speaks
+// or thinks, then started fresh after a short echo guard, so she does
+// not hear her own last words and reply to herself.
 // Its words type live and send at once, with no transcription wait, so
 // the call flows. People speak correct English to Debby. Only when
 // recognition truly fails does the call open the microphone and use a
@@ -33,6 +35,9 @@ import {
   recognitionRapidEnd,
   liveWatchdogAction,
   callTranscribeLine,
+  ECHO_GUARD_MS,
+  isDebbyEcho,
+  stripDebbyEcho,
   RECOGNITION_LANGUAGES,
   saveVoiceChoice,
   silenceAction,
@@ -90,6 +95,9 @@ type Turn = {
   heardSpeech: boolean;
   speakingNow: boolean;
   flushing: boolean;
+  /** First turn after Debby spoke: drop her echo, keep real words. */
+  echoCheck: boolean;
+  echoDropped: boolean;
   loudChecks: number;
   lastSpeechAt: number;
   recorder: MediaRecorder | null;
@@ -192,6 +200,12 @@ export function DebbyCall({
   const recognitionRapidEndsRef = useRef(0);
   const suppressRecognitionEndRef = useRef(false);
   const flushResolveRef = useRef<(() => void) | null>(null);
+  /** Session number: results from an older session are always ignored. */
+  const recognitionSessionRef = useRef(0);
+  /** Debby's last spoken reply and when the echo guard ends. */
+  const lastSpokenRef = useRef("");
+  const echoGuardUntilRef = useRef(0);
+  const listenTimerRef = useRef<number | null>(null);
   const liveWatchdogStageRef = useRef(0);
   /** Transcribe error codes already shown in this call, shown once only. */
   const shownTranscribeCodesRef = useRef<Set<string>>(new Set());
@@ -218,6 +232,11 @@ export function DebbyCall({
   const stopSpeech = useCallback(() => {
     speechTokenRef.current += 1;
     safetySpeakingRef.current = false;
+    // Interrupting still leaves her voice tail in the room. Fresh
+    // recognition waits for the echo guard before it starts.
+    if (phaseRef.current === "speaking") {
+      echoGuardUntilRef.current = Date.now() + ECHO_GUARD_MS;
+    }
     try {
       window.speechSynthesis?.cancel();
     } catch {
@@ -225,9 +244,14 @@ export function DebbyCall({
     }
   }, []);
 
-  /** Stop the recognition session. Used on mute and call end only. */
+  /**
+   * Stop and abort recognition and forget its session. Used while Debby
+   * speaks or thinks, on mute and on call end, so no result from a
+   * session started before or during her speech can land in her turn.
+   */
   const stopRecognition = useCallback(() => {
     recognitionWantedRef.current = false;
+    recognitionSessionRef.current += 1;
     if (recognitionRestartRef.current !== null) {
       window.clearTimeout(recognitionRestartRef.current);
       recognitionRestartRef.current = null;
@@ -237,13 +261,26 @@ export function DebbyCall({
     } catch {
       // Already stopped.
     }
+    recognitionRef.current = null;
     recognitionRunningRef.current = false;
+    if (flushResolveRef.current) {
+      const resolve = flushResolveRef.current;
+      flushResolveRef.current = null;
+      resolve();
+    }
+  }, []);
+
+  const clearListenTimer = useCallback(() => {
+    if (listenTimerRef.current !== null) {
+      window.clearTimeout(listenTimerRef.current);
+      listenTimerRef.current = null;
+    }
   }, []);
 
   /** Release microphone, recognition and sound checker. Call end only. */
   const releaseAudio = useCallback(() => {
+    clearListenTimer();
     stopRecognition();
-    recognitionRef.current = null;
     micStreamRef.current?.getTracks().forEach((track) => track.stop());
     micStreamRef.current = null;
     micPromiseRef.current = null;
@@ -252,7 +289,7 @@ export function DebbyCall({
       void audioContextRef.current.close().catch(() => undefined);
       audioContextRef.current = null;
     }
-  }, [stopRecognition]);
+  }, [clearListenTimer, stopRecognition]);
 
   const endCall = useCallback(() => {
     if (!activeRef.current) return;
@@ -276,20 +313,30 @@ export function DebbyCall({
   const speak = useCallback(
     (text: string, options: { safety?: boolean; after: () => void }) => {
       if (!activeRef.current) return;
+      // Recognition never runs while Debby speaks. Aborting it here is
+      // what stops her hearing her own voice as the mother's turn.
+      stopRecognition();
+      const pieces = splitSpeechText(text);
+      const willSpeak =
+        pieces.length > 0 &&
+        (speakerRef.current || Boolean(options.safety)) &&
+        "speechSynthesis" in window;
       const finish = () => {
         safetySpeakingRef.current = false;
+        if (willSpeak) {
+          lastSpokenRef.current = text;
+          echoGuardUntilRef.current = Date.now() + ECHO_GUARD_MS;
+        }
         if (activeRef.current) options.after();
       };
       // A safety reply is always spoken in full, even with the speaker off.
-      if ((!speakerRef.current && !options.safety) || !("speechSynthesis" in window)) {
+      if (!willSpeak) {
+        lastSpokenRef.current = "";
+        echoGuardUntilRef.current = 0;
         window.setTimeout(finish, 600);
         return;
       }
-      const pieces = splitSpeechText(text);
-      if (pieces.length === 0) {
-        finish();
-        return;
-      }
+      lastSpokenRef.current = text;
       const token = ++speechTokenRef.current;
       safetySpeakingRef.current = Boolean(options.safety);
       setPhaseBoth("speaking");
@@ -331,12 +378,17 @@ export function DebbyCall({
         synth.speak(utterance);
       }
     },
-    [setPhaseBoth],
+    [setPhaseBoth, stopRecognition],
   );
 
   /** Send her finished words into the same chat and wait for the reply. */
   const sendHerText = useCallback(
     (text: string) => {
+      // Thinking too: recognition stays off until Debby has spoken her
+      // reply and the echo guard has passed.
+      stopRecognition();
+      lastSpokenRef.current = "";
+      echoGuardUntilRef.current = 0;
       setLiveWords("");
       setPhaseBoth("thinking");
       addCaption("her", text);
@@ -348,7 +400,7 @@ export function DebbyCall({
         speak(line, { after: endCall });
       }
     },
-    [addCaption, endCall, setPhaseBoth, speak],
+    [addCaption, endCall, setPhaseBoth, speak, stopRecognition],
   );
 
   /**
@@ -407,11 +459,10 @@ export function DebbyCall({
   }, []);
 
   /**
-   * Start recognition, or leave it running. It runs alone in live mode,
-   * gated by phase in onresult, so Debby speaking does not become her
-   * words. It restarts only when the browser ends it or an error forces
-   * it, so the phone voice typing beep is not repeated every turn where
-   * the browser allows.
+   * Start a fresh recognition session for her listening turn. It runs
+   * alone in live mode and only while listening: Debby speaking or
+   * thinking stops and aborts it, and the next session starts only
+   * after the echo guard, so her own voice cannot become her words.
    */
   const listenRef = useRef<() => void>(() => undefined);
 
@@ -419,6 +470,7 @@ export function DebbyCall({
     if (
       !activeRef.current ||
       mutedRef.current ||
+      phaseRef.current !== "listening" ||
       recognitionFailedRef.current ||
       recognitionRunningRef.current
     ) {
@@ -439,6 +491,9 @@ export function DebbyCall({
       return;
     }
     recognitionRef.current = recognition;
+    const session = ++recognitionSessionRef.current;
+    const isCurrentSession = () =>
+      recognitionSessionRef.current === session && recognitionRef.current === recognition;
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.maxAlternatives = 1;
@@ -446,10 +501,11 @@ export function DebbyCall({
 
       recognition.onresult = (event) => {
         const turn = turnRef.current;
-        // Gate: only her listening turn accepts words. Results while Debby
-        // speaks or thinks are dropped, and a short guard after listening
-        // starts drops the tail of Debby's own voice.
+        // Gate: only this fresh session, in her listening turn, accepts
+        // words. A result from a session started before or during
+        // Debby speaking is ignored, even if it arrives late.
         if (
+          !isCurrentSession() ||
           !activeRef.current ||
           mutedRef.current ||
           (phaseRef.current !== "listening" && !turn?.flushing) ||
@@ -464,12 +520,19 @@ export function DebbyCall({
           const result = event.results[i];
           const transcript = result?.[0]?.transcript ?? "";
           if (!transcript.trim()) continue;
+          // First turn after Debby spoke: drop her echo words, keep
+          // any real words after them.
+          const cleaned = turn.echoCheck
+            ? stripDebbyEcho(transcript, lastSpokenRef.current)
+            : transcript;
+          if (turn.echoCheck && cleaned !== transcript.trim()) turn.echoDropped = true;
+          if (!cleaned) continue;
           if (result?.isFinal) {
             // Each finished piece joins the same message. Pause, continue,
             // and the words keep building instead of sending early.
-            turn.finalText = combineLiveTranscript(turn.finalText, transcript);
+            turn.finalText = combineLiveTranscript(turn.finalText, cleaned);
           } else {
-            interimParts.push(transcript);
+            interimParts.push(cleaned);
           }
         }
         turn.interimText = interimParts.join(" ");
@@ -481,6 +544,12 @@ export function DebbyCall({
           }
           turn.heardSpeech = true;
           setLiveWords(text);
+        } else if (turn.echoDropped) {
+          // Only Debby's echo was heard. It is not her speech: keep
+          // listening quietly, with no bubble and no send.
+          turn.heardSpeech = false;
+          turn.speakingNow = false;
+          setLiveWords("");
         }
         touchActivity();
       };
@@ -490,6 +559,7 @@ export function DebbyCall({
       const speechStarted = () => {
         const turn = turnRef.current;
         if (
+          !isCurrentSession() ||
           !activeRef.current ||
           mutedRef.current ||
           phaseRef.current !== "listening" ||
@@ -506,8 +576,14 @@ export function DebbyCall({
       };
       const speechEnded = () => {
         const turn = turnRef.current;
-        if (!turn || turn.finished) return;
+        if (!isCurrentSession() || !turn || turn.finished) return;
         turn.speakingNow = false;
+        if (
+          turn.echoDropped &&
+          !combineLiveTranscript(turn.finalText, turn.interimText)
+        ) {
+          turn.heardSpeech = false;
+        }
         if (turn.heardSpeech) turn.lastSpeechAt = Date.now();
       };
       recognition.onsoundstart = speechStarted;
@@ -516,7 +592,7 @@ export function DebbyCall({
       recognition.onsoundend = speechEnded;
 
       recognition.onerror = (event) => {
-        if (recognitionRef.current !== recognition) return;
+        if (!isCurrentSession()) return;
         if (!activeRef.current) return;
         const action = recognitionErrorAction(event.error);
         if (action === "ignore" || action === "restart") return;
@@ -546,12 +622,14 @@ export function DebbyCall({
           if (turn) turn.finished = true;
           turnRef.current = null;
           setLiveWords("");
-          window.setTimeout(() => listenRef.current(), 150);
+          window.setTimeout(() => {
+            if (phaseRef.current === "listening") listenRef.current();
+          }, 150);
         }
       };
 
       recognition.onend = () => {
-        if (recognitionRef.current !== recognition) return;
+        if (!isCurrentSession()) return;
         recognitionRunningRef.current = false;
         if (flushResolveRef.current) {
           const resolve = flushResolveRef.current;
@@ -581,7 +659,9 @@ export function DebbyCall({
               if (turn) turn.finished = true;
               turnRef.current = null;
               setLiveWords("");
-              window.setTimeout(() => listenRef.current(), 150);
+              window.setTimeout(() => {
+                if (phaseRef.current === "listening") listenRef.current();
+              }, 150);
             }
             return;
           }
@@ -593,11 +673,19 @@ export function DebbyCall({
           ),
           finished: !recognitionWantedRef.current || recognitionFailedRef.current,
         });
-        if (action !== "restart" || !activeRef.current || mutedRef.current) return;
+        if (
+          action !== "restart" ||
+          !activeRef.current ||
+          mutedRef.current ||
+          phaseRef.current !== "listening"
+        ) {
+          return;
+        }
         if (recognitionRestartRef.current !== null) return;
         recognitionRestartRef.current = window.setTimeout(() => {
           recognitionRestartRef.current = null;
-          ensureRecognition();
+          // Never restart into Debby speaking or thinking.
+          if (phaseRef.current === "listening") ensureRecognition();
         }, 250);
       };
     }
@@ -632,7 +720,28 @@ export function DebbyCall({
     (mode: "send" | "cancel") => {
       const turn = turnRef.current;
       if (!turn || turn.finished) return;
-      const liveText = combineLiveTranscript(turn.finalText, turn.interimText);
+      const rawLiveText = combineLiveTranscript(turn.finalText, turn.interimText);
+      const liveText =
+        turn.echoCheck && rawLiveText
+          ? isDebbyEcho(rawLiveText, lastSpokenRef.current)
+            ? ""
+            : stripDebbyEcho(rawLiveText, lastSpokenRef.current)
+          : rawLiveText;
+      if (mode === "send" && rawLiveText && !liveText) {
+        // Only Debby's echo. Never send it and never switch to the
+        // recording path for it: keep listening quietly for real words.
+        turn.finished = true;
+        turnRef.current = null;
+        setLiveWords("");
+        try {
+          if (turn.recorder?.state === "recording") turn.recorder.stop();
+        } catch {
+          // Already stopped.
+        }
+        turn.chunks = [];
+        window.setTimeout(() => listenRef.current(), 150);
+        return;
+      }
       if (mode === "send" && !turn.heardSpeech && !liveText) {
         // Tapped finish with nothing heard yet: keep listening, hands free.
         return;
@@ -679,6 +788,13 @@ export function DebbyCall({
         } catch {
           // Already stopped.
         }
+        return;
+      }
+      if (!liveText && turn.echoDropped && !recognitionFailedRef.current) {
+        // Recognition heard Debby's echo and gave no real words. It is
+        // working, so do not judge it failed: keep listening quietly.
+        setLiveWords("");
+        window.setTimeout(() => listenRef.current(), 150);
         return;
       }
       // Fast path: live English words go straight to Debby. Waiting for
@@ -752,7 +868,13 @@ export function DebbyCall({
           transcribeCode = result.code;
           if (result.code === "ok") recordedText = result.text;
         }
-        const text = chooseFinalTranscript({ recordedText, liveText });
+        const rawText = chooseFinalTranscript({ recordedText, liveText });
+        const text =
+          turn.echoCheck && rawText
+            ? isDebbyEcho(rawText, lastSpokenRef.current)
+              ? ""
+              : stripDebbyEcho(rawText, lastSpokenRef.current)
+            : rawText;
         if (text) {
           sendHerText(text);
           return;
@@ -790,22 +912,29 @@ export function DebbyCall({
   /** Start her turn. Live mode: recognition alone. Recording only on fallback. */
   const listen = useCallback(() => {
     if (!activeRef.current || mutedRef.current) return;
+    clearListenTimer();
     setPhaseBoth("listening");
     setNotice(null);
     setLiveWords("");
     touchActivity();
     // Her turn exists before recognition starts, so the first interim
-    // words are never dropped for arriving too early.
+    // words are never dropped for arriving too early. Fresh recognition
+    // or recording starts only after the echo guard following Debby's
+    // speech, so her voice tail is never captured as her turn.
     const now = Date.now();
+    const guardDelayMs = Math.max(0, echoGuardUntilRef.current - now);
     const turn: Turn = {
       token: ++turnTokenRef.current,
       startedAt: now,
-      acceptAfter: now + 350,
+      acceptAfter: now + guardDelayMs,
       finalText: "",
       interimText: "",
       heardSpeech: false,
       speakingNow: false,
       flushing: false,
+      echoCheck:
+        Boolean(lastSpokenRef.current) && now <= echoGuardUntilRef.current + 12_000,
+      echoDropped: false,
       loudChecks: 0,
       lastSpeechAt: now,
       recorder: null,
@@ -813,7 +942,7 @@ export function DebbyCall({
       finished: false,
     };
     turnRef.current = turn;
-    void (async () => {
+    const startAudio = async () => {
       await ensureAudioSession();
       if (!activeRef.current || mutedRef.current || turn.finished || turnRef.current !== turn) {
         return;
@@ -847,8 +976,16 @@ export function DebbyCall({
       } catch {
         turn.recorder = null;
       }
-    })();
-  }, [addCaption, ensureAudioSession, ensureRecognition, setPhaseBoth]);
+    };
+    if (guardDelayMs > 0) {
+      listenTimerRef.current = window.setTimeout(() => {
+        listenTimerRef.current = null;
+        void startAudio();
+      }, guardDelayMs);
+    } else {
+      void startAudio();
+    }
+  }, [addCaption, clearListenTimer, ensureAudioSession, ensureRecognition, setPhaseBoth]);
   listenRef.current = listen;
 
   // Sound level and quiet timing for the open turn. Loud sound counts as
@@ -1050,6 +1187,7 @@ export function DebbyCall({
     } else {
       setMuted(true);
       mutedRef.current = true;
+      clearListenTimer();
       finishTurn("cancel");
       stopRecognition();
       micStreamRef.current?.getAudioTracks().forEach((track) => {

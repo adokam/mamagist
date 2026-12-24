@@ -416,3 +416,136 @@ export function liveWatchdogAction(input: {
   if (input.heardSpeech || input.hasWords || input.elapsedMs < 12_000) return "keep";
   return input.stage >= 1 ? "recording" : "restart-recognition";
 }
+
+/**
+ * Quiet guard after Debby finishes speaking, before fresh recognition
+ * starts. Her voice tail and late recognition results from the old
+ * session must not become the mother's next turn.
+ */
+export const ECHO_GUARD_MS = 800;
+
+const CONTRACTIONS: Record<string, string[]> = {
+  "i'm": ["i", "am"],
+  "you're": ["you", "are"],
+  "she's": ["she", "is"],
+  "he's": ["he", "is"],
+  "it's": ["it", "is"],
+  "that's": ["that", "is"],
+  "what's": ["what", "is"],
+  "don't": ["do", "not"],
+  "can't": ["can", "not"],
+  "won't": ["will", "not"],
+  "i've": ["i", "have"],
+  "we've": ["we", "have"],
+  "i'll": ["i", "will"],
+  "you'll": ["you", "will"],
+  "let's": ["let", "us"],
+};
+
+type NormalizedWord = { word: string; tokenIndex: number };
+
+function stemWord(word: string): string {
+  if (word === "debbie") return "debby";
+  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
+  if (
+    word.length > 3 &&
+    word.endsWith("s") &&
+    !word.endsWith("ss") &&
+    !word.endsWith("us") &&
+    !word.endsWith("is")
+  ) {
+    return word.slice(0, -1);
+  }
+  return word;
+}
+
+function normalizedWords(text: string): NormalizedWord[] {
+  const words: NormalizedWord[] = [];
+  text.split(/\s+/).forEach((token, tokenIndex) => {
+    const clean = token.toLowerCase().replace(/[^a-z0-9'-]/g, "");
+    if (!clean) return;
+    for (const part of clean.split("-").filter(Boolean)) {
+      const expanded = CONTRACTIONS[part] ?? [part.replace(/'/g, "")];
+      for (const word of expanded) {
+        if (word) words.push({ word: stemWord(word), tokenIndex });
+      }
+    }
+  });
+  return words;
+}
+
+function contiguousIndex(haystack: string[], needle: string[]): number {
+  if (needle.length === 0 || needle.length > haystack.length) return -1;
+  for (let start = 0; start <= haystack.length - needle.length; start += 1) {
+    if (needle.every((word, offset) => haystack[start + offset] === word)) return start;
+  }
+  return -1;
+}
+
+function longestCommonSubsequence(a: string[], b: string[]): number {
+  const rows = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      rows[i][j] =
+        a[i - 1] === b[j - 1]
+          ? rows[i - 1][j - 1] + 1
+          : Math.max(rows[i - 1][j], rows[i][j - 1]);
+    }
+  }
+  return rows[a.length][b.length];
+}
+
+/**
+ * Remove Debby's own words from the start of a transcript. A whole
+ * transcript that is a chunk of her last reply becomes empty. When the
+ * echo tail is followed by the mother's real words, only the echo part
+ * is removed and her words stay. A short shared phrase in the middle of
+ * a different sentence is left alone.
+ */
+export function stripDebbyEcho(transcript: string, lastSpoken: string): string {
+  const clean = transcript.replace(/\s+/g, " ").trim();
+  if (!clean || !lastSpoken.trim()) return clean;
+  const heard = normalizedWords(clean);
+  const spoken = normalizedWords(lastSpoken).map((entry) => entry.word);
+  if (heard.length === 0 || spoken.length === 0) return clean;
+
+  const heardWords = heard.map((entry) => entry.word);
+  for (let length = Math.min(heardWords.length, spoken.length); length >= 3; length -= 1) {
+    const start = contiguousIndex(spoken, heardWords.slice(0, length));
+    if (start < 0) continue;
+    const wholeTranscript = length === heardWords.length;
+    const reachesSpokenTail = start + length >= spoken.length - 2;
+    if (!wholeTranscript && !reachesSpokenTail) continue;
+    const lastToken = heard[length - 1].tokenIndex;
+    return clean
+      .split(/\s+/)
+      .slice(lastToken + 1)
+      .join(" ")
+      .trim();
+  }
+  return clean;
+}
+
+/**
+ * True when a transcript is Debby hearing herself: her last reply, its
+ * tail, or a close copy with a small recognition mistake. Real words
+ * that differ are kept, even when they share a few words with her reply.
+ */
+export function isDebbyEcho(transcript: string, lastSpoken: string): boolean {
+  const heard = normalizedWords(transcript).map((entry) => entry.word);
+  const spoken = normalizedWords(lastSpoken).map((entry) => entry.word);
+  if (heard.length === 0 || spoken.length === 0) return false;
+  if (stripDebbyEcho(transcript, lastSpoken) === "") return true;
+  // A two word echo tail, like "baby care" at the end of her question.
+  if (
+    heard.length === 2 &&
+    spoken.length >= 2 &&
+    heard[0] === spoken[spoken.length - 2] &&
+    heard[1] === spoken[spoken.length - 1]
+  ) {
+    return true;
+  }
+  if (heard.length < 4) return false;
+  const matched = longestCommonSubsequence(heard, spoken);
+  return matched >= 4 && matched / heard.length >= 0.8;
+}

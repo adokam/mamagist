@@ -19,6 +19,9 @@ import {
   recognitionRapidEnd,
   liveWatchdogAction,
   callTranscribeLine,
+  ECHO_GUARD_MS,
+  isDebbyEcho,
+  stripDebbyEcho,
   saveVoiceChoice,
   silenceAction,
   splitSpeechText,
@@ -288,6 +291,33 @@ describe("hands free listening", () => {
       "busy line",
     );
     expect(callTranscribeLine({ code: "busy", line: "busy line", alreadyShown: true })).toBe(null);
+  });
+
+  it("drops Debby hearing her own last words, keeps real differing words", () => {
+    const spoken = "Hey there. How are you feeling today? Any questions about pregnancy or baby care?";
+    expect(ECHO_GUARD_MS).toBe(800);
+    expect(isDebbyEcho("how are you feeling today", spoken)).toBe(true);
+    expect(isDebbyEcho("any question about pregnancy or baby care", spoken)).toBe(true);
+    expect(isDebbyEcho("baby care", spoken)).toBe(true);
+    expect(isDebbyEcho("um any questions about pregnancy or baby care", spoken)).toBe(true);
+    expect(isDebbyEcho("I am feeling dizzy today", spoken)).toBe(false);
+    expect(isDebbyEcho("I have a question about pregnancy", spoken)).toBe(false);
+    expect(isDebbyEcho("I am fine", "Hello, I am Debby. Tell me how you are feeling.")).toBe(
+      false,
+    );
+    expect(isDebbyEcho("pregnancy care", spoken)).toBe(false);
+  });
+
+  it("strips an echo tail and keeps the mother's real words after it", () => {
+    const spoken = "Hey there. How are you feeling today? Any questions about pregnancy or baby care?";
+    expect(stripDebbyEcho("any questions about pregnancy or baby care", spoken)).toBe("");
+    expect(
+      stripDebbyEcho("any questions about pregnancy or baby care I feel dizzy", spoken),
+    ).toBe("I feel dizzy");
+    expect(stripDebbyEcho("I feel dizzy today", spoken)).toBe("I feel dizzy today");
+    expect(stripDebbyEcho("Hello Debbie", "Hello, I am Debby. Tell me how you are feeling.")).toBe(
+      "Hello Debbie",
+    );
   });
 
   it("changes language when needed, else keeps recording without live words", () => {
