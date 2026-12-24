@@ -156,11 +156,11 @@ describe("call state helpers", () => {
     expect(callStateLabel("ended")).toBe("Call ended");
   });
 
-  it("sends a finished sounding turn after about one second of quiet", () => {
-    expect(TURN_SILENCE_MS).toBe(1_000);
+  it("sends a finished sounding turn after about 1.2 seconds with no new words", () => {
+    expect(TURN_SILENCE_MS).toBe(1_200);
     const done = "hello Debby how are you";
-    expect(silenceAction({ heardSpeech: true, silentMs: 900, elapsedMs: 4_000, liveText: done })).toBe("keep");
-    expect(silenceAction({ heardSpeech: true, silentMs: 1_000, elapsedMs: 4_000, liveText: done })).toBe("send");
+    expect(silenceAction({ heardSpeech: true, silentMs: 1_100, elapsedMs: 4_000, liveText: done })).toBe("keep");
+    expect(silenceAction({ heardSpeech: true, silentMs: 1_200, elapsedMs: 4_000, liveText: done })).toBe("send");
     expect(silenceAction({ heardSpeech: false, silentMs: 12_000, elapsedMs: 12_000 })).toBe("keep");
     expect(silenceAction({ heardSpeech: false, silentMs: 45_000, elapsedMs: 45_000 })).toBe(
       "restart",
@@ -175,7 +175,7 @@ describe("call state helpers", () => {
     expect(liveWordsLookComplete("I want to ask about my")).toBe(false);
     expect(liveWordsLookComplete("how are you")).toBe(true);
     expect(liveWordsLookComplete("")).toBe(false);
-    expect(turnSilenceMs("hello Debby")).toBe(1_000);
+    expect(turnSilenceMs("hello Debby")).toBe(1_200);
     expect(turnSilenceMs("I feel tired and")).toBe(2_000);
     expect(turnSilenceMs("")).toBe(TURN_SILENCE_NO_WORDS_MS);
     const mid = "I feel tired and";
@@ -238,10 +238,51 @@ describe("hands free listening", () => {
     expect(nextRecognitionLanguage("fr-FR")).toBe("en-US");
   });
 
-  it("never cuts a turn while recognition says she is still speaking", () => {
+  it("never cuts a turn with no words while recognition says she is still speaking", () => {
     expect(
       silenceAction({ heardSpeech: true, silentMs: 5_000, elapsedMs: 6_000, speakingNow: true }),
     ).toBe("keep");
+  });
+
+  it("sends on no new words even when speechend never fires and speaking stays stuck", () => {
+    const done = "hello Debby how are you";
+    expect(
+      silenceAction({
+        heardSpeech: true,
+        silentMs: 1_100,
+        elapsedMs: 6_000,
+        liveText: done,
+        speakingNow: true,
+      }),
+    ).toBe("keep");
+    expect(
+      silenceAction({
+        heardSpeech: true,
+        silentMs: 1_200,
+        elapsedMs: 6_000,
+        liveText: done,
+        speakingNow: true,
+      }),
+    ).toBe("send");
+    const mid = "I feel tired and";
+    expect(
+      silenceAction({
+        heardSpeech: true,
+        silentMs: 1_200,
+        elapsedMs: 6_000,
+        liveText: mid,
+        speakingNow: true,
+      }),
+    ).toBe("keep");
+    expect(
+      silenceAction({
+        heardSpeech: true,
+        silentMs: 2_000,
+        elapsedMs: 6_000,
+        liveText: mid,
+        speakingNow: true,
+      }),
+    ).toBe("send");
   });
 
   it("watchdog restarts deaf recognition once, then uses recording", () => {

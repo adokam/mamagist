@@ -11,8 +11,12 @@
 // recognition truly fails does the call open the microphone and use a
 // recording, kept in memory only, sent to transcribe-audio hands free,
 // as can happen in an installed PWA. Silence never shows a message:
-// listening just continues. A finished sounding turn sends after about
-// one second of quiet; a clearly unfinished sentence gets about two.
+// listening just continues. End of turn is voice activity based, like
+// ChatGPT voice mode: streaming speech, live transcription, and a short
+// pause with no new words triggers the reply. A finished sounding turn
+// sends after about 1.2 seconds with no new words; a clearly unfinished
+// sentence gets about two. She can interrupt Debby by tapping, never
+// over a safety reply.
 // No chat text is logged or stored by this screen.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PhoneOff, Settings, Volume2, VolumeX } from "lucide-react";
@@ -100,6 +104,9 @@ type Turn = {
   echoDropped: boolean;
   loudChecks: number;
   lastSpeechAt: number;
+  /** When the live words last changed. End of turn counts from here. */
+  lastWordsAt: number;
+  lastWordsText: string;
   recorder: MediaRecorder | null;
   chunks: Blob[];
   finished: boolean;
@@ -539,8 +546,14 @@ export function DebbyCall({
         const text = combineLiveTranscript(turn.finalText, turn.interimText);
         if (text) {
           recognitionRapidEndsRef.current = 0;
-          if (!turn.heardSpeech || text !== turn.finalText) {
-            turn.lastSpeechAt = Date.now();
+          // Voice activity: only new or changed words count as activity.
+          // A repeated result with the same words does not hold the turn
+          // open, and speechend may never fire in continuous recognition,
+          // so this time, not the speaking flag, ends the turn.
+          if (text !== turn.lastWordsText) {
+            turn.lastWordsText = text;
+            turn.lastWordsAt = Date.now();
+            turn.lastSpeechAt = turn.lastWordsAt;
           }
           turn.heardSpeech = true;
           setLiveWords(text);
@@ -549,6 +562,7 @@ export function DebbyCall({
           // listening quietly, with no bubble and no send.
           turn.heardSpeech = false;
           turn.speakingNow = false;
+          turn.lastWordsText = "";
           setLiveWords("");
         }
         touchActivity();
@@ -937,6 +951,8 @@ export function DebbyCall({
       echoDropped: false,
       loudChecks: 0,
       lastSpeechAt: now,
+      lastWordsAt: now,
+      lastWordsText: "",
       recorder: null,
       chunks: [],
       finished: false,
@@ -988,10 +1004,12 @@ export function DebbyCall({
   }, [addCaption, clearListenTimer, ensureAudioSession, ensureRecognition, setPhaseBoth]);
   listenRef.current = listen;
 
-  // Sound level and quiet timing for the open turn. Loud sound counts as
-  // speech even when browser voice typing misses words. A finished
-  // sounding turn sends after about one second of quiet; a clearly
-  // unfinished sentence gets about two, so pauses do not cut her off.
+  // Sound level and end of turn timing for the open turn. Loud sound
+  // counts as speech even when browser voice typing misses words. With
+  // live words present, quiet counts from the last new words, so a pause
+  // of about 1.2 seconds sends by itself even if speechend never fires
+  // and the speaking flag stays stuck. A clearly unfinished sentence
+  // gets about two seconds, so pauses do not cut her off.
   useEffect(() => {
     const timer = window.setInterval(() => {
       const turn = turnRef.current;
@@ -1050,7 +1068,7 @@ export function DebbyCall({
       }
       const action = silenceAction({
         heardSpeech: turn.heardSpeech,
-        silentMs: now - turn.lastSpeechAt,
+        silentMs: liveTextNow ? now - turn.lastWordsAt : now - turn.lastSpeechAt,
         elapsedMs: now - turn.startedAt,
         liveText: liveTextNow,
         speakingNow: turn.speakingNow,

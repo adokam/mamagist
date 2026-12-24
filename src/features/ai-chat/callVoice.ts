@@ -206,8 +206,8 @@ export function callStateLabel(phase: CallPhase): string {
   }
 }
 
-/** Quiet after her last words before a finished sounding turn sends. */
-export const TURN_SILENCE_MS = 1_000;
+/** Quiet after her last new words before a finished sounding turn sends. */
+export const TURN_SILENCE_MS = 1_200;
 /** Longer quiet when her words clearly sound unfinished, or none typed yet. */
 export const TURN_SILENCE_UNFINISHED_MS = 2_000;
 export const TURN_SILENCE_NO_WORDS_MS = 1_400;
@@ -241,12 +241,13 @@ export function turnSilenceMs(liveText: string): number {
 }
 
 /**
- * What the listening loop should do, from how long she has been quiet.
- * A finished sounding turn sends after about one second of quiet, so the
- * call flows. A clearly unfinished sentence gets about two seconds, so a
- * pause mid thought does not cut her off. With no speech at all, the
- * recording segment rolls over at the cap while speech recognition stays
- * running. At the hard cap, send whatever was said.
+ * End of turn detection, the voice activity model: streaming speech gives
+ * live transcription, and a short pause with no new words triggers the
+ * reply. A finished sounding turn sends after about 1.2 seconds with no
+ * new interim or final words, so the call flows. A clearly unfinished
+ * sentence gets about two seconds, so a pause mid thought does not cut
+ * her off. silentMs is measured from the last new words when words are
+ * present, not from a speech start event.
  */
 export function silenceAction(input: {
   heardSpeech: boolean;
@@ -256,9 +257,12 @@ export function silenceAction(input: {
   speakingNow?: boolean;
 }): "keep" | "send" | "restart" {
   const { heardSpeech, silentMs, elapsedMs } = input;
-  // Recognition says she is still speaking, even if no interim words have
-  // typed yet. Never cut that turn off on quiet timing alone.
-  if (input.speakingNow && elapsedMs < 45_000) return "keep";
+  // Recognition says she is still speaking and no words have typed yet.
+  // Never cut that turn off on quiet timing alone. But once words are
+  // present, a stuck speaking flag must not block the turn forever:
+  // continuous recognition on Android may never fire speechend, so the
+  // last new words time decides the end of turn, not the flag.
+  if (input.speakingNow && !input.liveText?.trim() && elapsedMs < 45_000) return "keep";
   if (elapsedMs >= 45_000) return heardSpeech ? "send" : "restart";
   if (heardSpeech && silentMs >= turnSilenceMs(input.liveText ?? "")) return "send";
   return "keep";
