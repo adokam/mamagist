@@ -1,7 +1,10 @@
-// Debby voice call. Talk like a call: she speaks, Debby answers by voice
-// with the phone's own voice, then listens again. Words show as caption
-// bubbles. Recordings stay in memory only and are dropped after sending.
-// No chat text is logged or stored by this screen.
+// Debby voice call. Talk like a call, hands free: Debby greets her, then
+// listens by itself. Where the browser can write speech live, her words
+// type on screen as she talks and a short pause sends them. Other
+// browsers record and send on quiet, also by themselves. Debby answers
+// by voice with the phone's own voice, then listens again. Recordings
+// stay in memory only and are dropped after sending. No chat text is
+// logged or stored by this screen.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, PhoneOff, Settings, Volume2, VolumeX } from "lucide-react";
 
@@ -12,8 +15,12 @@ import {
   afterReplyAction,
   callStateLabel,
   canInterrupt,
+  chooseListenMode,
+  combineLiveTranscript,
   loadVoiceChoice,
   pickVoice,
+  recognitionEndAction,
+  recognitionErrorAction,
   saveVoiceChoice,
   silenceAction,
   splitSpeechText,
@@ -32,6 +39,39 @@ type Caption = { id: string; from: "her" | "debby"; text: string; safety?: boole
 const GREETING = "Hello, I am Debby. Tell me how you are feeling.";
 const LIMIT_LINE = "You have used all your messages for today. Debby will be back tomorrow.";
 const GONE_LINE = "This chat is no longer here. Please start a new chat.";
+
+/** The small part of browser speech recognition the call needs. */
+type RecognitionResultLike = {
+  isFinal: boolean;
+  0: { transcript: string };
+};
+type RecognitionEventLike = {
+  resultIndex: number;
+  results: ArrayLike<RecognitionResultLike>;
+};
+type RecognitionLike = {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  maxAlternatives: number;
+  onresult: ((event: RecognitionEventLike) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+};
+type RecognitionCtor = new () => RecognitionLike;
+
+/** Live words constructor, standard or webkit name, or null. */
+function recognitionCtor(): RecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const holder = window as unknown as {
+    SpeechRecognition?: RecognitionCtor;
+    webkitSpeechRecognition?: RecognitionCtor;
+  };
+  return holder.SpeechRecognition ?? holder.webkitSpeechRecognition ?? null;
+}
 
 /**
  * True when this phone can do the call: microphone, recorder and phone
@@ -74,6 +114,8 @@ export function DebbyCall({
   );
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Her words typing live while she talks, before they send. */
+  const [liveWords, setLiveWords] = useState("");
 
   const activeRef = useRef(true);
   const phaseRef = useRef<CallPhase>("thinking");
@@ -103,6 +145,8 @@ export function DebbyCall({
   const listenTokenRef = useRef(0);
   const stopListeningRef = useRef<((mode: "send" | "cancel") => void) | null>(null);
   const captionSeqRef = useRef(0);
+  /** Live words failed once: use the recording path for this call. */
+  const recognitionFailedRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const setPhaseBoth = useCallback((next: CallPhase) => {
@@ -119,7 +163,7 @@ export function DebbyCall({
   useEffect(() => {
     const box = scrollRef.current;
     if (box) box.scrollTop = box.scrollHeight;
-  }, [captions, phase]);
+  }, [captions, phase, liveWords]);
 
   const stopSpeech = useCallback(() => {
     speechTokenRef.current += 1;
@@ -200,12 +244,190 @@ export function DebbyCall({
     [setPhaseBoth],
   );
 
+  /** Send her finished words into the same chat and wait for the reply. */
+  const sendHerText = useCallback(
+    (text: string) => {
+      setLiveWords("");
+      setPhaseBoth("thinking");
+      addCaption("her", text);
+      awaitingReplyRef.current = true;
+      if (!onSendRef.current(text)) {
+        awaitingReplyRef.current = false;
+        const line = limitedRef.current ? LIMIT_LINE : GONE_LINE;
+        addCaption("debby", line);
+        speak(line, { after: endCall });
+      }
+    },
+    [addCaption, endCall, setPhaseBoth, speak],
+  );
+
   const listen = useCallback(() => {
     if (!activeRef.current || mutedRef.current) return;
     const token = ++listenTokenRef.current;
     setPhaseBoth("listening");
     setNotice(null);
+    setLiveWords("");
     touchActivity();
+
+    // Live words turn. Returns false only when recognition cannot start,
+    // so the recording path below takes over.
+    function startLiveWords(Ctor: RecognitionCtor, turnToken: number): boolean {
+      let recognition: RecognitionLike;
+      try {
+        recognition = new Ctor();
+      } catch {
+        return false;
+      }
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = "en-NG";
+      recognition.maxAlternatives = 1;
+
+      const startedAt = Date.now();
+      let finalText = "";
+      let interimText = "";
+      let heardWords = false;
+      let lastWordsAt = startedAt;
+      let finished = false;
+
+      const currentText = () => combineLiveTranscript(finalText, interimText);
+
+      const cleanup = () => {
+        window.clearInterval(quietTimer);
+        if (stopListeningRef.current === stop) stopListeningRef.current = null;
+      };
+
+      const restart = () => {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        setLiveWords("");
+        try {
+          recognition.abort();
+        } catch {
+          // Already stopped.
+        }
+        if (activeRef.current && !mutedRef.current) {
+          window.setTimeout(() => listen(), 300);
+        }
+      };
+
+      const stop = (mode: "send" | "cancel") => {
+        if (finished) return;
+        finished = true;
+        listenTokenRef.current += 1;
+        cleanup();
+        const text = currentText();
+        setLiveWords("");
+        try {
+          recognition.stop();
+        } catch {
+          try {
+            recognition.abort();
+          } catch {
+            // Already stopped.
+          }
+        }
+        if (mode === "cancel" || !activeRef.current) return;
+        if (text) {
+          sendHerText(text);
+        } else if (!mutedRef.current) {
+          // Tapped finish with no words yet: keep listening, hands free.
+          window.setTimeout(() => listen(), 150);
+        }
+      };
+      stopListeningRef.current = stop;
+
+      recognition.onresult = (event) => {
+        if (finished || !activeRef.current || turnToken !== listenTokenRef.current) return;
+        const interimParts: string[] = [];
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const result = event.results[i];
+          const transcript = result[0]?.transcript ?? "";
+          if (!transcript.trim()) continue;
+          if (result.isFinal) {
+            finalText = combineLiveTranscript(finalText, transcript);
+          } else {
+            interimParts.push(transcript);
+          }
+        }
+        interimText = interimParts.join(" ");
+        const text = currentText();
+        if (text) {
+          heardWords = true;
+          lastWordsAt = Date.now();
+          setLiveWords(text);
+        }
+        touchActivity();
+      };
+
+      recognition.onerror = (event) => {
+        if (finished || !activeRef.current) return;
+        const action = recognitionErrorAction(event.error);
+        if (action === "ignore") return;
+        if (action === "restart") {
+          restart();
+          return;
+        }
+        finished = true;
+        cleanup();
+        setLiveWords("");
+        if (action === "mute") {
+          const line = transcribeMessage("permission")!;
+          setNotice(line);
+          addCaption("debby", line);
+          setPhaseBoth("muted");
+          setMuted(true);
+          mutedRef.current = true;
+          return;
+        }
+        // Live words broke: recording path for the rest of this call.
+        recognitionFailedRef.current = true;
+        if (!mutedRef.current) window.setTimeout(() => listen(), 150);
+      };
+
+      recognition.onend = () => {
+        // The browser stopped by itself, often after quiet. Heard words
+        // send at once. Silence listens again. No press needed either way.
+        const action = recognitionEndAction({
+          hasWords: currentText().length > 0,
+          finished,
+        });
+        if (action === "send") stop("send");
+        else if (action === "restart" && activeRef.current && !mutedRef.current) restart();
+      };
+
+      // Short pause after words ends her turn and sends, like a call.
+      const quietTimer = window.setInterval(() => {
+        if (!activeRef.current || finished) return;
+        touchActivity();
+        const now = Date.now();
+        const action = silenceAction({
+          heardSpeech: heardWords,
+          silentMs: now - lastWordsAt,
+          elapsedMs: now - startedAt,
+        });
+        if (action === "send") stop("send");
+        else if (action === "restart") restart();
+      }, 120);
+
+      try {
+        recognition.start();
+      } catch {
+        cleanup();
+        return false;
+      }
+      return true;
+    }
+
+    // Hands free, live words path: the browser writes her words as she
+    // talks. A short pause sends them. She presses nothing.
+    const Ctor = recognitionCtor();
+    if (chooseListenMode(Ctor !== null && !recognitionFailedRef.current) === "live-words" && Ctor) {
+      const started = startLiveWords(Ctor, token);
+      if (started) return;
+      recognitionFailedRef.current = true;
+    }
 
     void (async () => {
       let stream: MediaStream;
@@ -259,6 +481,11 @@ export function DebbyCall({
         analyser = audioContext.createAnalyser();
         analyser.fftSize = 512;
         source.connect(analyser);
+        // The context can start asleep after the greeting. Wake it, or
+        // the sound level stays at zero and quiet is never seen.
+        if (audioContext.state === "suspended") {
+          void audioContext.resume().catch(() => undefined);
+        }
       } catch {
         analyser = null;
       }
@@ -310,7 +537,7 @@ export function DebbyCall({
             sum += centred * centred;
           }
           const rms = Math.sqrt(sum / data.length);
-          if (rms > 0.025) {
+          if (rms > 0.015) {
             loudChecks += 1;
             lastLoudAt = now;
             if (loudChecks >= 2) heardSpeech = true;
@@ -349,14 +576,7 @@ export function DebbyCall({
       const result = await transcribeAudio(blob);
       if (!activeRef.current) return;
       if (result.code === "ok" && result.text) {
-        addCaption("her", result.text);
-        awaitingReplyRef.current = true;
-        if (!onSendRef.current(result.text)) {
-          awaitingReplyRef.current = false;
-          const line = limitedRef.current ? LIMIT_LINE : GONE_LINE;
-          addCaption("debby", line);
-          speak(line, { after: endCall });
-        }
+        sendHerText(result.text);
         return;
       }
       const line = transcribeMessage(result.code) ?? "I did not hear anything. Please try again.";
@@ -367,7 +587,7 @@ export function DebbyCall({
         speak(line, { after: () => listen() });
       }
     }
-  }, [addCaption, endCall, setPhaseBoth, speak]);
+  }, [addCaption, endCall, sendHerText, setPhaseBoth, speak]);
 
   // A new Debby bubble while the call waits for a reply: show it and speak it.
   useEffect(() => {
@@ -506,16 +726,9 @@ export function DebbyCall({
           <Settings className="h-5 w-5" aria-hidden />
         </button>
 
-        {/* Side control pill: end call, mute and speaker, like a call screen. */}
+        {/* Side control pill: mute and speaker only. The one red end
+            call button is at the bottom right. */}
         <div className="absolute top-5 right-4 flex flex-col items-center gap-1 rounded-full bg-white/10 px-1.5 py-2">
-          <button
-            type="button"
-            onClick={endCall}
-            aria-label="End call"
-            className="grid h-11 w-11 place-items-center rounded-full bg-[#d92d20] text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
-          >
-            <PhoneOff className="h-6 w-6" aria-hidden />
-          </button>
           <button
             type="button"
             onClick={toggleMute}
@@ -615,9 +828,19 @@ export function DebbyCall({
               </div>
             ),
           )}
+          {liveWords ? (
+            <div className="flex justify-end" aria-live="polite">
+              <p className="max-w-[85%] rounded-[22px] rounded-br-[6px] bg-primary/80 px-4 py-3 text-[19px] leading-snug font-semibold text-primary-contrast">
+                {liveWords}
+                <span aria-hidden className="animate-pulse"> …</span>
+              </p>
+            </div>
+          ) : null}
           {phase === "listening" ? (
             <p className="text-center text-[14px] text-white/60">
-              Listening… tap the mic when you finish talking.
+              {liveWords
+                ? "Keep talking. Pause when you finish and Debby will answer."
+                : "Listening… talk now. Pause when you finish and Debby will answer."}
             </p>
           ) : phase === "thinking" ? (
             <p className="text-center text-[14px] text-white/60">Debby is thinking…</p>
@@ -632,41 +855,40 @@ export function DebbyCall({
         </div>
       </div>
 
-      <div className="relative shrink-0 px-5 pt-2 pb-[calc(20px+env(safe-area-inset-bottom))]">
-        <div className="flex items-end justify-between">
-          <span className="h-14 w-14" aria-hidden />
+      <div className="shrink-0 px-5 pt-2 pb-[calc(20px+env(safe-area-inset-bottom))]">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center">
+          <span aria-hidden />
+          <button
+            type="button"
+            onClick={micTap}
+            aria-label={
+              phase === "listening"
+                ? "Done talking, send to Debby"
+                : phase === "speaking"
+                  ? "Talk over Debby"
+                  : "Talk to Debby"
+            }
+            className={cn(
+              "grid h-[72px] w-[72px] place-items-center rounded-full bg-primary text-primary-contrast shadow-lg focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none",
+              phase === "listening" && "animate-pulse",
+              phase === "thinking" && "opacity-60",
+            )}
+          >
+            {phase === "muted" ? (
+              <MicOff className="h-8 w-8" aria-hidden />
+            ) : (
+              <Mic className="h-8 w-8" aria-hidden />
+            )}
+          </button>
           <button
             type="button"
             onClick={endCall}
             aria-label="End call"
-            className="grid h-14 w-14 place-items-center rounded-full bg-[#d92d20] text-white shadow-lg focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+            className="grid h-14 w-14 place-items-center justify-self-end rounded-full bg-[#d92d20] text-white shadow-lg focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
           >
             <PhoneOff className="h-7 w-7" aria-hidden />
           </button>
         </div>
-
-        <button
-          type="button"
-          onClick={micTap}
-          aria-label={
-            phase === "listening"
-              ? "Done talking, send to Debby"
-              : phase === "speaking"
-                ? "Talk over Debby"
-                : "Talk to Debby"
-          }
-          className={cn(
-            "absolute bottom-[calc(20px+env(safe-area-inset-bottom))] left-1/2 grid h-[72px] w-[72px] -translate-x-1/2 place-items-center rounded-full bg-primary text-primary-contrast shadow-lg focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none",
-            phase === "listening" && "animate-pulse",
-            phase === "thinking" && "opacity-60",
-          )}
-        >
-          {phase === "muted" ? (
-            <MicOff className="h-8 w-8" aria-hidden />
-          ) : (
-            <Mic className="h-8 w-8" aria-hidden />
-          )}
-        </button>
         <p className="mt-3 text-center text-[12px] text-white/50">
           <PhoneOff className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />
           Tap the red button to end the call. Debby is an AI guide, not a doctor.

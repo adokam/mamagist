@@ -248,3 +248,47 @@ export function afterReplyAction(input: {
 export function canInterrupt(phase: CallPhase, safetySpeaking: boolean): boolean {
   return phase === "speaking" && !safetySpeaking;
 }
+
+/** How her turn is heard: live words from the browser, or a recording. */
+export type ListenMode = "live-words" | "recording";
+
+/**
+ * Live words first when the browser can write speech as she talks, so she
+ * sees her words typing and a short pause sends them. Browsers without it
+ * keep the recording path, which also starts and sends by itself.
+ */
+export function chooseListenMode(hasSpeechRecognition: boolean): ListenMode {
+  return hasSpeechRecognition ? "live-words" : "recording";
+}
+
+/** Join finished words and still-typing words into one clean line. */
+export function combineLiveTranscript(finalText: string, interimText: string): string {
+  return `${finalText} ${interimText}`.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * The browser stopped listening by itself. Words already heard go to
+ * Debby. No words yet means listen again, so she never has to press
+ * anything to keep the call going.
+ */
+export function recognitionEndAction(input: {
+  hasWords: boolean;
+  finished: boolean;
+}): "send" | "restart" | "none" {
+  if (input.finished) return "none";
+  return input.hasWords ? "send" : "restart";
+}
+
+/**
+ * What to do when live words fail. Blocked microphone mutes plainly.
+ * Silence with no words just listens again. Anything else falls back to
+ * the recording path for the rest of the call.
+ */
+export function recognitionErrorAction(
+  error: string,
+): "mute" | "restart" | "fallback" | "ignore" {
+  if (error === "not-allowed" || error === "service-not-allowed") return "mute";
+  if (error === "no-speech") return "restart";
+  if (error === "aborted") return "ignore";
+  return "fallback";
+}

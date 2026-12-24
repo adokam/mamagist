@@ -4,10 +4,14 @@ import {
   afterReplyAction,
   callStateLabel,
   canInterrupt,
+  chooseListenMode,
+  combineLiveTranscript,
   DEBBY_VOICE_KEY,
   loadVoiceChoice,
   parseVoiceChoice,
   pickVoice,
+  recognitionEndAction,
+  recognitionErrorAction,
   saveVoiceChoice,
   silenceAction,
   splitSpeechText,
@@ -159,5 +163,34 @@ describe("call state helpers", () => {
     expect(canInterrupt("speaking", false)).toBe(true);
     expect(canInterrupt("speaking", true)).toBe(false);
     expect(canInterrupt("listening", false)).toBe(false);
+  });
+});
+
+describe("hands free listening", () => {
+  it("uses live words when the browser has them, recording when not", () => {
+    expect(chooseListenMode(true)).toBe("live-words");
+    expect(chooseListenMode(false)).toBe("recording");
+  });
+
+  it("joins finished and still typing words cleanly", () => {
+    expect(combineLiveTranscript("I feel tired", "today")).toBe("I feel tired today");
+    expect(combineLiveTranscript("", "  hello   Debby ")).toBe("hello Debby");
+    expect(combineLiveTranscript("hello", "")).toBe("hello");
+    expect(combineLiveTranscript("", "")).toBe("");
+  });
+
+  it("sends heard words when the browser stops, restarts on silence", () => {
+    expect(recognitionEndAction({ hasWords: true, finished: false })).toBe("send");
+    expect(recognitionEndAction({ hasWords: false, finished: false })).toBe("restart");
+    expect(recognitionEndAction({ hasWords: true, finished: true })).toBe("none");
+  });
+
+  it("mutes on blocked mic, restarts on no speech, else falls back", () => {
+    expect(recognitionErrorAction("not-allowed")).toBe("mute");
+    expect(recognitionErrorAction("service-not-allowed")).toBe("mute");
+    expect(recognitionErrorAction("no-speech")).toBe("restart");
+    expect(recognitionErrorAction("aborted")).toBe("ignore");
+    expect(recognitionErrorAction("network")).toBe("fallback");
+    expect(recognitionErrorAction("audio-capture")).toBe("fallback");
   });
 });

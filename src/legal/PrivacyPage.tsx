@@ -49,7 +49,7 @@ const sections: LegalSection[] = [
     paragraphs: [
       "Debby is an AI guide. She is not a doctor. When you send a message, we send it to our AI provider, Groq, so it can write a reply. With your message we also send your first name, your pregnancy week or your baby's age, your stage, Debby's short notes about you, and your recent messages in that chat. We do not send your email, your last name, or your password. Debby can make mistakes and she cannot diagnose you.",
       "If you use the microphone, we send your recording to Groq to turn it into text. We do not keep the recording. In an emergency, go to a hospital.",
-      "On a voice call, Debby's replies are spoken by your phone's own voice on your device. Her reply text is not sent to a voice company.",
+      "On a voice call, Debby's replies are spoken by your phone's own voice on your device. Her reply text is not sent to a voice company. If your browser can write your words live during the call, your browser speech service may hear your voice to write them. We do not keep a recording of the call.",
     ],
   },
   {
@@ -57,6 +57,7 @@ const sections: LegalSection[] = [
     paragraphs: [
       `Supabase hosts our database and sign in. Your data is stored in ${DATA_REGION}.`,
       "Groq provides the AI. It handles your messages outside Nigeria.",
+      "Your browser speech service may handle your voice during a voice call if live words are on.",
       "Vercel hosts the website. It does not receive your health information.",
       "We share only what each service needs to work.",
     ],
