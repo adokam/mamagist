@@ -1,11 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
-  ArrowRight,
   Baby,
   CalendarDays,
-  Check,
-  ChevronRight,
   Frown,
   HeartHandshake,
   Lightbulb,
@@ -22,14 +19,12 @@ import {
 import { useEffect, useState } from "react";
 
 import { PrimaryButton } from "@/components/Buttons";
-import { SurfaceCard, LineCard } from "@/components/Cards";
+import { SurfaceCard } from "@/components/Cards";
 import { LoadError } from "@/components/LoadError";
 import { ProgressRing } from "@/components/ProgressRing";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useOpenDebby } from "@/features/ai-chat/useOpenDebby";
-import { doneText } from "@/features/daily-checklist/checklistText";
-import { useDailyChecklist } from "@/features/daily-checklist/useDailyChecklist";
 import {
   formatCalendarDate,
   formatDateLine,
@@ -124,12 +119,6 @@ export function HomePage() {
           <div className="card-in" style={{ animationDelay: "0ms" }}>
             <StageCard card={card} today={today} />
           </div>
-          <div className="card-in" style={{ animationDelay: "30ms" }}>
-            <ChecklistCard />
-          </div>
-          <div className="card-in" style={{ animationDelay: "60ms" }}>
-            <AskDebbyCard />
-          </div>
           <div className="card-in" style={{ animationDelay: "80ms" }}>
             <DailyCheckInCard userId={user?.id ?? ""} dateKey={toIsoDate(today)} />
           </div>
@@ -193,8 +182,6 @@ function HomeSkeleton() {
         <Skeleton className="h-7 w-64 rounded-full" />
       </div>
       <Skeleton className="h-36 w-full rounded-[20px]" />
-      <Skeleton className="h-24 w-full rounded-[20px]" />
-      <Skeleton className="h-32 w-full rounded-[20px]" />
       <Skeleton className="h-24 w-full rounded-[20px]" />
     </div>
   );
@@ -348,15 +335,11 @@ function DailyCheckInCard({ userId, dateKey }: { userId: string; dateKey: string
           );
         })}
       </div>
-      {feeling ? (
-        <div className="mt-3">
-          <p className="text-base leading-relaxed text-foreground">{FEELING_RESPONSE[feeling]}</p>
-          <button type="button" disabled={opening} onClick={openDebby}
-            className="mt-3 flex h-[48px] w-full items-center justify-center rounded-full bg-accent px-4 text-base font-bold text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-            Ask Debby about this
-          </button>
-        </div>
-      ) : <p className="mt-3 text-[15px] text-muted">Tap one. It stays on your phone.</p>}
+      {feeling ? <p className="mt-3 text-base leading-relaxed text-foreground">{FEELING_RESPONSE[feeling]}</p> : <p className="mt-3 text-[15px] text-muted">Tap one. It stays on your phone.</p>}
+      <button type="button" disabled={opening} onClick={openDebby}
+        className="mt-2 text-base font-bold text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        Ask Debby about this
+      </button>
     </SurfaceCard>
   );
 }
@@ -388,87 +371,6 @@ function ToolsGrid({ stage }: { stage: string | null }) {
         ))}
       </div>
     </section>
-  );
-}
-
-function ChecklistCard() {
-  const checklist = useDailyChecklist();
-  const hasTasks = checklist.status === "ready" && checklist.total > 0;
-  return (
-    <LineCard>
-      <div className="flex items-center gap-4">
-        {hasTasks ? (
-          <ProgressRing size={48} stroke={5} fraction={checklist.done / checklist.total} trackClassName="stroke-line" progressClassName="stroke-primary" label={`${checklist.done} of ${checklist.total} done`}>
-            <span className="text-[15px] font-extrabold text-foreground">{checklist.done}</span>
-          </ProgressRing>
-        ) : (
-          <span aria-hidden className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-accent text-ink"><ListChecks className="h-5 w-5" /></span>
-        )}
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[20px] leading-tight font-extrabold text-foreground">Today's checklist</h2>
-          {checklist.status === "loading" ? <Skeleton className="mt-2 h-5 w-28 rounded-full" /> : checklist.status === "error" ? <p className="mt-1 text-base text-foreground">See your tasks for today.</p> : checklist.total === 0 ? <p className="mt-1 text-base text-foreground">No tasks for today.</p> : <p className="mt-1 text-base text-foreground">{doneText(checklist.done, checklist.total)}</p>}
-        </div>
-        <Link to="/daily" aria-label="Open today's checklist" className="shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"><ChevronRight className="h-6 w-6 text-foreground" aria-hidden /></Link>
-      </div>
-      {checklist.status === "ready" && checklist.tasks.length > 0 ? (
-        <ul className="mt-3 space-y-2">
-          {checklist.tasks.slice(0, 3).map((task) => {
-            const done = checklist.doneIds.has(task.id);
-            return (
-              <li key={task.id}>
-                <button type="button" role="checkbox" aria-checked={done} onClick={() => checklist.toggle(task.id)}
-                  className="flex min-h-12 w-full items-center gap-3 rounded-[16px] border border-line bg-surface px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-                  <span aria-hidden className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-[3px]", done ? "bg-primary text-primary-contrast" : "border-[1.5px] border-muted-foreground bg-card")}>{done ? <Check className="h-5 w-5" strokeWidth={3.5} /> : null}</span>
-                  <span className={cn("text-base leading-snug font-medium text-foreground", done && "line-through opacity-70")}>{task.title}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-      {checklist.status === "ready" && checklist.saveError ? <p className="mt-2 text-[15px] font-semibold text-foreground">{checklist.saveError}</p> : null}
-    </LineCard>
-  );
-}
-
-function AskDebbyCard() {
-  // Same entry as the Debby bottom bar tab: reopen her most recent chat
-  // when one exists, a new empty chat when she has none yet.
-  const { openDebby, opening } = useOpenDebby("/home");
-  return (
-    <div className="rounded-[20px] bg-accent p-4 text-ink">
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-[20px] font-extrabold text-primary-contrast"
-        >
-          D
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[20px] leading-tight font-extrabold">Ask Debby</h2>
-          <p className="mt-1 text-base leading-relaxed">
-            Tell Debby how you feel today and get advice for your week.
-          </p>
-        </div>
-      </div>
-      <button
-        type="button"
-        aria-busy={opening}
-        disabled={opening}
-        onClick={openDebby}
-        className="mt-4 flex h-[52px] w-full items-center gap-2 rounded-full bg-card px-4 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      >
-        <span className="min-w-0 flex-1 truncate text-base text-muted">
-          Tell Debby how you feel
-        </span>
-        <span
-          aria-hidden
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-primary-contrast"
-        >
-          <ArrowRight className="h-5 w-5" />
-        </span>
-      </button>
-    </div>
   );
 }
 
