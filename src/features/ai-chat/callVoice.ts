@@ -453,6 +453,7 @@ export const ECHO_GUARD_MS = 800;
 
 const CONTRACTIONS: Record<string, string[]> = {
   "i'm": ["i", "am"],
+  im: ["i", "am"],
   "you're": ["you", "are"],
   "she's": ["she", "is"],
   "he's": ["he", "is"],
@@ -522,6 +523,37 @@ function longestCommonSubsequence(a: string[], b: string[]): number {
   return rows[a.length][b.length];
 }
 
+const FILLER_WORDS = new Set(["um", "uh", "erm", "hmm", "mm"]);
+
+/**
+ * Short echo fragment: a turn of one to three words that is a piece of
+ * Debby's last reply heard back through the speaker, like "I'm", "hey"
+ * or "I'm Deb" from "I'm Debby, your friendly chat buddy". The words
+ * must sit together in her reply, and the last word may be cut short.
+ * Real short answers that are not in her reply, like "yes" or "I'm
+ * fine" after she asked how she feels, are not echo and stay.
+ */
+export function isShortEchoFragment(transcript: string, lastSpoken: string): boolean {
+  const clean = transcript.replace(/\s+/g, " ").trim();
+  if (!clean || !lastSpoken.trim()) return false;
+  if (clean.split(/\s+/).length > 3) return false;
+  const heard = normalizedWords(clean)
+    .map((entry) => entry.word)
+    .filter((word) => !FILLER_WORDS.has(word));
+  const spoken = normalizedWords(lastSpoken).map((entry) => entry.word);
+  if (heard.length === 0 || heard.length > 4 || spoken.length === 0) return false;
+  for (let start = 0; start + heard.length <= spoken.length; start += 1) {
+    const matches = heard.every((word, offset) => {
+      const spokenWord = spoken[start + offset];
+      if (word === spokenWord) return true;
+      // Last word cut short by recognition, like "Deb" for "Debby".
+      return offset === heard.length - 1 && word.length >= 2 && spokenWord.startsWith(word);
+    });
+    if (matches) return true;
+  }
+  return false;
+}
+
 /**
  * Remove Debby's own words from the start of a transcript. A whole
  * transcript that is a chunk of her last reply becomes empty. When the
@@ -532,6 +564,9 @@ function longestCommonSubsequence(a: string[], b: string[]): number {
 export function stripDebbyEcho(transcript: string, lastSpoken: string): string {
   const clean = transcript.replace(/\s+/g, " ").trim();
   if (!clean || !lastSpoken.trim()) return clean;
+  // Whole turn is a short piece of her reply heard back: drop it all,
+  // so no bubble shows and nothing sends. The caller keeps listening.
+  if (isShortEchoFragment(clean, lastSpoken)) return "";
   const heard = normalizedWords(clean);
   const spoken = normalizedWords(lastSpoken).map((entry) => entry.word);
   if (heard.length === 0 || spoken.length === 0) return clean;
@@ -562,6 +597,7 @@ export function isDebbyEcho(transcript: string, lastSpoken: string): boolean {
   const heard = normalizedWords(transcript).map((entry) => entry.word);
   const spoken = normalizedWords(lastSpoken).map((entry) => entry.word);
   if (heard.length === 0 || spoken.length === 0) return false;
+  if (isShortEchoFragment(transcript, lastSpoken)) return true;
   if (stripDebbyEcho(transcript, lastSpoken) === "") return true;
   // A two word echo tail, like "baby care" at the end of her question.
   if (

@@ -22,6 +22,7 @@ import {
   callTranscribeLine,
   ECHO_GUARD_MS,
   isDebbyEcho,
+  isShortEchoFragment,
   stripDebbyEcho,
   saveVoiceChoice,
   silenceAction,
@@ -375,6 +376,28 @@ describe("hands free listening", () => {
     expect(stripDebbyEcho("Hello Debbie", "Hello, I am Debby. Tell me how you are feeling.")).toBe(
       "Hello Debbie",
     );
+  });
+
+  it("drops short echo fragments of her reply, keeps real short answers", () => {
+    const spoken = "I'm Debby, your friendly chat buddy. How can I help you today, Daniel?";
+    // The loop from the phone test: her "I'm ..." heard back as a turn.
+    expect(isShortEchoFragment("I'm", spoken)).toBe(true);
+    expect(isDebbyEcho("I'm", spoken)).toBe(true);
+    expect(stripDebbyEcho("I'm", spoken)).toBe("");
+    expect(isDebbyEcho("I am", spoken)).toBe(true);
+    expect(isDebbyEcho("im", spoken)).toBe(true);
+    expect(isDebbyEcho("I'm Deb", spoken)).toBe(true);
+    expect(isDebbyEcho("I'm Debby", spoken)).toBe(true);
+    expect(isDebbyEcho("your friendly chat", spoken)).toBe(true);
+    expect(isDebbyEcho("hey", "Hey there. How are you feeling today?")).toBe(true);
+    expect(bargeInTranscript("I'm", spoken)).toBe(null);
+    expect(bargeInTranscript("I'm Deb", spoken)).toBe(null);
+    // Real short answers not in her reply stay.
+    expect(isDebbyEcho("I'm fine", "How are you feeling today, Daniel?")).toBe(false);
+    expect(stripDebbyEcho("I'm fine", "How are you feeling today, Daniel?")).toBe("I'm fine");
+    expect(isDebbyEcho("yes", spoken)).toBe(false);
+    expect(isDebbyEcho("no", spoken)).toBe(false);
+    expect(bargeInTranscript("stop", spoken)).toBe("stop");
   });
 
   it("changes language when needed, else keeps recording without live words", () => {
