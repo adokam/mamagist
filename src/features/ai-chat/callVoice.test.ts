@@ -49,25 +49,30 @@ const voice = (name: string, lang = "en-US", isDefault = false): VoiceLike => ({
 });
 
 describe("voice choice storage", () => {
-  it("defaults to female for missing or unknown values", () => {
+  it("is always female, stored male or default is ignored", () => {
     expect(parseVoiceChoice(null)).toBe("female");
     expect(parseVoiceChoice(undefined)).toBe("female");
     expect(parseVoiceChoice("robot")).toBe("female");
-    expect(parseVoiceChoice("male")).toBe("male");
-    expect(parseVoiceChoice("default")).toBe("default");
+    expect(parseVoiceChoice("male")).toBe("female");
+    expect(parseVoiceChoice("default")).toBe("female");
+    expect(parseVoiceChoice("female")).toBe("female");
   });
 
-  it("loads and saves through the storage key", () => {
-    const store = new Map<string, string>();
+  it("clears the old stored choice and stores nothing new", () => {
+    const store = new Map<string, string>([[DEBBY_VOICE_KEY, "male"]]);
     const storage = {
       getItem: (key: string) => store.get(key) ?? null,
       setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
     };
     expect(loadVoiceChoice(storage)).toBe("female");
+    expect(store.has(DEBBY_VOICE_KEY)).toBe(false);
     saveVoiceChoice(storage, "male");
-    expect(store.get(DEBBY_VOICE_KEY)).toBe("male");
-    expect(loadVoiceChoice(storage)).toBe("male");
+    expect(store.has(DEBBY_VOICE_KEY)).toBe(false);
+    saveVoiceChoice(storage, "default");
+    expect(store.has(DEBBY_VOICE_KEY)).toBe(false);
     expect(loadVoiceChoice(null)).toBe("female");
+    expect(loadVoiceChoice()).toBe("female");
   });
 
   it("survives blocked storage", () => {
@@ -76,6 +81,9 @@ describe("voice choice storage", () => {
         throw new Error("blocked");
       },
       setItem: () => {
+        throw new Error("blocked");
+      },
+      removeItem: () => {
         throw new Error("blocked");
       },
     };
@@ -93,29 +101,42 @@ describe("pickVoice", () => {
     voice("Amelie", "fr-FR", true),
   ];
 
-  it("picks a female English voice by default choice", () => {
+  it("picks a female English voice", () => {
+    expect(pickVoice(voices)?.name).toContain("Zira");
+  });
+
+  it("ignores an old male or default choice", () => {
+    expect(pickVoice(voices, "male")?.name).toContain("Zira");
+    expect(pickVoice(voices, "default")?.name).toContain("Zira");
     expect(pickVoice(voices, "female")?.name).toContain("Zira");
   });
 
-  it("picks a male English voice", () => {
-    expect(pickVoice(voices, "male")?.name).toContain("David");
-  });
-
-  it("picks the phone default voice", () => {
-    expect(pickVoice(voices, "default")?.name).toBe("Amelie");
-  });
-
-  it("falls back to first English, then first voice, then null", () => {
-    expect(pickVoice([voice("Voice One"), voice("Voice Two", "fr-FR")], "female")?.name).toBe(
-      "Voice One",
+  it("recognises a voice named Female as female, not male", () => {
+    expect(pickVoice([voice("Google UK English Male", "en-GB"), voice("Google UK English Female", "en-GB")])?.name).toBe(
+      "Google UK English Female",
     );
-    expect(pickVoice([voice("Voix", "fr-FR")], "female")?.name).toBe("Voix");
-    expect(pickVoice([], "female")).toBe(null);
   });
 
-  it("does not pick a male voice for female when a neutral English voice exists", () => {
-    const list = [voice("Microsoft David"), voice("English Voice")];
-    expect(pickVoice(list, "female")?.name).toBe("English Voice");
+  it("uses an online female voice when no local female voice exists", () => {
+    const list: VoiceLike[] = [
+      { name: "Microsoft David", lang: "en-US", localService: true, default: true },
+      { name: "Google UK English Female", lang: "en-GB", localService: false },
+    ];
+    expect(pickVoice(list)?.name).toBe("Google UK English Female");
+  });
+
+  it("falls back to the phone default only when no female voice exists", () => {
+    expect(pickVoice([voice("Microsoft David"), voice("English Voice"), voice("Amelie", "fr-FR", true)])?.name).toBe(
+      "Amelie",
+    );
+    expect(pickVoice([voice("Voice One"), voice("Voice Two", "fr-FR")])?.name).toBe("Voice One");
+    expect(pickVoice([voice("Voix", "fr-FR")])?.name).toBe("Voix");
+    expect(pickVoice([])).toBe(null);
+  });
+
+  it("does not pick a neutral voice over a female voice", () => {
+    const list = [voice("English Voice"), voice("Microsoft Zira")];
+    expect(pickVoice(list)?.name).toBe("Microsoft Zira");
   });
 });
 
@@ -473,7 +494,8 @@ describe("turns method", () => {
       { name: "Google UK English Female", lang: "en-GB", localService: false },
       { name: "Local Female", lang: "en-US", localService: true },
     ];
-    expect(pickVoice(list, "female")?.name).toBe("Local Female");
+    expect(pickVoice(list)?.name).toBe("Local Female");
+    expect(pickVoice(list, "male")?.name).toBe("Local Female");
   });
 
   it("simulated 10 turn fake echo gives 0 self replies", () => {

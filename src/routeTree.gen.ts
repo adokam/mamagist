@@ -32,6 +32,7 @@ import { Route as SignupPeriodRouteImport } from './routes/signup_.period'
 import { Route as TabsCommunityGroupsRouteImport } from './routes/_tabs.community.groups'
 import { Route as TabsDebbyIndexRouteImport } from './routes/_tabs.debby.index'
 import { Route as TabsDebbyChatIdRouteImport } from './routes/_tabs.debby.$chatId'
+import { Route as TabsToolsToolIdRouteImport } from './routes/_tabs.tools.$toolId'
 import { Route as TabsCommunityGroupsGroupIdRouteImport } from './routes/_tabs.community.groups.$groupId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -148,6 +149,11 @@ const TabsDebbyChatIdRoute = TabsDebbyChatIdRouteImport.update({
   path: '/$chatId',
   getParentRoute: () => TabsDebbyRoute,
 } as any)
+const TabsToolsToolIdRoute = TabsToolsToolIdRouteImport.update({
+  id: '/tools/$toolId',
+  path: '/tools/$toolId',
+  getParentRoute: () => TabsRoute,
+} as any)
 const TabsCommunityGroupsGroupIdRoute =
   TabsCommunityGroupsGroupIdRouteImport.update({
     id: '/$groupId',
@@ -177,6 +183,7 @@ export interface FileRoutesByFullPath {
   '/signup/period': typeof SignupPeriodRoute
   '/community/groups': typeof TabsCommunityGroupsRouteWithChildren
   '/debby/$chatId': typeof TabsDebbyChatIdRoute
+  '/tools/$toolId': typeof TabsToolsToolIdRoute
   '/debby/': typeof TabsDebbyIndexRoute
   '/community/groups/$groupId': typeof TabsCommunityGroupsGroupIdRoute
 }
@@ -201,6 +208,7 @@ export interface FileRoutesByTo {
   '/signup/period': typeof SignupPeriodRoute
   '/community/groups': typeof TabsCommunityGroupsRouteWithChildren
   '/debby/$chatId': typeof TabsDebbyChatIdRoute
+  '/tools/$toolId': typeof TabsToolsToolIdRoute
   '/debby': typeof TabsDebbyIndexRoute
   '/community/groups/$groupId': typeof TabsCommunityGroupsGroupIdRoute
 }
@@ -228,6 +236,7 @@ export interface FileRoutesById {
   '/signup_/period': typeof SignupPeriodRoute
   '/_tabs/community/groups': typeof TabsCommunityGroupsRouteWithChildren
   '/_tabs/debby/$chatId': typeof TabsDebbyChatIdRoute
+  '/_tabs/tools/$toolId': typeof TabsToolsToolIdRoute
   '/_tabs/debby/': typeof TabsDebbyIndexRoute
   '/_tabs/community/groups/$groupId': typeof TabsCommunityGroupsGroupIdRoute
 }
@@ -255,6 +264,7 @@ export interface FileRouteTypes {
     | '/signup/period'
     | '/community/groups'
     | '/debby/$chatId'
+    | '/tools/$toolId'
     | '/debby/'
     | '/community/groups/$groupId'
   fileRoutesByTo: FileRoutesByTo
@@ -279,6 +289,7 @@ export interface FileRouteTypes {
     | '/signup/period'
     | '/community/groups'
     | '/debby/$chatId'
+    | '/tools/$toolId'
     | '/debby'
     | '/community/groups/$groupId'
   id:
@@ -305,6 +316,7 @@ export interface FileRouteTypes {
     | '/signup_/period'
     | '/_tabs/community/groups'
     | '/_tabs/debby/$chatId'
+    | '/_tabs/tools/$toolId'
     | '/_tabs/debby/'
     | '/_tabs/community/groups/$groupId'
   fileRoutesById: FileRoutesById
@@ -488,6 +500,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TabsDebbyChatIdRouteImport
       parentRoute: typeof TabsDebbyRoute
     }
+    '/_tabs/tools/$toolId': {
+      id: '/_tabs/tools/$toolId'
+      path: '/tools/$toolId'
+      fullPath: '/tools/$toolId'
+      preLoaderRoute: typeof TabsToolsToolIdRouteImport
+      parentRoute: typeof TabsRoute
+    }
     '/_tabs/community/groups/$groupId': {
       id: '/_tabs/community/groups/$groupId'
       path: '/$groupId'
@@ -543,6 +562,7 @@ interface TabsRouteChildren {
   TabsPregnancyDateRoute: typeof TabsPregnancyDateRoute
   TabsProfileRoute: typeof TabsProfileRoute
   TabsSettingsRoute: typeof TabsSettingsRoute
+  TabsToolsToolIdRoute: typeof TabsToolsToolIdRoute
 }
 
 const TabsRouteChildren: TabsRouteChildren = {
@@ -553,6 +573,7 @@ const TabsRouteChildren: TabsRouteChildren = {
   TabsPregnancyDateRoute: TabsPregnancyDateRoute,
   TabsProfileRoute: TabsProfileRoute,
   TabsSettingsRoute: TabsSettingsRoute,
+  TabsToolsToolIdRoute: TabsToolsToolIdRoute,
 }
 
 const TabsRouteWithChildren = TabsRoute._addFileChildren(TabsRouteChildren)

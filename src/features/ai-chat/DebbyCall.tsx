@@ -8,9 +8,8 @@
 // new words. Only when recognition truly fails does the recording
 // fallback open the microphone. No chat text is logged or stored here.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, MicOff, PhoneOff, Settings, Volume2, VolumeX } from "lucide-react";
+import { Mic, MicOff, PhoneOff, Volume2, VolumeX } from "lucide-react";
 
-import { touchActivity } from "@/config/session";
 import { cn } from "@/lib/utils";
 
 import {
@@ -19,7 +18,6 @@ import {
   canInterrupt,
   chooseFinalTranscript,
   combineLiveTranscript,
-  loadVoiceChoice,
   shouldUseRecordingFallback,
   nextRecognitionLanguage,
   pickVoice,
@@ -35,14 +33,11 @@ import {
   isDebbyEcho,
   stripDebbyEcho,
   RECOGNITION_LANGUAGES,
-  saveVoiceChoice,
   silenceAction,
   splitSpeechText,
   extractCompleteSentences,
   voiceCallSupported,
-  VOICE_CHOICES,
   type CallPhase,
-  type VoiceChoice,
 } from "./callVoice";
 import { DebbyAvatar } from "./DebbyAvatar";
 import { transcribeAudio } from "./transcribeAudio";
@@ -165,10 +160,6 @@ export function DebbyCall({
   const [captions, setCaptions] = useState<Caption[]>([]);
   const [muted, setMuted] = useState(false);
   const [speakerOn, setSpeakerOn] = useState(true);
-  const [voiceChoice, setVoiceChoice] = useState<VoiceChoice>(() =>
-    loadVoiceChoice(typeof window !== "undefined" ? window.localStorage : null),
-  );
-  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   /** Her words typing live while she talks, before they send. */
   const [liveWords, setLiveWords] = useState("");
@@ -179,7 +170,6 @@ export function DebbyCall({
   const phaseRef = useRef<CallPhase>("thinking");
   const mutedRef = useRef(false);
   const speakerRef = useRef(true);
-  const choiceRef = useRef(voiceChoice);
   const limitedRef = useRef(limited);
   limitedRef.current = limited;
   const goneRef = useRef(gone);
@@ -412,7 +402,7 @@ export function DebbyCall({
         // Keep going. Speaking may still work.
       }
       const loaded = voicesRef.current.length > 0 ? voicesRef.current : synth.getVoices();
-      const voice = pickVoice(loaded, choiceRef.current);
+      const voice = pickVoice(loaded);
       let left = pieces.length;
       // Some phones pause long speech by themselves. Nudge it along.
       const keepAlive = window.setInterval(() => {
@@ -492,7 +482,7 @@ export function DebbyCall({
       }
       const token = streamSpeechTokenRef.current;
       const loaded = voicesRef.current.length > 0 ? voicesRef.current : synth.getVoices();
-      const voice = pickVoice(loaded, choiceRef.current);
+      const voice = pickVoice(loaded);
       lastSpokenRef.current = streamTextRef.current;
       for (const sentence of sentences) {
         const utterance = new SpeechSynthesisUtterance(sentence);
@@ -805,7 +795,6 @@ export function DebbyCall({
           turn.lastWordsText = "";
           setLiveWords("");
         }
-        touchActivity();
       };
 
       // Activity comes from recognition itself in live mode, since no
@@ -829,7 +818,6 @@ export function DebbyCall({
         setStillThere(false);
         turn.speakingNow = true;
         turn.lastSpeechAt = Date.now();
-        touchActivity();
       };
       const speechEnded = () => {
         const turn = turnRef.current;
@@ -1190,7 +1178,6 @@ export function DebbyCall({
         setStillThere(false);
       }
       setLiveWords(seedText);
-      touchActivity();
       // Her turn exists before recognition starts, so the first interim
       // words are never dropped for arriving too early. Fresh recognition
       // or recording starts only after the echo guard following Debby's
@@ -1281,7 +1268,6 @@ export function DebbyCall({
       if (!activeRef.current || !turn || turn.finished || phaseRef.current !== "listening") {
         return;
       }
-      touchActivity();
       const now = Date.now();
       const analyser = analyserRef.current;
       if (analyser && !mutedRef.current && now >= turn.acceptAfter) {
@@ -1435,11 +1421,9 @@ export function DebbyCall({
 
   // Leaving the screen stops everything: voice, microphone and timers.
   useEffect(() => {
-    const activity = window.setInterval(() => touchActivity(), 30_000);
     return () => {
       activeRef.current = false;
       streamAbortRef.current?.abort();
-      window.clearInterval(activity);
       speechTokenRef.current += 1;
       const turn = turnRef.current;
       if (turn) {
@@ -1530,13 +1514,6 @@ export function DebbyCall({
     }
   };
 
-  const chooseVoice = (choice: VoiceChoice) => {
-    setVoiceChoice(choice);
-    choiceRef.current = choice;
-    saveVoiceChoice(window.localStorage, choice);
-    setVoicePanelOpen(false);
-  };
-
   return (
     <div
       role="dialog"
@@ -1554,15 +1531,6 @@ export function DebbyCall({
       className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#0d1712] text-white"
     >
       <header className="relative shrink-0 px-5 pt-5 pb-2">
-        <button
-          type="button"
-          onClick={() => setVoicePanelOpen((open) => !open)}
-          aria-label="Debby voice settings"
-          className="absolute top-5 left-5 grid h-11 w-11 place-items-center rounded-full bg-white/10 text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
-        >
-          <Settings className="h-5 w-5" aria-hidden />
-        </button>
-
         {/* Side control pill: mute and speaker only. The one red end
             call button is at the bottom right. */}
         <div className="absolute top-5 right-4 flex flex-col items-center gap-1 rounded-full bg-white/10 px-1.5 py-2">
@@ -1609,33 +1577,6 @@ export function DebbyCall({
           </div>
         </div>
       </header>
-
-      {voicePanelOpen ? (
-        <div className="mx-5 mt-2 shrink-0 rounded-[20px] bg-white/10 p-4">
-          <p className="text-[15px] font-bold">Debby voice</p>
-          <div className="mt-3 flex gap-2" role="group" aria-label="Debby voice">
-            {VOICE_CHOICES.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => chooseVoice(option.value)}
-                aria-pressed={voiceChoice === option.value}
-                className={cn(
-                  "min-h-11 flex-1 rounded-full px-2 text-[14px] font-bold focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none",
-                  voiceChoice === option.value
-                    ? "bg-primary text-primary-contrast"
-                    : "bg-white/10 text-white",
-                )}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          <p className="mt-2 text-[13px] text-white/70">
-            The voice comes from your phone. You can also change it in Settings.
-          </p>
-        </div>
-      ) : null}
 
       <div
         ref={scrollRef}

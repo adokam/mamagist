@@ -42,12 +42,15 @@ describe("privacy policy page", () => {
     );
     expect(text).toContain("live words may send your voice to Google");
     expect(text).toContain("only when you use the voice call in Chrome");
-    expect(text).toContain("online voice from the phone maker or browser");
+    expect(text).toContain("online female voice from the phone maker or browser");
     expect(text).toContain("we send Groq your first message in that chat and Debby's reply");
     expect(text).toContain("title is shown only to you");
-    expect(text).toContain("time you were last active");
+    expect(text).not.toContain("time you were last active");
+    expect(text).toContain("mother tools entries");
+    expect(text).toContain("always speaks with a female voice");
     expect(text).toContain("last daily task titles and weekly tip");
-    expect(text).toContain("signed out on your phone after 20 minutes");
+    expect(text).toContain("stay signed in on your phone until you log out");
+    expect(text).toContain("daily feeling check-in");
     expect(text).toContain("microphone is closed while Debby thinks or speaks");
     expect(text).not.toContain("including while Debby is speaking so you can interrupt her");
     expect(text).toContain(

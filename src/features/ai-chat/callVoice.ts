@@ -2,38 +2,47 @@
 // the phone's own voices (speechSynthesis) — no paid service, and the reply
 // text is spoken on the device. Nothing here logs or stores chat text.
 
+/**
+ * Debby always speaks with a female voice. The old male and phone
+ * default choices are kept in the type only so old callers still
+ * compile. They are ignored everywhere.
+ */
 export type VoiceChoice = "female" | "male" | "default";
 
-/** localStorage key for her Debby voice choice. Device only, no database. */
+/** Old localStorage key. No voice choice is stored any more. */
 export const DEBBY_VOICE_KEY = "mamagist:debby-voice";
 
 export const VOICE_CHOICES: { value: VoiceChoice; label: string }[] = [
   { value: "female", label: "Female" },
-  { value: "male", label: "Male" },
-  { value: "default", label: "Phone default" },
 ];
 
-/** Read a saved choice. Anything unknown means female, the default. */
-export function parseVoiceChoice(value: string | null | undefined): VoiceChoice {
-  return value === "male" || value === "default" ? value : "female";
+/** Debby is always female. A stored male or default value is ignored. */
+export function parseVoiceChoice(_value?: string | null): "female" {
+  return "female";
 }
 
-export function loadVoiceChoice(storage: Pick<Storage, "getItem"> | null | undefined): VoiceChoice {
+export function loadVoiceChoice(
+  storage?: (Pick<Storage, "getItem"> & Partial<Pick<Storage, "removeItem">>) | null,
+): "female" {
   try {
-    return parseVoiceChoice(storage?.getItem(DEBBY_VOICE_KEY));
+    // Clear the old stored choice so nothing voice related stays saved.
+    storage?.removeItem?.(DEBBY_VOICE_KEY);
   } catch {
-    return "female";
+    // Storage can be blocked. Female is used either way.
   }
+  return "female";
 }
 
 export function saveVoiceChoice(
-  storage: Pick<Storage, "setItem"> | null | undefined,
-  choice: VoiceChoice,
+  storage?: (Pick<Storage, "setItem"> & Partial<Pick<Storage, "removeItem">>) | null,
+  _choice?: VoiceChoice,
 ): void {
   try {
-    storage?.setItem(DEBBY_VOICE_KEY, choice);
+    // Nothing to save. Clear any old male or default value instead.
+    if (storage?.removeItem) storage.removeItem(DEBBY_VOICE_KEY);
+    else storage?.setItem(DEBBY_VOICE_KEY, "female");
   } catch {
-    // Storage can be blocked. The choice just will not stick.
+    // Storage can be blocked. Female is used either way.
   }
 }
 
@@ -117,44 +126,44 @@ function hasHint(name: string, hints: string[]): boolean {
   return hints.some((hint) => lower.includes(hint));
 }
 
+function isFemaleVoice(voice: VoiceLike): boolean {
+  if (!hasHint(voice.name, FEMALE_HINTS)) return false;
+  // "female" contains "male" and "woman" contains "man", so take those
+  // words out before looking for a male name in the rest.
+  const rest = voice.name.toLowerCase().replace(/female|woman/g, " ");
+  return !hasHint(rest, MALE_HINTS);
+}
+
 function isEnglish(voice: VoiceLike): boolean {
   return voice.lang.toLowerCase().startsWith("en");
 }
 
 /**
- * Pick the voice to speak with. Female and male look for a matching English
- * voice by name, then any English voice, then the phone default. The
- * "default" choice is the phone default voice, or the first voice.
- * Returns null when the phone lists no voices at all.
+ * Pick Debby's voice. She is always female: a local female English
+ * voice first, then an online female English voice, then a female
+ * voice in any language, local before online. Only when the phone
+ * lists no female voice at all does she fall back to the phone
+ * default voice, or the first voice when none is marked default.
+ * The old choice argument is ignored, so a stored male or default
+ * value can never change her voice. Returns null when the phone
+ * lists no voices at all.
  */
 export function pickVoice<T extends VoiceLike>(
   voices: readonly T[],
-  choice: VoiceChoice,
+  _choice?: VoiceChoice,
 ): T | null {
   if (voices.length === 0) return null;
-  // Local voices start without network delay. Prefer them in every pool.
-  const localFirst = [...voices].sort(
-    (a, b) => Number(Boolean(b.localService)) - Number(Boolean(a.localService)),
-  );
-  const phoneDefault =
-    localFirst.find((voice) => voice.default && voice.localService) ??
-    localFirst.find((voice) => voice.localService) ??
-    voices.find((voice) => voice.default) ??
-    voices[0];
-  if (choice === "default") return phoneDefault;
-
-  const hints = choice === "female" ? FEMALE_HINTS : MALE_HINTS;
-  const otherHints = choice === "female" ? MALE_HINTS : FEMALE_HINTS;
-  const english = localFirst.filter(isEnglish);
-  const pool = english.length > 0 ? english : localFirst;
-
-  const named = pool.find(
-    (voice) => hasHint(voice.name, hints) && !hasHint(voice.name, otherHints),
-  );
-  if (named) return named;
-  // No clear match: an English voice with no opposite hint beats a wrong one.
-  const neutral = pool.find((voice) => !hasHint(voice.name, otherHints));
-  return neutral ?? pool[0] ?? phoneDefault;
+  const female = voices.filter(isFemaleVoice);
+  const tiers = [
+    female.filter((voice) => voice.localService && isEnglish(voice)),
+    female.filter((voice) => !voice.localService && isEnglish(voice)),
+    female.filter((voice) => voice.localService),
+    female,
+  ];
+  for (const tier of tiers) {
+    if (tier.length > 0) return tier[0];
+  }
+  return voices.find((voice) => voice.default) ?? voices[0];
 }
 
 /**
