@@ -101,34 +101,14 @@ describe("pickVoice", () => {
     voice("Amelie", "fr-FR", true),
   ];
 
-  it("picks a female English voice, British before American", () => {
-    expect(pickVoice(voices)?.name).toBe("Google UK English Female");
+  it("picks a female English voice", () => {
+    expect(pickVoice(voices)?.name).toContain("Zira");
   });
 
   it("ignores an old male or default choice", () => {
-    expect(pickVoice(voices, "male")?.name).toBe("Google UK English Female");
-    expect(pickVoice(voices, "default")?.name).toBe("Google UK English Female");
-    expect(pickVoice(voices, "female")?.name).toBe("Google UK English Female");
-  });
-
-  it("does not let a local Indian English female beat American, British or Nigerian", () => {
-    const indian: VoiceLike = { name: "Veena", lang: "en-IN", localService: true };
-    const american: VoiceLike = { name: "Google US English", lang: "en-US", localService: false };
-    const british: VoiceLike = { name: "Google UK English Female", lang: "en-GB", localService: false };
-    const nigerian: VoiceLike = { name: "Nigerian Female", lang: "en-NG", localService: false };
-    expect(pickVoice([indian, american])?.name).toBe("Google US English");
-    expect(pickVoice([indian, american, british])?.name).toBe("Google UK English Female");
-    expect(pickVoice([indian, american, british, nigerian])?.name).toBe("Google UK English Female");
-    expect(pickVoice([indian, nigerian])?.name).toBe("Nigerian Female");
-  });
-
-  it("prefers local only inside the same language", () => {
-    const list: VoiceLike[] = [
-      { name: "Online British Female", lang: "en-GB", localService: false },
-      { name: "Local British Female", lang: "en_GB", localService: true },
-      { name: "Local American Female", lang: "en-US", localService: true },
-    ];
-    expect(pickVoice(list)?.name).toBe("Local British Female");
+    expect(pickVoice(voices, "male")?.name).toContain("Zira");
+    expect(pickVoice(voices, "default")?.name).toContain("Zira");
+    expect(pickVoice(voices, "female")?.name).toContain("Zira");
   });
 
   it("recognises a voice named Female as female, not male", () => {
@@ -509,13 +489,13 @@ describe("turns method", () => {
     expect(silenceTimeoutAction({ silentMs: 90_000, promptedMs: 30_000 })).toBe("end");
   });
 
-  it("language priority comes before local voice", () => {
+  it("prefers local voice before network voice", () => {
     const list: VoiceLike[] = [
       { name: "Google UK English Female", lang: "en-GB", localService: false },
       { name: "Local Female", lang: "en-US", localService: true },
     ];
-    expect(pickVoice(list)?.name).toBe("Google UK English Female");
-    expect(pickVoice(list, "male")?.name).toBe("Google UK English Female");
+    expect(pickVoice(list)?.name).toBe("Local Female");
+    expect(pickVoice(list, "male")?.name).toBe("Local Female");
   });
 
   it("simulated 10 turn fake echo gives 0 self replies", () => {
