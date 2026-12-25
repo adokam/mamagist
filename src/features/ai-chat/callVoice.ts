@@ -134,14 +134,20 @@ function isFemaleVoice(voice: VoiceLike): boolean {
   return !hasHint(rest, MALE_HINTS);
 }
 
+function normalizedLang(voice: VoiceLike): string {
+  return voice.lang.toLowerCase().replace(/_/g, "-");
+}
+
 function isEnglish(voice: VoiceLike): boolean {
-  return voice.lang.toLowerCase().startsWith("en");
+  return normalizedLang(voice).startsWith("en");
 }
 
 /**
- * Pick Debby's voice. She is always female: a local female English
- * voice first, then an online female English voice, then a female
- * voice in any language, local before online. Only when the phone
+ * Pick Debby's voice. She is always female. Language comes before
+ * local or online, so a local Indian English voice cannot beat a
+ * British or American English female voice. Order is
+ * en-GB, en-US, en-NG, then other English. Inside one language, a
+ * local voice comes before an online voice. Only when the phone
  * lists no female voice at all does she fall back to the phone
  * default voice, or the first voice when none is marked default.
  * The old choice argument is ignored, so a stored male or default
@@ -154,12 +160,19 @@ export function pickVoice<T extends VoiceLike>(
 ): T | null {
   if (voices.length === 0) return null;
   const female = voices.filter(isFemaleVoice);
-  const tiers = [
+  const tiers: T[][] = [];
+  for (const lang of ["en-gb", "en-us", "en-ng"]) {
+    tiers.push(
+      female.filter((voice) => voice.localService && normalizedLang(voice) === lang),
+      female.filter((voice) => !voice.localService && normalizedLang(voice) === lang),
+    );
+  }
+  tiers.push(
     female.filter((voice) => voice.localService && isEnglish(voice)),
     female.filter((voice) => !voice.localService && isEnglish(voice)),
     female.filter((voice) => voice.localService),
     female,
-  ];
+  );
   for (const tier of tiers) {
     if (tier.length > 0) return tier[0];
   }
