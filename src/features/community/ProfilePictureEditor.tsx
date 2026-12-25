@@ -1,0 +1,138 @@
+import { Camera, Loader2, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import {
+  deleteCommunityPicture,
+  savePublicProfile,
+  uploadCommunityPicture,
+  type OwnPublicProfile,
+} from "./communityApi";
+import { useCommunityBackClose } from "./PostMedia";
+
+async function squarePicture(file: File, zoom: number, x: number, y: number): Promise<File> {
+  const bitmap = await createImageBitmap(file);
+  const crop = Math.min(bitmap.width, bitmap.height) / zoom;
+  const sx = ((bitmap.width - crop) * x) / 100;
+  const sy = ((bitmap.height - crop) * y) / 100;
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Could not prepare this picture.");
+  context.drawImage(bitmap, sx, sy, crop, crop, 0, 0, 512, 512);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+  if (!blob) throw new Error("Could not prepare this picture.");
+  return new File([blob], "profile-picture.jpg", { type: "image/jpeg" });
+}
+
+export function ProfilePictureButton({
+  userId,
+  profile,
+  initials,
+  onSaved,
+  size = "h-[84px] w-[84px] text-[32px]",
+  label = "Update profile picture",
+  showCamera = true,
+}: {
+  userId: string;
+  profile: OwnPublicProfile | null;
+  initials: string;
+  onSaved: () => void | Promise<void>;
+  size?: string;
+  label?: string;
+  showCamera?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [file, setFile] = useState<File>();
+  const [preview, setPreview] = useState("");
+  const [zoom, setZoom] = useState(1);
+  const [x, setX] = useState(50);
+  const [y, setY] = useState(50);
+  const [busy, setBusy] = useState<"upload" | "remove" | "">("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  useCommunityBackClose(open, () => !busy && setOpen(false));
+
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  function choose(next?: File) {
+    if (!next) return;
+    if (!next.type.startsWith("image/")) { setError("Please choose a picture file."); return; }
+    if (next.size > 8 * 1024 * 1024) { setError("Picture is too big. Choose one under 8 MB."); return; }
+    setFile(next); setPreview(URL.createObjectURL(next)); setZoom(1); setX(50); setY(50); setError(""); setMessage("");
+  }
+
+  async function usePicture() {
+    if (!file) return;
+    if (!profile?.community_consent_at) { setError("Join Community first, then add your profile picture."); return; }
+    setBusy("upload"); setError(""); setMessage("");
+    try {
+      const prepared = await squarePicture(file, zoom, x, y);
+      const url = await uploadCommunityPicture(userId, prepared, "avatar");
+      await savePublicProfile(userId, { avatar_url: url });
+      if (profile.avatar_url) await deleteCommunityPicture(userId, profile.avatar_url).catch(() => undefined);
+      await onSaved();
+      setMessage("Profile picture updated everywhere.");
+      setFile(undefined); setPreview("");
+      window.setTimeout(() => setOpen(false), 700);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not upload picture. Please try again.");
+    } finally { setBusy(""); }
+  }
+
+  async function remove() {
+    if (!profile?.avatar_url || !window.confirm("Remove your profile picture?")) return;
+    setBusy("remove"); setError(""); setMessage("");
+    try {
+      await savePublicProfile(userId, { avatar_url: null });
+      await deleteCommunityPicture(userId, profile.avatar_url).catch(() => undefined);
+      await onSaved();
+      setMessage("Profile picture removed.");
+      window.setTimeout(() => setOpen(false), 700);
+    } catch { setError("Could not remove picture. Please try again."); }
+    finally { setBusy(""); }
+  }
+
+  return (
+    <>
+      <button type="button" aria-label={label} onClick={() => { setOpen(true); setError(""); setMessage(""); }} className={`relative grid shrink-0 place-items-center overflow-visible rounded-full bg-primary font-extrabold text-primary-contrast ${size}`}>
+        <span className="absolute inset-0 grid place-items-center overflow-hidden rounded-full">
+          {profile?.avatar_url ? <img src={profile.avatar_url} alt="" className="h-full w-full object-cover" /> : initials}
+        </span>
+        {showCamera && <span className="absolute -right-1 -bottom-1 grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-[#7b1e2b] text-white shadow"><Camera className="h-4 w-4" aria-hidden /></span>}
+      </button>
+      {open && (
+        <div role="dialog" aria-modal="true" aria-label="Update profile picture" className="fixed inset-0 z-[80] grid place-items-end bg-black/60 p-0 text-black sm:place-items-center sm:p-4 dark:text-white">
+          <div className="max-h-[94vh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-white p-5 shadow-2xl sm:rounded-[28px] dark:bg-[#171717]">
+            <div className="flex items-center gap-3">
+              <h2 className="min-w-0 flex-1 text-xl font-black">Profile picture</h2>
+              <button type="button" aria-label="Close profile picture" disabled={Boolean(busy)} onClick={() => setOpen(false)} className="grid h-10 w-10 place-items-center rounded-full bg-black/5 dark:bg-white/10"><X className="h-5 w-5" aria-hidden /></button>
+            </div>
+            <p className="mt-1 text-sm text-black/60 dark:text-white/60">This picture shows in Community feed, stories, chat, friends and your public profile.</p>
+            <input ref={input} type="file" accept="image/*" aria-label="Choose new profile picture" className="hidden" onChange={(event) => { choose(event.target.files?.[0]); event.target.value = ""; }} />
+            <div className="mx-auto mt-5 grid h-56 w-56 place-items-center overflow-hidden rounded-full bg-[#fff3ec] text-5xl font-black text-[#7b1e2b] dark:bg-[#2b1116]">
+              {preview || profile?.avatar_url ? <img src={preview || profile?.avatar_url || ""} alt="Profile picture preview" className="h-full w-full object-cover" style={preview ? { transform: `scale(${zoom})`, transformOrigin: `${x}% ${y}%` } : undefined} /> : initials}
+            </div>
+            {file && (
+              <div className="mt-5 space-y-3">
+                <label className="block text-sm font-extrabold">Zoom<input aria-label="Profile picture zoom" type="range" min="1" max="2.5" step="0.05" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="mt-1 w-full accent-[#7b1e2b]" /></label>
+                <label className="block text-sm font-extrabold">Move left or right<input aria-label="Move profile picture left or right" type="range" min="0" max="100" value={x} onChange={(e) => setX(Number(e.target.value))} className="mt-1 w-full accent-[#7b1e2b]" /></label>
+                <label className="block text-sm font-extrabold">Move up or down<input aria-label="Move profile picture up or down" type="range" min="0" max="100" value={y} onChange={(e) => setY(Number(e.target.value))} className="mt-1 w-full accent-[#7b1e2b]" /></label>
+              </div>
+            )}
+            {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 p-3 font-bold text-red-800">{error}</p>}
+            {message && <p role="status" className="mt-4 rounded-2xl bg-[#fff3ec] p-3 font-bold text-[#7b1e2b]">{message}</p>}
+            <div className="mt-5 space-y-2.5">
+              <button type="button" disabled={Boolean(busy)} onClick={() => input.current?.click()} className="flex h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] font-extrabold text-[#7b1e2b] disabled:opacity-40"><Camera className="h-5 w-5" aria-hidden /> {file || profile?.avatar_url ? "Choose another picture" : "Choose picture"}</button>
+              {file && <button type="button" disabled={Boolean(busy)} aria-busy={busy === "upload"} onClick={() => void usePicture()} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#7b1e2b] font-extrabold text-white disabled:opacity-50">{busy === "upload" ? <><Loader2 className="h-5 w-5 animate-spin" aria-hidden /> Uploading picture...</> : "Use this picture"}</button>}
+              {profile?.avatar_url && !file && <button type="button" disabled={Boolean(busy)} aria-busy={busy === "remove"} onClick={() => void remove()} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-black/5 font-extrabold text-red-700 disabled:opacity-50 dark:bg-white/10">{busy === "remove" ? <><Loader2 className="h-5 w-5 animate-spin" aria-hidden /> Removing...</> : <><Trash2 className="h-5 w-5" aria-hidden /> Remove picture</>}</button>}
+              <button type="button" disabled={Boolean(busy)} onClick={() => setOpen(false)} className="h-12 w-full rounded-full font-extrabold">Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

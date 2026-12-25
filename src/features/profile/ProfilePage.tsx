@@ -5,7 +5,6 @@ import {
   Baby,
   Ban,
   Bookmark,
-  Camera,
   CalendarDays,
   ChevronRight,
   Eye,
@@ -21,7 +20,7 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { OutlineButton, PrimaryButton } from "@/components/Buttons";
 import { SurfaceCard, LineCard } from "@/components/Cards";
@@ -51,11 +50,11 @@ import {
   loadCommunity,
   loadOwnPublicProfile,
   savePublicProfile,
-  uploadCommunityPicture,
   type CommunityData,
   type OwnPublicProfile,
 } from "@/features/community/communityApi";
 import { useCommunityBackClose } from "@/features/community/PostMedia";
+import { ProfilePictureButton } from "@/features/community/ProfilePictureEditor";
 
 import { LIFE_STAGES, detailsUpdate } from "./details";
 import { privateProfileKey, updateMyPrivateProfile, type LifeStage } from "./privateProfile";
@@ -173,16 +172,13 @@ export function ProfilePage() {
   return (
     <main className="page-shell">
       <div className="flex flex-col items-center text-center">
-        <span
-          aria-hidden
-          className="relative grid h-[84px] w-[84px] place-items-center overflow-hidden rounded-full bg-primary text-[32px] font-extrabold text-primary-contrast"
-        >
-          {publicProfile.data?.profile?.avatar_url ? (
-            <img src={publicProfile.data.profile.avatar_url} alt="" className="absolute inset-0 h-full w-full object-cover" />
-          ) : (
-            initial
-          )}
-        </span>
+        <ProfilePictureButton
+          userId={userId}
+          profile={publicProfile.data?.profile ?? null}
+          initials={initial}
+          onSaved={() => publicProfile.refetch()}
+        />
+        <p className="mt-2 text-sm font-bold text-muted">Tap your picture to update it</p>
         <h1 className="mt-3 text-2xl leading-tight font-extrabold text-foreground">
           {displayName}
         </h1>
@@ -541,46 +537,33 @@ function PublicProfileCard({
   const [name, setName] = useState(profile?.display_name ?? fallbackName);
   const [bio, setBio] = useState(profile?.bio ?? "");
   const [location, setLocation] = useState(profile?.location ?? "");
-  const [picture, setPicture] = useState<File>();
-  const [preview, setPreview] = useState(profile?.avatar_url ?? "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (editing) return;
     setName(profile?.display_name ?? fallbackName);
     setBio(profile?.bio ?? "");
     setLocation(profile?.location ?? "");
-    setPreview(profile?.avatar_url ?? "");
-    setPicture(undefined);
   }, [editing, fallbackName, profile]);
 
   async function save() {
     if (backendMissing) {
-      setMessage("Community database is not ready yet. Your picture preview stays on this phone.");
+      setMessage("Community database is not ready yet.");
       return;
     }
     setSaving(true);
     setMessage("");
     try {
-      let avatarUrl = profile?.avatar_url ?? null;
-      if (picture) {
-        if (!profile?.community_consent_at) {
-          setMessage("Join Community first, then add your profile picture here.");
-          return;
-        }
-        avatarUrl = await uploadCommunityPicture(userId, picture, "avatar");
-      }
       await savePublicProfile(userId, {
         display_name: name.trim() || fallbackName || "Mamagist mother",
         bio: bio.trim() || null,
         location: location.trim() || null,
-        avatar_url: avatarUrl,
+        avatar_url: profile?.avatar_url ?? null,
       });
       setEditing(false);
-      setMessage("Profile picture, bio and location saved.");
+      setMessage("Name, bio and location saved.");
       onSaved();
     } catch {
       setMessage("Could not save. Please try again.");
@@ -604,8 +587,19 @@ function PublicProfileCard({
             </p>
           ) : null}
           {message ? <p className="font-bold text-primary">{message}</p> : null}
+          <div className="flex items-center gap-3">
+            <ProfilePictureButton
+              userId={userId}
+              profile={profile}
+              initials={initialsFor(profile?.display_name || fallbackName || "Mamagist mother")}
+              onSaved={onSaved}
+              size="h-16 w-16 text-xl"
+              label="Update profile picture from profile card"
+            />
+            <p className="text-sm font-bold text-muted">Tap picture or camera to change or remove it.</p>
+          </div>
           <OutlineButton type="button" onClick={() => setEditing(true)}>
-            Edit picture, bio and location
+            Edit name, bio and location
           </OutlineButton>
           <OutlineButton
             type="button"
@@ -627,27 +621,6 @@ function PublicProfileCard({
         </div>
       ) : (
         <div className="mt-4 space-y-4">
-          <input
-            ref={input}
-            type="file"
-            accept="image/*"
-            aria-label="Choose profile picture"
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (!file) return;
-              setPicture(file);
-              setPreview(URL.createObjectURL(file));
-            }}
-          />
-          <div className="flex items-center gap-3">
-            <span className="relative grid h-16 w-16 place-items-center overflow-hidden rounded-full bg-surface text-xl font-extrabold">
-              {preview ? <img src={preview} alt="Profile picture preview" className="absolute inset-0 h-full w-full object-cover" /> : "M"}
-            </span>
-            <OutlineButton type="button" onClick={() => input.current?.click()}>
-              <Camera className="mr-2 h-5 w-5" aria-hidden /> Choose picture
-            </OutlineButton>
-          </div>
           <FormField id="communityName" label="Name other mothers will see">
             <TextInput id="communityName" value={name} onChange={(e) => setName(e.target.value)} />
           </FormField>
@@ -659,7 +632,7 @@ function PublicProfileCard({
           </FormField>
           {message ? <p className="font-bold text-primary">{message}</p> : null}
           <PrimaryButton type="button" disabled={saving} onClick={() => void save()}>
-            {saving ? "Saving..." : "Save picture, bio and location"}
+            {saving ? "Saving..." : "Save name, bio and location"}
           </PrimaryButton>
           <OutlineButton type="button" disabled={saving} onClick={() => setEditing(false)}>
             Cancel

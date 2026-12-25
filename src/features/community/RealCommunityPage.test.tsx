@@ -43,6 +43,7 @@ const api = vi.hoisted(() => ({
   startConversation: vi.fn(async () => "conversation-1"),
   unhidePost: vi.fn(async () => undefined),
   uploadCommunityPicture: vi.fn(async () => "https://example.com/upload.jpg"),
+  deleteCommunityPicture: vi.fn(async () => undefined),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -153,6 +154,13 @@ describe("RealCommunityPage", () => {
     expect(screen.getByText("Fresh food ideas for little ones.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Add friend/ }));
     expect(api.sendFriendRequest).toHaveBeenCalledWith("me", "blessing");
+  });
+
+  it("tap own Community picture opens picture update", () => {
+    render(<RealCommunityPage userId="me" data={data} reload={vi.fn(async () => undefined)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Update your Community profile picture" }));
+    expect(screen.getByRole("dialog", { name: "Update profile picture" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Choose picture/ })).toBeTruthy();
   });
 
   it("three dot menu hides unfollows and edits own post", async () => {

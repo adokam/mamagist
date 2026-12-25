@@ -73,6 +73,7 @@ import {
   type ShareChoice,
   type StoryViewerItem,
 } from "./PostMedia";
+import { ProfilePictureButton } from "./ProfilePictureEditor";
 
 type Tab = "home" | "friends" | "circles" | "chat" | "saved" | "notifications";
 
@@ -682,7 +683,7 @@ export function RealCommunityPage({
             onClick={() => void navigate({ to: "/profile" })}
             className="flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] border-transparent"
           >
-            <User className="h-[22px] w-[22px]" aria-hidden />
+            {me.avatarUrl ? <img src={me.avatarUrl} alt="" className="h-[26px] w-[26px] rounded-full object-cover ring-2 ring-[#7b1e2b]" /> : <User className="h-[22px] w-[22px]" aria-hidden />}
             <span className="text-[10px] font-bold">Profile</span>
           </button>
         </nav>
@@ -932,7 +933,7 @@ export function RealCommunityPage({
                 </button>
               )}
               <div className="flex items-center gap-3">
-                <Avatar person={me} />
+                <ProfilePictureButton userId={userId} profile={data.me} initials={me.initials} onSaved={reload} size="h-10 w-10 text-xs" label="Update your Community profile picture" />
                 <button type="button" onClick={() => setComposerOpen(true)} className="h-10 min-w-0 flex-1 rounded-full bg-[#f7f0ed] px-4 text-left text-sm text-black/65 dark:bg-[#1c1c1e] dark:text-white/65">
                   Share with mothers...
                 </button>

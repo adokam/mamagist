@@ -283,6 +283,16 @@ export async function uploadCommunityPicture(
   return db.storage.from("community-media").getPublicUrl(path).data.publicUrl;
 }
 
+export async function deleteCommunityPicture(userId: string, publicUrl: string): Promise<void> {
+  const marker = "/storage/v1/object/public/community-media/";
+  const index = publicUrl.indexOf(marker);
+  if (index < 0) return;
+  const path = decodeURIComponent(publicUrl.slice(index + marker.length).split("?")[0]);
+  if (!path.startsWith(`${userId}/`)) return;
+  const { error } = await db.storage.from("community-media").remove([path]);
+  if (error) throw error;
+}
+
 export async function loadCommunity(userId: string): Promise<CommunityLoad> {
   if (!userId) return { mode: "demo", reason: "signed-out" };
   let me: OwnPublicProfile | null;

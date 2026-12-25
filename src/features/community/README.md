@@ -61,3 +61,12 @@ show to another mother.
 Own Profile has View as public. It opens the outsider public profile view
 with name, picture, bio, location, posts, photos and friends only, plus a
 clear Back to my profile exit. Phone back also closes the preview.
+
+Profile picture update is direct: tap the picture or camera badge on the
+main Profile, in the profile card, or beside the Community composer. Choose
+a picture, adjust the square crop with zoom and move controls, then Use this
+picture. It uploads to community-media, saves avatar_url through the own
+profile RPC, reloads Community or Profile, and removes the old own storage
+file when possible. Remove picture clears avatar_url and deletes the own
+storage file when possible. No migration is needed because the existing
+bucket, delete policy and public profile RPC cover it.

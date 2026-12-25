@@ -112,6 +112,7 @@ vi.mock("@/features/community/communityApi", () => ({
   })),
   savePublicProfile: vi.fn(async () => undefined),
   uploadCommunityPicture: vi.fn(async () => "https://example.com/upload.jpg"),
+  deleteCommunityPicture: vi.fn(async () => undefined),
 }));
 
 import { ProfilePage } from "./ProfilePage";
@@ -150,6 +151,14 @@ describe("ProfilePage public preview", () => {
       expect(screen.queryByRole("dialog", { name: "View as public preview" })).toBeNull(),
     );
     expect(screen.getByRole("button", { name: /View as public/ })).toBeTruthy();
+  });
+
+  it("tap profile picture or camera opens easy picture update", async () => {
+    renderProfile();
+    fireEvent.click(await screen.findByRole("button", { name: "Update profile picture" }));
+    expect(screen.getByRole("dialog", { name: "Update profile picture" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Choose another picture/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Remove picture/ })).toBeTruthy();
   });
 
   it("phone back closes public preview and stays on own profile", async () => {
