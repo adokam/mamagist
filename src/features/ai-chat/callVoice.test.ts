@@ -34,6 +34,7 @@ import {
   TURN_SILENCE_UNFINISHED_MS,
   voiceCallSupported,
   hasAtLeastTwoWords,
+  shouldSendTurnText,
   shouldStartRecognition,
   isCurrentRecognitionSession,
   silenceTimeoutAction,
@@ -476,10 +477,12 @@ describe("turns method", () => {
     expect(canInterrupt("listening", false)).toBe(false);
   });
 
-  it("ignores turns under two words", () => {
+  it("sends one clear word like hello instead of clearing it", () => {
     expect(hasAtLeastTwoWords("hello")).toBe(false);
-    expect(hasAtLeastTwoWords("hey Debby")).toBe(true);
-    expect(hasAtLeastTwoWords("")).toBe(false);
+    expect(shouldSendTurnText("hello")).toBe(true);
+    expect(shouldSendTurnText("hey Debby")).toBe(true);
+    expect(shouldSendTurnText("")).toBe(false);
+    expect(shouldSendTurnText("   ")).toBe(false);
   });
 
   it("60 second silence prompts, 30 more ends", () => {
@@ -506,7 +509,7 @@ describe("turns method", () => {
       // fragment in listening. Safety net drops it, nothing sends.
       const heard = turn % 2 === 0 ? "I'm" : "I'm Deb";
       const cleaned = isDebbyEcho(heard, debby) ? "" : stripDebbyEcho(heard, debby);
-      if (cleaned && hasAtLeastTwoWords(cleaned)) selfReplies += 1;
+      if (shouldSendTurnText(cleaned)) selfReplies += 1;
     }
     expect(selfReplies).toBe(0);
   });

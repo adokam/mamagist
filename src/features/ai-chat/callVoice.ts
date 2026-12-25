@@ -239,13 +239,21 @@ export function voiceCallSupported(input: {
   );
 }
 
-/** Words in a heard turn. Turns under two words are ignored. */
+/** Words in a heard turn. One clear word is a real turn. */
 export function countTurnWords(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
 
 export function hasAtLeastTwoWords(text: string): boolean {
   return countTurnWords(text) >= 2;
+}
+
+/**
+ * A clear one word turn, like hello, sends normally. Echo words are
+ * removed before this check, so this does not let Debby answer herself.
+ */
+export function shouldSendTurnText(text: string): boolean {
+  return countTurnWords(text) >= 1;
 }
 
 /** Recognition may start only in listening, after the echo guard. */

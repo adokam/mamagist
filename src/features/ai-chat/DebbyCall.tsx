@@ -28,7 +28,7 @@ import {
   callTranscribeLine,
   ECHO_GUARD_MS,
   TAP_INTERRUPT_DELAY_MS,
-  hasAtLeastTwoWords,
+  shouldSendTurnText,
   silenceTimeoutAction,
   isDebbyEcho,
   stripDebbyEcho,
@@ -984,15 +984,6 @@ export function DebbyCall({
         window.setTimeout(() => listenRef.current("", true), 150);
         return;
       }
-      if (mode === "send" && liveText && !hasAtLeastTwoWords(liveText)) {
-        // Under two words is ignored. Keep listening quietly.
-        turn.finished = true;
-        turnRef.current = null;
-        setLiveWords("");
-        stopRecognition();
-        window.setTimeout(() => listenRef.current("", true), 150);
-        return;
-      }
       if (mode === "send" && !turn.heardSpeech && !liveText) {
         // Tapped finish with nothing heard yet: keep listening, hands free.
         return;
@@ -1126,13 +1117,8 @@ export function DebbyCall({
               ? ""
               : stripDebbyEcho(rawText, lastSpokenRef.current)
             : rawText;
-        if (text && hasAtLeastTwoWords(text)) {
+        if (shouldSendTurnText(text)) {
           sendHerText(text, turn.lastSpeechAt);
-          return;
-        }
-        if (text) {
-          setLiveWords("");
-          window.setTimeout(() => listenRef.current("", true), 150);
           return;
         }
         setLiveWords("");
