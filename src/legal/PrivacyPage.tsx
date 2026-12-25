@@ -22,6 +22,7 @@ const sections: LegalSection[] = [
       "Pregnancy details: the first day of your last period, your due date, your stage, whether this is your first baby, your state, and your baby's birth date. You choose what to share.",
       "Your chats with Debby, and short notes that Debby keeps about you so she can answer better.",
       "Your daily checklist ticks and your reminder settings.",
+      "Community information, only if you join Community: your community name, profile picture, bio and location if you add them, posts, stories, comments, likes, saved posts, friend requests, circle membership, friend messages, notifications, blocks and reports.",
       "The times when you accepted our Terms and agreed to the use of your health information.",
       "Small pieces of data stored on your phone: your login session, your dark mode choice, your daily feeling check-in for today, your mother tools entries, whether you dismissed the install card, whether you accepted the voice call notice, which Privacy Policy version you have seen, and the last daily task titles and weekly tip so the app can show something useful offline.",
       "Your voice, if you use the microphone or voice call. We turn it into text and we do not keep the recording.",
@@ -42,6 +43,7 @@ const sections: LegalSection[] = [
       "To show your pregnancy week, your tips, and your daily checklist.",
       "To let Debby answer you.",
       "To send you reminders, if you turn them on.",
+      "To run Community if you join it. Community is public to signed-in mothers who join. Your community name, profile picture, posts, stories, comments and any bio or location you add can be seen by joined mothers. Community pictures can be opened by anyone who has the picture link. Your pregnancy week, stage, dates, private state, Debby chats and health information are not shown in Community. Friend messages can be seen only by the people in that chat. Reports are not shown to other mothers.",
       "To keep the app safe and fix problems.",
       "We do not sell your information. We do not show ads. We do not use your health messages for advertising or for tracking.",
     ],
@@ -86,7 +88,7 @@ const sections: LegalSection[] = [
   {
     heading: "10. Security",
     paragraphs: [
-      "Each person can read only her own health information. Information travels over secure connections. You stay signed in on your phone until you log out. If you share your phone, log out when you finish. Only the people who must work on the system can reach it, and only when needed. No system is perfectly safe. If a breach affects you, we will tell you and the authorities as the law requires.",
+      "Each person can read only her own health information. Community content is different: if you join and post, joined mothers can read it as explained above. Information travels over secure connections. You stay signed in on your phone until you log out. If you share your phone, log out when you finish. Only the people who must work on the system can reach it, and only when needed. No system is perfectly safe. If a breach affects you, we will tell you and the authorities as the law requires.",
     ],
   },
   {

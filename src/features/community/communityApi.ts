@@ -1,0 +1,501 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { supabase } from "@/integrations/supabase/client";
+
+// New social tables are not in generated types until the migration is applied
+// and types are regenerated. This local untyped client keeps generated files
+// untouched while all table names stay in this one file.
+const db = supabase as unknown as SupabaseClient;
+
+export type PublicProfile = {
+  id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  bio: string | null;
+  location: string | null;
+  community_consent_at: string | null;
+};
+
+export type Person = { id: string; name: string; avatarUrl: string | null; initials: string };
+export type CommunityPost = {
+  id: string;
+  userId: string;
+  circleId: string | null;
+  body: string;
+  imageUrl: string | null;
+  createdAt: string;
+  author: Person;
+  likeCount: number;
+  likedByMe: boolean;
+  savedByMe: boolean;
+  comments: CommunityComment[];
+};
+export type CommunityComment = {
+  id: string;
+  postId: string;
+  userId: string;
+  body: string;
+  createdAt: string;
+  author: Person;
+};
+export type CommunityStory = {
+  id: string;
+  userId: string;
+  imageUrl: string;
+  caption: string;
+  author: Person;
+};
+export type Friendship = {
+  id: string;
+  requesterId: string;
+  addresseeId: string;
+  status: "pending" | "accepted" | "declined";
+  person: Person;
+};
+export type CommunityCircle = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  imageUrl: string | null;
+  memberCount: number;
+  joined: boolean;
+};
+export type CommunityMessage = {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  body: string;
+  createdAt: string;
+};
+export type CommunityConversation = {
+  id: string;
+  person: Person;
+  messages: CommunityMessage[];
+  updatedAt: string;
+};
+export type CommunityNotification = {
+  id: string;
+  kind: string;
+  body: string;
+  actor: Person | null;
+  readAt: string | null;
+  createdAt: string;
+};
+export type CommunityData = {
+  mode: "real";
+  me: PublicProfile;
+  posts: CommunityPost[];
+  stories: CommunityStory[];
+  people: Person[];
+  friendships: Friendship[];
+  circles: CommunityCircle[];
+  conversations: CommunityConversation[];
+  allPeople: Person[];
+  publicFriendships: { requesterId: string; addresseeId: string }[];
+  followingIds: string[];
+  hiddenPostIds: string[];
+  notifications: CommunityNotification[];
+};
+export type CommunityLoad =
+  | CommunityData
+  | { mode: "demo"; reason: "missing-backend" | "signed-out" | "error" }
+  | { mode: "consent"; me: PublicProfile };
+
+type Row = Record<string, unknown>;
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+function nullableText(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null;
+}
+export function initialsFor(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "M";
+  return parts
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+}
+export function personFromProfile(row: Row | undefined, fallbackId = ""): Person {
+  const name = text(row?.display_name).trim() || "Mamagist mother";
+  return {
+    id: text(row?.id) || fallbackId,
+    name,
+    avatarUrl: nullableText(row?.avatar_url),
+    initials: initialsFor(name),
+  };
+}
+export function isMissingBackendError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const code = text((error as Row).code);
+  const message = `${text((error as Row).message)} ${text((error as Row).details)}`.toLowerCase();
+  return (
+    ["42P01", "42703", "PGRST200", "PGRST204", "PGRST205"].includes(code) ||
+    message.includes("does not exist") ||
+    message.includes("schema cache") ||
+    message.includes("could not find the table") ||
+    message.includes("could not find the") && message.includes("column")
+  );
+}
+
+async function rows(table: string, query: (q: ReturnType<typeof db.from>) => unknown) {
+  const result = (await query(db.from(table))) as { data: Row[] | null; error: unknown };
+  if (result.error) throw result.error;
+  return result.data ?? [];
+}
+
+export async function loadPublicProfile(userId: string): Promise<PublicProfile | null> {
+  const { data, error } = await db
+    .from("profiles")
+    .select("id, display_name, avatar_url, bio, location, community_consent_at")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const row = data as Row;
+  return {
+    id: text(row.id),
+    display_name: nullableText(row.display_name),
+    avatar_url: nullableText(row.avatar_url),
+    bio: nullableText(row.bio),
+    location: nullableText(row.location),
+    community_consent_at: nullableText(row.community_consent_at),
+  };
+}
+
+export async function savePublicProfile(
+  userId: string,
+  values: Partial<Omit<PublicProfile, "id">>,
+): Promise<void> {
+  const { error } = await db.from("profiles").upsert({ id: userId, ...values });
+  if (error) throw error;
+}
+
+export async function joinCommunity(userId: string, displayName: string): Promise<void> {
+  await savePublicProfile(userId, {
+    display_name: displayName.trim() || "Mamagist mother",
+    community_consent_at: new Date().toISOString(),
+  });
+}
+
+export async function uploadCommunityPicture(
+  userId: string,
+  file: File,
+  kind: "avatar" | "post" | "story" | "circle",
+): Promise<string> {
+  if (!file.type.startsWith("image/")) throw new Error("Please choose a picture file.");
+  if (file.size > 8 * 1024 * 1024) throw new Error("Picture is too big. Choose one under 8 MB.");
+  const ext = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+  const path = `${userId}/${kind}-${Date.now()}-${crypto.randomUUID()}.${ext}`;
+  const { error } = await db.storage.from("community-media").upload(path, file, {
+    contentType: file.type,
+    upsert: false,
+  });
+  if (error) throw error;
+  return db.storage.from("community-media").getPublicUrl(path).data.publicUrl;
+}
+
+export async function loadCommunity(userId: string): Promise<CommunityLoad> {
+  if (!userId) return { mode: "demo", reason: "signed-out" };
+  let me: PublicProfile | null;
+  try {
+    me = await loadPublicProfile(userId);
+  } catch (error) {
+    return { mode: "demo", reason: isMissingBackendError(error) ? "missing-backend" : "error" };
+  }
+  if (!me) {
+    me = {
+      id: userId,
+      display_name: null,
+      avatar_url: null,
+      bio: null,
+      location: null,
+      community_consent_at: null,
+    };
+  }
+  if (!me.community_consent_at) return { mode: "consent", me };
+
+  try {
+    const [
+      profileRows,
+      postRows,
+      likeRows,
+      savedRows,
+      followRows,
+      hiddenRows,
+      commentRows,
+      storyRows,
+      friendshipRows,
+      circleRows,
+      memberRows,
+      conversationRows,
+      conversationMemberRows,
+      messageRows,
+      notificationRows,
+      blockRows,
+    ] = await Promise.all([
+      // People list fields only. No bio, location, week or stage is selected here.
+      rows("profiles", (q) =>
+        q
+          .select("id, display_name, avatar_url")
+          .not("community_consent_at", "is", null)
+          .limit(200),
+      ),
+      rows("social_posts", (q) =>
+        q.select("*").order("created_at", { ascending: false }).limit(50),
+      ),
+      rows("social_likes", (q) => q.select("post_id, user_id").limit(1000)),
+      rows("social_saved_posts", (q) => q.select("post_id").eq("user_id", userId)),
+      rows("social_follows", (q) => q.select("follower_id, following_id").limit(2000)),
+      rows("social_hidden_posts", (q) => q.select("post_id").eq("user_id", userId)),
+      rows("social_comments", (q) =>
+        q.select("*").order("created_at", { ascending: true }).limit(500),
+      ),
+      rows("social_stories", (q) =>
+        q
+          .select("*")
+          .gt("expires_at", new Date().toISOString())
+          .order("created_at", { ascending: false })
+          .limit(50),
+      ),
+      rows("social_friendships", (q) =>
+        q.select("*").order("created_at", { ascending: false }).limit(200),
+      ),
+      rows("social_circles", (q) => q.select("*").order("created_at", { ascending: true })),
+      rows("social_circle_members", (q) => q.select("circle_id, user_id").limit(2000)),
+      rows("social_conversations", (q) =>
+        q.select("*").order("updated_at", { ascending: false }).limit(50),
+      ),
+      rows("social_conversation_members", (q) =>
+        q.select("conversation_id, user_id").limit(500),
+      ),
+      rows("social_messages", (q) =>
+        q.select("*").order("created_at", { ascending: true }).limit(1000),
+      ),
+      rows("social_notifications", (q) =>
+        q.select("*").order("created_at", { ascending: false }).limit(50),
+      ),
+      rows("social_blocks", (q) => q.select("blocked_id").eq("blocker_id", userId)),
+    ]);
+
+    const blocked = new Set(blockRows.map((row) => text(row.blocked_id)));
+    const peopleById = new Map(
+      profileRows
+        .filter((row) => !blocked.has(text(row.id)))
+        .map((row) => [text(row.id), personFromProfile(row)]),
+    );
+    const person = (id: string) =>
+      peopleById.get(id) ?? personFromProfile(undefined, id);
+    const commentsByPost = new Map<string, CommunityComment[]>();
+    for (const row of commentRows) {
+      if (blocked.has(text(row.user_id))) continue;
+      const comment: CommunityComment = {
+        id: text(row.id),
+        postId: text(row.post_id),
+        userId: text(row.user_id),
+        body: text(row.body),
+        createdAt: text(row.created_at),
+        author: person(text(row.user_id)),
+      };
+      commentsByPost.set(comment.postId, [...(commentsByPost.get(comment.postId) ?? []), comment]);
+    }
+    const hiddenPostIds = hiddenRows.map((row) => text(row.post_id)).filter(Boolean);
+    const posts = postRows
+      .filter((row) => !blocked.has(text(row.user_id)))
+      .map((row) => {
+        const id = text(row.id);
+        const likes = likeRows.filter((like) => text(like.post_id) === id);
+        return {
+          id,
+          userId: text(row.user_id),
+          circleId: nullableText(row.circle_id),
+          body: text(row.body),
+          imageUrl: nullableText(row.image_url),
+          createdAt: text(row.created_at),
+          author: person(text(row.user_id)),
+          likeCount: likes.length,
+          likedByMe: likes.some((like) => text(like.user_id) === userId),
+          savedByMe: savedRows.some((saved) => text(saved.post_id) === id),
+          comments: commentsByPost.get(id) ?? [],
+        };
+      });
+    const friendships = friendshipRows
+      .filter((row) => text(row.requester_id) === userId || text(row.addressee_id) === userId)
+      .filter((row) => {
+        const other = text(row.requester_id) === userId ? text(row.addressee_id) : text(row.requester_id);
+        return !blocked.has(other);
+      })
+      .map((row) => {
+        const requesterId = text(row.requester_id);
+        const addresseeId = text(row.addressee_id);
+        return {
+          id: text(row.id),
+          requesterId,
+          addresseeId,
+          status: text(row.status) as Friendship["status"],
+          person: person(requesterId === userId ? addresseeId : requesterId),
+        };
+      });
+    const related = new Set(
+      friendships.flatMap((item) => [item.requesterId, item.addresseeId]),
+    );
+    const people = [...peopleById.values()].filter(
+      (item) => item.id !== userId && !related.has(item.id),
+    );
+    const conversations = conversationRows.flatMap((row) => {
+      const id = text(row.id);
+      const other = conversationMemberRows.find(
+        (member) => text(member.conversation_id) === id && text(member.user_id) !== userId,
+      );
+      if (!other || blocked.has(text(other.user_id))) return [];
+      return [
+        {
+          id,
+          person: person(text(other.user_id)),
+          updatedAt: text(row.updated_at),
+          messages: messageRows
+            .filter((message) => text(message.conversation_id) === id)
+            .map((message) => ({
+              id: text(message.id),
+              conversationId: id,
+              senderId: text(message.sender_id),
+              body: text(message.body),
+              createdAt: text(message.created_at),
+            })),
+        },
+      ];
+    });
+
+    return {
+      mode: "real",
+      me,
+      posts,
+      stories: storyRows
+        .filter((row) => !blocked.has(text(row.user_id)))
+        .map((row) => ({
+          id: text(row.id),
+          userId: text(row.user_id),
+          imageUrl: text(row.image_url),
+          caption: text(row.caption),
+          author: person(text(row.user_id)),
+        })),
+      people,
+      friendships,
+      circles: circleRows.map((row) => {
+        const id = text(row.id);
+        const members = memberRows.filter((member) => text(member.circle_id) === id);
+        return {
+          id,
+          slug: text(row.slug),
+          name: text(row.name),
+          description: text(row.description),
+          imageUrl: nullableText(row.image_url),
+          memberCount: members.length,
+          joined: members.some((member) => text(member.user_id) === userId),
+        };
+      }),
+      conversations,
+      allPeople: [...peopleById.values()],
+      publicFriendships: friendshipRows
+        .filter((row) => text(row.status) === "accepted")
+        .map((row) => ({ requesterId: text(row.requester_id), addresseeId: text(row.addressee_id) })),
+      followingIds: followRows
+        .filter((row) => text(row.follower_id) === userId)
+        .map((row) => text(row.following_id)),
+      hiddenPostIds,
+      notifications: notificationRows.map((row) => ({
+        id: text(row.id),
+        kind: text(row.kind),
+        body: text(row.body),
+        actor: row.actor_id ? person(text(row.actor_id)) : null,
+        readAt: nullableText(row.read_at),
+        createdAt: text(row.created_at),
+      })),
+    };
+  } catch (error) {
+    return { mode: "demo", reason: isMissingBackendError(error) ? "missing-backend" : "error" };
+  }
+}
+
+async function must(result: PromiseLike<{ error: unknown }>) {
+  const { error } = await result;
+  if (error) throw error;
+}
+
+export const createPost = (userId: string, body: string, imageUrl: string | null, circleId: string | null = null) =>
+  must(db.from("social_posts").insert({ user_id: userId, body: body.trim(), image_url: imageUrl, circle_id: circleId }));
+export const deletePost = (postId: string) => must(db.from("social_posts").delete().eq("id", postId));
+export const addComment = (userId: string, postId: string, body: string) =>
+  must(db.from("social_comments").insert({ user_id: userId, post_id: postId, body: body.trim() }));
+export const setLike = (userId: string, postId: string, liked: boolean) =>
+  liked
+    ? must(db.from("social_likes").insert({ user_id: userId, post_id: postId }))
+    : must(db.from("social_likes").delete().eq("user_id", userId).eq("post_id", postId));
+export const createStory = (userId: string, imageUrl: string, caption = "") =>
+  must(db.from("social_stories").insert({ user_id: userId, image_url: imageUrl, caption }));
+export const sendFriendRequest = (userId: string, otherId: string) =>
+  must(db.from("social_friendships").insert({ requester_id: userId, addressee_id: otherId }));
+export const answerFriendRequest = (id: string, accepted: boolean) =>
+  must(db.from("social_friendships").update({ status: accepted ? "accepted" : "declined" }).eq("id", id));
+export const removeFriendship = (id: string) =>
+  must(db.from("social_friendships").delete().eq("id", id));
+export const joinCircle = (userId: string, circleId: string) =>
+  must(db.from("social_circle_members").insert({ user_id: userId, circle_id: circleId }));
+export const leaveCircle = (userId: string, circleId: string) =>
+  must(db.from("social_circle_members").delete().eq("user_id", userId).eq("circle_id", circleId));
+export const createCircle = (userId: string, name: string, description: string, imageUrl: string | null) =>
+  must(
+    db.from("social_circles").insert({
+      created_by: userId,
+      name: name.trim(),
+      description: description.trim(),
+      image_url: imageUrl,
+      slug: `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 45) || "circle"}-${Date.now().toString(36)}`,
+    }),
+  );
+export async function startConversation(otherId: string): Promise<string> {
+  const { data, error } = await db.rpc("social_start_conversation", { other_user: otherId });
+  if (error) throw error;
+  return String(data);
+}
+export const sendMessage = (userId: string, conversationId: string, body: string) =>
+  must(db.from("social_messages").insert({ sender_id: userId, conversation_id: conversationId, body: body.trim() }));
+export const markNotificationsRead = (userId: string) =>
+  must(
+    db
+      .from("social_notifications")
+      .update({ read_at: new Date().toISOString() })
+      .eq("user_id", userId)
+      .is("read_at", null),
+  );
+export const blockUser = (userId: string, otherId: string) =>
+  must(db.from("social_blocks").insert({ blocker_id: userId, blocked_id: otherId }));
+export const reportContent = (
+  userId: string,
+  values: { reportedUserId?: string; postId?: string; commentId?: string; reason: string },
+) =>
+  must(
+    db.from("social_reports").insert({
+      reporter_id: userId,
+      reported_user_id: values.reportedUserId ?? null,
+      post_id: values.postId ?? null,
+      comment_id: values.commentId ?? null,
+      reason: values.reason.trim(),
+    }),
+  );
+export const setSavedPost = (userId: string, postId: string, saved: boolean) =>
+  saved
+    ? must(db.from("social_saved_posts").insert({ user_id: userId, post_id: postId }))
+    : must(db.from("social_saved_posts").delete().eq("user_id", userId).eq("post_id", postId));
+export const setFollowing = (userId: string, otherId: string, following: boolean) =>
+  following
+    ? must(db.from("social_follows").insert({ follower_id: userId, following_id: otherId }))
+    : must(db.from("social_follows").delete().eq("follower_id", userId).eq("following_id", otherId));
+export const hidePost = (userId: string, postId: string) =>
+  must(db.from("social_hidden_posts").insert({ user_id: userId, post_id: postId }));
+export const unhidePost = (userId: string, postId: string) =>
+  must(db.from("social_hidden_posts").delete().eq("user_id", userId).eq("post_id", postId));
+export const editPost = (postId: string, body: string) =>
+  must(db.from("social_posts").update({ body: body.trim() }).eq("id", postId));

@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Baby,
+  Bookmark,
+  Camera,
   CalendarDays,
   ChevronRight,
   FileText,
@@ -11,7 +13,7 @@ import {
   ShieldCheck,
   User,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { OutlineButton, PrimaryButton } from "@/components/Buttons";
 import { SurfaceCard, LineCard } from "@/components/Cards";
@@ -35,6 +37,13 @@ import {
 import { NIGERIAN_STATES } from "@/config/nigerian-states";
 import { supabase } from "@/integrations/supabase/client";
 import { InstallAppButton } from "@/features/pwa/InstallAppButton";
+import {
+  isMissingBackendError,
+  loadPublicProfile,
+  savePublicProfile,
+  uploadCommunityPicture,
+  type PublicProfile,
+} from "@/features/community/communityApi";
 
 import { LIFE_STAGES, detailsUpdate } from "./details";
 import { privateProfileKey, updateMyPrivateProfile, type LifeStage } from "./privateProfile";
@@ -85,6 +94,19 @@ export function ProfilePage() {
           state: null,
         }
       );
+    },
+  });
+
+  const publicProfile = useQuery({
+    queryKey: ["public-profile", userId],
+    enabled: Boolean(userId),
+    queryFn: async (): Promise<{ profile: PublicProfile | null; backendMissing: boolean }> => {
+      try {
+        return { profile: await loadPublicProfile(userId), backendMissing: false };
+      } catch (error) {
+        if (isMissingBackendError(error)) return { profile: null, backendMissing: true };
+        throw error;
+      }
     },
   });
 
@@ -141,9 +163,13 @@ export function ProfilePage() {
       <div className="flex flex-col items-center text-center">
         <span
           aria-hidden
-          className="grid h-[84px] w-[84px] place-items-center rounded-full bg-primary text-[32px] font-extrabold text-primary-contrast"
+          className="relative grid h-[84px] w-[84px] place-items-center overflow-hidden rounded-full bg-primary text-[32px] font-extrabold text-primary-contrast"
         >
-          {initial}
+          {publicProfile.data?.profile?.avatar_url ? (
+            <img src={publicProfile.data.profile.avatar_url} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          ) : (
+            initial
+          )}
         </span>
         <h1 className="mt-3 text-2xl leading-tight font-extrabold text-foreground">
           {displayName}
@@ -233,11 +259,28 @@ export function ProfilePage() {
               ) : null}
             </div>
           </LineCard>
+          <PublicProfileCard
+            userId={userId}
+            profile={publicProfile.data?.profile ?? null}
+            backendMissing={publicProfile.data?.backendMissing ?? false}
+            fallbackName={data.full_name ?? ""}
+            onSaved={() => void publicProfile.refetch()}
+          />
           <PrimaryButton type="button" onClick={() => setEditing(true)}>
             Edit details
           </PrimaryButton>
 
           <LineCard>
+            <Link
+              to="/community"
+              className="flex items-center gap-3 border-b border-line py-3 first:pt-0 last:border-b-0 last:pb-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface text-foreground">
+                <Bookmark className="h-5 w-5" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1 text-base font-bold text-foreground">Saved posts</span>
+              <ChevronRight className="h-6 w-6 shrink-0 text-foreground" aria-hidden />
+            </Link>
             <LinkRow
               to="/settings"
               icon={<Settings className="h-5 w-5" aria-hidden />}
@@ -465,5 +508,134 @@ function EditDetails({
         </OutlineButton>
       </div>
     </div>
+  );
+}
+
+
+function PublicProfileCard({
+  userId,
+  profile,
+  backendMissing,
+  fallbackName,
+  onSaved,
+}: {
+  userId: string;
+  profile: PublicProfile | null;
+  backendMissing: boolean;
+  fallbackName: string;
+  onSaved: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(profile?.display_name ?? fallbackName);
+  const [bio, setBio] = useState(profile?.bio ?? "");
+  const [location, setLocation] = useState(profile?.location ?? "");
+  const [picture, setPicture] = useState<File>();
+  const [preview, setPreview] = useState(profile?.avatar_url ?? "");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editing) return;
+    setName(profile?.display_name ?? fallbackName);
+    setBio(profile?.bio ?? "");
+    setLocation(profile?.location ?? "");
+    setPreview(profile?.avatar_url ?? "");
+    setPicture(undefined);
+  }, [editing, fallbackName, profile]);
+
+  async function save() {
+    if (backendMissing) {
+      setMessage("Community database is not ready yet. Your picture preview stays on this phone.");
+      return;
+    }
+    setSaving(true);
+    setMessage("");
+    try {
+      let avatarUrl = profile?.avatar_url ?? null;
+      if (picture) {
+        if (!profile?.community_consent_at) {
+          setMessage("Join Community first, then add your profile picture here.");
+          return;
+        }
+        avatarUrl = await uploadCommunityPicture(userId, picture, "avatar");
+      }
+      await savePublicProfile(userId, {
+        display_name: name.trim() || fallbackName || "Mamagist mother",
+        bio: bio.trim() || null,
+        location: location.trim() || null,
+        avatar_url: avatarUrl,
+      });
+      setEditing(false);
+      setMessage("Profile picture, bio and location saved.");
+      onSaved();
+    } catch {
+      setMessage("Could not save. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <LineCard>
+      <h2 className="text-[20px] leading-tight font-extrabold text-foreground">Profile picture, bio and location</h2>
+      <p className="mt-1 text-sm text-muted">
+        This is your one Mamagist profile. Name and picture show in Community. Bio and location show only if you add them.
+      </p>
+      {!editing ? (
+        <div className="mt-3 space-y-2">
+          {profile?.bio ? <p className="text-base text-foreground">{profile.bio}</p> : null}
+          {profile?.location ? (
+            <p className="flex items-center gap-2 text-base font-bold text-foreground">
+              <MapPin className="h-5 w-5" aria-hidden /> {profile.location}
+            </p>
+          ) : null}
+          {message ? <p className="font-bold text-primary">{message}</p> : null}
+          <OutlineButton type="button" onClick={() => setEditing(true)}>
+            Edit picture, bio and location
+          </OutlineButton>
+        </div>
+      ) : (
+        <div className="mt-4 space-y-4">
+          <input
+            ref={input}
+            type="file"
+            accept="image/*"
+            aria-label="Choose profile picture"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (!file) return;
+              setPicture(file);
+              setPreview(URL.createObjectURL(file));
+            }}
+          />
+          <div className="flex items-center gap-3">
+            <span className="relative grid h-16 w-16 place-items-center overflow-hidden rounded-full bg-surface text-xl font-extrabold">
+              {preview ? <img src={preview} alt="Profile picture preview" className="absolute inset-0 h-full w-full object-cover" /> : "M"}
+            </span>
+            <OutlineButton type="button" onClick={() => input.current?.click()}>
+              <Camera className="mr-2 h-5 w-5" aria-hidden /> Choose picture
+            </OutlineButton>
+          </div>
+          <FormField id="communityName" label="Name other mothers will see">
+            <TextInput id="communityName" value={name} onChange={(e) => setName(e.target.value)} />
+          </FormField>
+          <FormField id="communityBio" label="Bio (optional)">
+            <TextInput id="communityBio" value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Tell mothers a little about you" />
+          </FormField>
+          <FormField id="communityLocation" label="Location (optional)">
+            <TextInput id="communityLocation" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Only if you want people to see it" />
+          </FormField>
+          {message ? <p className="font-bold text-primary">{message}</p> : null}
+          <PrimaryButton type="button" disabled={saving} onClick={() => void save()}>
+            {saving ? "Saving..." : "Save picture, bio and location"}
+          </PrimaryButton>
+          <OutlineButton type="button" disabled={saving} onClick={() => setEditing(false)}>
+            Cancel
+          </OutlineButton>
+        </div>
+      )}
+    </LineCard>
   );
 }

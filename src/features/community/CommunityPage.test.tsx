@@ -5,10 +5,16 @@ const navigate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
 }));
+vi.mock("@/features/auth/AuthProvider", () => ({
+  useAuth: () => ({ user: { id: "user-1" }, loading: false }),
+}));
+vi.mock("./communityApi", () => ({
+  loadCommunity: vi.fn(async () => ({ mode: "demo", reason: "missing-backend" })),
+}));
 
 import { CommunityPage } from "./CommunityPage";
 
-describe("CommunityPage mock preview", () => {
+describe("CommunityPage demo fallback", () => {
   beforeEach(() => {
     navigate.mockClear();
     vi.stubGlobal("URL", {
@@ -18,9 +24,9 @@ describe("CommunityPage mock preview", () => {
     });
   });
 
-  it("shows the approved feed with clear demo labels", () => {
+  it("shows the approved feed with clear demo labels", async () => {
     render(<CommunityPage />);
-    expect(screen.getByRole("heading", { name: "Mamagist" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Mamagist" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Share with mothers..." })).toBeTruthy();
     expect(screen.getByText("Create Story")).toBeTruthy();
     expect(screen.getByLabelText("Stories, scroll right for more")).toBeTruthy();
@@ -34,21 +40,23 @@ describe("CommunityPage mock preview", () => {
     expect(screen.queryByText("Updates")).toBeNull();
   });
 
-  it("shows mock friend requests and people you may know", () => {
+  it("shows mock friend requests and people you may know", async () => {
     render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
     fireEvent.click(screen.getByRole("button", { name: "Friends" }));
     expect(screen.getByRole("heading", { name: "Friend Requests" })).toBeTruthy();
     expect(screen.getByText("Nneka James")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "People you may know" })).toBeTruthy();
     expect(screen.getByText("Mariam Sule")).toBeTruthy();
     expect(screen.getByText("Grace Ade")).toBeTruthy();
-    expect(screen.queryByText(/Week 18|Breastfeeding ·|Kano|Ibadan/)).toBeNull();
+    expect(screen.queryByText(/Week 18|Breastfeeding|Mom of|First-time mom|Kano|Ibadan/)).toBeNull();
     fireEvent.click(screen.getAllByRole("button", { name: "Accept" })[0]);
     expect(screen.queryByText("Nneka James")).toBeNull();
   });
 
-  it("previews a chosen post picture locally and posts it as demo only", () => {
+  it("previews a chosen post picture locally and posts it as demo only", async () => {
     render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
     const file = new File(["picture"], "mother.jpg", { type: "image/jpeg" });
     fireEvent.change(screen.getByLabelText("Choose post picture"), {
       target: { files: [file] },
@@ -64,8 +72,9 @@ describe("CommunityPage mock preview", () => {
     expect(screen.getByText(/Nothing was uploaded/)).toBeTruthy();
   });
 
-  it("previews chosen profile, story and circle pictures locally", () => {
+  it("previews chosen profile, story and circle pictures locally", async () => {
     render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
     const file = new File(["picture"], "mother.jpg", { type: "image/jpeg" });
     fireEvent.change(screen.getByLabelText("Choose story picture"), {
       target: { files: [file] },
@@ -79,17 +88,18 @@ describe("CommunityPage mock preview", () => {
     expect(screen.getByText(/nothing was uploaded/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Circles" }));
-    fireEvent.click(screen.getByRole("button", { name: "Choose Week 20 to 28 circle picture" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose Mother Support circle picture" }));
     fireEvent.change(screen.getByLabelText("Choose circle picture"), {
       target: { files: [file] },
     });
-    expect(screen.getByAltText("Week 20 to 28 circle picture preview")).toBeTruthy();
+    expect(screen.getByAltText("Mother Support circle picture preview")).toBeTruthy();
   });
 });
 
 describe("CommunityPage tabs", () => {
-  it("opens friends, circles and a demo chat conversation", () => {
+  it("opens friends, circles and a demo chat conversation", async () => {
     render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
     fireEvent.click(screen.getByRole("button", { name: "Circles" }));
     expect(screen.getByRole("heading", { name: "Circles" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Chat" }));
@@ -107,8 +117,72 @@ describe("CommunityPage tabs", () => {
     expect(screen.getByRole("button", { name: "Share with mothers..." })).toBeTruthy();
   });
 
-  it("profile tab opens the existing Mamagist profile route", () => {
+  it("three dot menu saves a demo post into Saved posts", async () => {
     render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
+    fireEvent.click(screen.getByRole("button", { name: "More options for Chiamaka O. post" }));
+    expect(screen.getByRole("button", { name: "Save post" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Share post" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hide this post" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Follow Chiamaka O." })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Report" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Block Chiamaka O." })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save post" }));
+    fireEvent.click(screen.getByRole("button", { name: "Saved posts" }));
+    expect(screen.getByRole("heading", { name: "Saved posts" })).toBeTruthy();
+    expect(screen.getByText(/Any tips for soothing/)).toBeTruthy();
+    expect(screen.queryByText(/Mom of|First-time mom/)).toBeNull();
+  });
+
+  it("tapping Blessing opens her demo profile with add friend actions", async () => {
+    render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
+    fireEvent.click(screen.getAllByRole("button", { name: "Open Blessing E. profile" })[0]);
+    expect(screen.getByRole("heading", { name: "Blessing E." })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Add friend/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Message/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Follow/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Report/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Block/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Photos" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Friends" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Posts" })).toBeTruthy();
+    expect(screen.getByText(/What is your go-to food/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Add friend/ }));
+    expect(screen.getByText(/Friend request sent to Blessing E. in demo/)).toBeTruthy();
+  });
+
+  it("hide and unfollow work in the demo three dot menu", async () => {
+    render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
+    fireEvent.click(screen.getByRole("button", { name: "More options for Aisha Bello post" }));
+    fireEvent.click(screen.getByRole("button", { name: "Follow Aisha Bello" }));
+    fireEvent.click(screen.getByRole("button", { name: "More options for Aisha Bello post" }));
+    expect(screen.getByRole("button", { name: "Unfollow Aisha Bello" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hide this post" }));
+    expect(screen.queryByText(/My check-up went well/)).toBeNull();
+  });
+
+  it("own demo post can be edited from the three dot menu", async () => {
+    render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
+    fireEvent.click(screen.getByRole("button", { name: "Share with mothers..." }));
+    fireEvent.change(screen.getByLabelText("Post words"), {
+      target: { value: "First words" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Post demo" }));
+    fireEvent.click(screen.getByRole("button", { name: "More options for You post" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit post" }));
+    fireEvent.change(screen.getByLabelText("Edit post words"), {
+      target: { value: "Edited words" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByText("Edited words")).toBeTruthy();
+  });
+
+  it("profile tab opens the existing Mamagist profile route", async () => {
+    render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
     fireEvent.click(screen.getByRole("button", { name: "Profile" }));
     expect(navigate).toHaveBeenCalledWith({ to: "/profile" });
     expect(screen.queryByText("Your Profile")).toBeNull();

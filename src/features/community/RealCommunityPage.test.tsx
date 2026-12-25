@@ -1,0 +1,165 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  addComment: vi.fn(async () => undefined),
+  answerFriendRequest: vi.fn(async () => undefined),
+  blockUser: vi.fn(async () => undefined),
+  createCircle: vi.fn(async () => undefined),
+  createPost: vi.fn(async () => undefined),
+  createStory: vi.fn(async () => undefined),
+  deletePost: vi.fn(async () => undefined),
+  editPost: vi.fn(async () => undefined),
+  hidePost: vi.fn(async () => undefined),
+  initialsFor: vi.fn((name: string) =>
+    name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0])
+      .join("")
+      .toUpperCase(),
+  ),
+  joinCircle: vi.fn(async () => undefined),
+  joinCommunity: vi.fn(async () => undefined),
+  leaveCircle: vi.fn(async () => undefined),
+  loadPublicProfile: vi.fn(async () => ({
+    id: "blessing",
+    display_name: "Blessing E.",
+    avatar_url: "https://example.com/blessing.jpg",
+    bio: "Hello mothers, I love sharing simple food ideas.",
+    location: "Abuja",
+    community_consent_at: "2026-12-25T00:00:00Z",
+  })),
+  markNotificationsRead: vi.fn(async () => undefined),
+  removeFriendship: vi.fn(async () => undefined),
+  reportContent: vi.fn(async () => undefined),
+  sendFriendRequest: vi.fn(async () => undefined),
+  sendMessage: vi.fn(async () => undefined),
+  setFollowing: vi.fn(async () => undefined),
+  setLike: vi.fn(async () => undefined),
+  setSavedPost: vi.fn(async () => undefined),
+  startConversation: vi.fn(async () => "conversation-1"),
+  unhidePost: vi.fn(async () => undefined),
+  uploadCommunityPicture: vi.fn(async () => "https://example.com/upload.jpg"),
+}));
+
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => vi.fn(),
+}));
+vi.mock("./communityApi", () => api);
+
+import { RealCommunityPage } from "./RealCommunityPage";
+import type { CommunityData } from "./communityApi";
+
+const blessing = {
+  id: "blessing",
+  name: "Blessing E.",
+  avatarUrl: "https://example.com/blessing.jpg",
+  initials: "BE",
+};
+const grace = {
+  id: "grace",
+  name: "Grace Ade",
+  avatarUrl: null,
+  initials: "GA",
+};
+const me = {
+  id: "me",
+  name: "Daniel Ameh",
+  avatarUrl: null,
+  initials: "DA",
+};
+
+const data: CommunityData = {
+  mode: "real",
+  me: {
+    id: "me",
+    display_name: "Daniel Ameh",
+    avatar_url: null,
+    bio: null,
+    location: null,
+    community_consent_at: "2026-12-25T00:00:00Z",
+  },
+  posts: [
+    {
+      id: "post-blessing",
+      userId: "blessing",
+      circleId: null,
+      body: "Fresh food ideas for little ones.",
+      imageUrl: "https://example.com/food.jpg",
+      createdAt: new Date().toISOString(),
+      author: blessing,
+      likeCount: 2,
+      likedByMe: false,
+      savedByMe: false,
+      comments: [],
+    },
+    {
+      id: "post-me",
+      userId: "me",
+      circleId: null,
+      body: "My first post.",
+      imageUrl: null,
+      createdAt: new Date().toISOString(),
+      author: me,
+      likeCount: 0,
+      likedByMe: false,
+      savedByMe: false,
+      comments: [],
+    },
+  ],
+  stories: [],
+  people: [blessing],
+  friendships: [],
+  circles: [],
+  conversations: [],
+  allPeople: [me, blessing, grace],
+  publicFriendships: [{ requesterId: "blessing", addresseeId: "grace" }],
+  followingIds: ["blessing"],
+  hiddenPostIds: [],
+  notifications: [],
+};
+
+describe("RealCommunityPage", () => {
+  it("tapping a mother opens her public profile with actions posts photos and friends", async () => {
+    render(<RealCommunityPage userId="me" data={data} reload={vi.fn(async () => undefined)} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Open Blessing E. profile" })[0]);
+    expect(await screen.findByText(/Hello mothers/)).toBeTruthy();
+    expect(screen.getByText("Abuja")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Add friend/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Message/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Unfollow/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Report/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Block/ })).toBeTruthy();
+    expect(screen.getAllByAltText("Blessing E. photo")).toHaveLength(2);
+    expect(screen.getByText("Grace Ade")).toBeTruthy();
+    expect(screen.getByText("Fresh food ideas for little ones.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Add friend/ }));
+    expect(api.sendFriendRequest).toHaveBeenCalledWith("me", "blessing");
+  });
+
+  it("three dot menu hides unfollows and edits own post", async () => {
+    render(<RealCommunityPage userId="me" data={data} reload={vi.fn(async () => undefined)} />);
+    fireEvent.click(screen.getByRole("button", { name: "More options for Blessing E. post" }));
+    expect(screen.getByRole("button", { name: "Share post" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hide this post" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Unfollow Blessing E." })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Unfollow Blessing E." }));
+    expect(api.setFollowing).toHaveBeenCalledWith("me", "blessing", false);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("You unfollowed Blessing E."));
+
+    fireEvent.click(screen.getByRole("button", { name: "More options for Blessing E. post" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide this post" }));
+    expect(api.hidePost).toHaveBeenCalledWith("me", "post-blessing");
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Post hidden from your feed."));
+
+    fireEvent.click(screen.getByRole("button", { name: "More options for Daniel Ameh post" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit post" }));
+    fireEvent.change(screen.getByLabelText("Edit post words"), {
+      target: { value: "Edited first post." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(api.editPost).toHaveBeenCalledWith("post-me", "Edited first post.");
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Post updated."));
+  });
+});
