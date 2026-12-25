@@ -11,9 +11,9 @@ import { ICON_OUTPUTS } from "../../../scripts/build-icons.mjs";
 const readText = (rel: string) => readFile(path.join(process.cwd(), rel), "utf-8");
 
 describe("app icons", () => {
-  it("icon.svg is the deep green square with a white heart, like Logo.tsx", async () => {
+  it("icon.svg is the wine square with a white heart, like Logo.tsx", async () => {
     const svg = await readText("public/icon.svg");
-    expect(svg).toContain('fill="#1E7A4F"');
+    expect(svg).toContain('fill="#7B1E2B"');
     expect(svg).toContain('fill="#FFFFFF"');
     // Same heart path as the mark in src/components/Logo.tsx.
     expect(svg).toContain("M256 400 C 200 340 130 280 130 205");

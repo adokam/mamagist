@@ -1,5 +1,5 @@
 /**
- * Fresh Green theme — the single source of every color in the app.
+ * Wine Peach theme — the single source of every color in the app.
  *
  * To switch the whole app to another color, change ONE word:
  * ACTIVE_THEME below, e.g. `export const ACTIVE_THEME: ThemeName = "plum";`
@@ -11,7 +11,7 @@
  * src/features/settings/darkMode.ts whenever the light/dark mode changes),
  * and src/styles.css maps them to Tailwind utilities. No screen file
  * contains a hex value. The :root / .dark fallbacks in styles.css match the
- * green palette and exist only for the first paint, before JavaScript runs.
+ * wine palette and exist only for the first paint, before JavaScript runs.
  *
  * Token jobs:
  * - background: page background. surface: soft panels, summary cards.
@@ -23,7 +23,7 @@
  *   primary-dark: the darker end of primary gradients (hero, pregnancy card).
  */
 
-export type ThemeName = "green" | "plum" | "red";
+export type ThemeName = "wine" | "green" | "plum" | "red";
 
 export type TokenName =
   | "background"
@@ -44,6 +44,36 @@ export type Palette = Record<TokenName, string>;
 export type PalettePair = { light: Palette; dark: Palette };
 
 export const PALETTES: Record<ThemeName, PalettePair> = {
+  wine: {
+    light: {
+      background: "#FFFFFF",
+      surface: "#FFF3EC",
+      card: "#FFFFFF",
+      ink: "#111111",
+      muted: "#6B5A5E",
+      line: "#F0D9D2",
+      primary: "#7B1E2B",
+      "primary-contrast": "#FFFFFF",
+      accent: "#FFD3C0",
+      alert: "#FFF1E8",
+      "alert-border": "#111111",
+      "primary-dark": "#5C1420",
+    },
+    dark: {
+      background: "#000000",
+      surface: "#2B1116",
+      card: "#111111",
+      ink: "#FFFFFF",
+      muted: "#D8B8AE",
+      line: "#3A2027",
+      primary: "#FFD3C0",
+      "primary-contrast": "#111111",
+      accent: "#7B1E2B",
+      alert: "#2B1116",
+      "alert-border": "#FFD3C0",
+      "primary-dark": "#E8A07D",
+    },
+  },
   green: {
     light: {
       background: "#FFFFFF",
@@ -137,7 +167,7 @@ export const PALETTES: Record<ThemeName, PalettePair> = {
 };
 
 /** Change this one word to switch the whole app's color. */
-export const ACTIVE_THEME: ThemeName = "green";
+export const ACTIVE_THEME: ThemeName = "wine";
 
 export function activePalette(mode: "light" | "dark"): Palette {
   return PALETTES[ACTIVE_THEME][mode];

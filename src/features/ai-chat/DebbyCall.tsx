@@ -1528,7 +1528,7 @@ export function DebbyCall({
         if ((event.target as HTMLElement).closest("button")) return;
         if (phaseRef.current === "speaking") interrupt();
       }}
-      className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-[#0d1712] text-white"
+      className="fixed inset-0 z-50 mx-auto flex w-full max-w-[430px] flex-col bg-black text-white"
     >
       <header className="relative shrink-0 px-5 pt-5 pb-2">
         {/* Side control pill: mute and speaker only. The one red end
@@ -1541,7 +1541,7 @@ export function DebbyCall({
             aria-pressed={muted}
             className={cn(
               "grid h-11 w-11 place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none",
-              muted ? "bg-white text-[#0d1712]" : "text-white",
+              muted ? "bg-white text-black" : "text-white",
             )}
           >
             {muted ? (
@@ -1566,10 +1566,10 @@ export function DebbyCall({
         </div>
 
         <div className="flex flex-col items-center">
-          <div className="h-32 w-32 overflow-hidden rounded-full bg-[#dcefe3] shadow-lg ring-4 ring-white/10">
+          <div className="h-32 w-32 overflow-hidden rounded-full bg-[#ffd3c0] shadow-lg ring-4 ring-white/10">
             <DebbyAvatar phase={phase} />
           </div>
-          <div className="-mt-5 rounded-[24px] bg-[#1d2a22] px-8 py-2.5 text-center shadow-lg">
+          <div className="-mt-5 rounded-[24px] bg-[#2b1116] px-8 py-2.5 text-center shadow-lg">
             <p className="text-[20px] leading-tight font-extrabold">Debby</p>
             <p className="text-[14px] text-white/70" aria-live="polite">
               {callStateLabel(phase)}
@@ -1596,7 +1596,7 @@ export function DebbyCall({
                 <p
                   className={cn(
                     "max-w-[85%] rounded-[22px] rounded-bl-[6px] px-4 py-3 text-[19px] leading-snug font-semibold text-white",
-                    caption.safety ? "border-2 border-[#f0c4ac] bg-[#3a231b]" : "bg-white/15",
+                    caption.safety ? "border-2 border-[#ffd3c0] bg-[#2b1116]" : "bg-white/15",
                   )}
                 >
                   {caption.text}

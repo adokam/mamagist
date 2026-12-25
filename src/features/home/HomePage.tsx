@@ -348,16 +348,16 @@ function ToolsGrid({ stage }: { stage: string | null }) {
   const breastfeeding = stage === "new_mother" || stage === "breastfeeding";
   const tools = breastfeeding
     ? [
-        { to: "/tools/$toolId" as const, params: { toolId: "feeding-tracker" }, label: "Feeding Tracker", Icon: Milk, tone: "bg-emerald-100 text-emerald-800" },
-        { to: "/tools/$toolId" as const, params: { toolId: "weight-tracker" }, label: "Weight Tracker", Icon: Scale, tone: "bg-rose-100 text-rose-800" },
-        { to: "/tools/$toolId" as const, params: { toolId: "danger-signs" }, label: "Danger Signs", Icon: ShieldAlert, tone: "bg-amber-100 text-amber-800" },
-        { to: "/daily" as const, params: undefined, label: "Daily Tasks", Icon: ListChecks, tone: "bg-sky-100 text-sky-800" },
+        { to: "/tools/$toolId" as const, params: { toolId: "feeding-tracker" }, label: "Feeding Tracker", Icon: Milk, tone: "bg-accent text-primary" },
+        { to: "/tools/$toolId" as const, params: { toolId: "weight-tracker" }, label: "Weight Tracker", Icon: Scale, tone: "bg-accent text-primary" },
+        { to: "/tools/$toolId" as const, params: { toolId: "danger-signs" }, label: "Danger Signs", Icon: ShieldAlert, tone: "bg-accent text-primary" },
+        { to: "/daily" as const, params: undefined, label: "Daily Tasks", Icon: ListChecks, tone: "bg-accent text-primary" },
       ]
     : [
-        { to: "/tools/$toolId" as const, params: { toolId: "kick-counter" }, label: "Kick Counter", Icon: Footprints, tone: "bg-violet-100 text-violet-800" },
-        { to: "/tools/$toolId" as const, params: { toolId: "contraction-counter" }, label: "Contraction Counter", Icon: HeartPulse, tone: "bg-indigo-100 text-indigo-800" },
-        { to: "/tools/$toolId" as const, params: { toolId: "weight-tracker" }, label: "Weight Tracker", Icon: Scale, tone: "bg-rose-100 text-rose-800" },
-        { to: "/tools/$toolId" as const, params: { toolId: "danger-signs" }, label: "Danger Signs", Icon: ShieldAlert, tone: "bg-amber-100 text-amber-800" },
+        { to: "/tools/$toolId" as const, params: { toolId: "kick-counter" }, label: "Kick Counter", Icon: Footprints, tone: "bg-accent text-primary" },
+        { to: "/tools/$toolId" as const, params: { toolId: "contraction-counter" }, label: "Contraction Counter", Icon: HeartPulse, tone: "bg-accent text-primary" },
+        { to: "/tools/$toolId" as const, params: { toolId: "weight-tracker" }, label: "Weight Tracker", Icon: Scale, tone: "bg-accent text-primary" },
+        { to: "/tools/$toolId" as const, params: { toolId: "danger-signs" }, label: "Danger Signs", Icon: ShieldAlert, tone: "bg-accent text-primary" },
       ];
   return (
     <section aria-label="Tools">

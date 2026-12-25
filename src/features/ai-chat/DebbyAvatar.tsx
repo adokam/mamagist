@@ -45,8 +45,8 @@ export function DebbyAvatar({ phase }: { phase: CallPhase }) {
       aria-label="Debby"
     >
       <style>{CSS}</style>
-      {/* Shoulders and Fresh Green top */}
-      <path d="M28 160c4-30 24-44 52-44s48 14 52 44Z" fill="#1E7A4F" />
+      {/* Shoulders and wine top */}
+      <path d="M28 160c4-30 24-44 52-44s48 14 52 44Z" fill="#7B1E2B" />
       <path d="M62 122h36l-18 18Z" fill="#FFD3C0" />
       {/* Waving arm */}
       <g className="arm">
@@ -80,13 +80,13 @@ export function DebbyAvatar({ phase }: { phase: CallPhase }) {
         <ellipse className="mouth" cx="80" cy="103" rx="8" ry="5" fill="#7a3527" />
         <path d="M72 101q8 4 16 0" stroke="#e8a08a" strokeWidth="2" strokeLinecap="round" fill="none" />
         {/* Headphones */}
-        <path d="M44 78c0-30 16-46 36-46s36 16 36 46" stroke="#12261C" strokeWidth="7" fill="none" strokeLinecap="round" />
-        <rect x="36" y="72" width="15" height="28" rx="7.5" fill="#12261C" />
-        <rect x="109" y="72" width="15" height="28" rx="7.5" fill="#12261C" />
-        <rect x="40" y="79" width="7" height="14" rx="3.5" fill="#1E7A4F" />
-        <rect x="113" y="79" width="7" height="14" rx="3.5" fill="#1E7A4F" />
-        <path d="M116 100q-2 14-20 16" stroke="#12261C" strokeWidth="4" strokeLinecap="round" fill="none" />
-        <circle cx="94" cy="116" r="4" fill="#12261C" />
+        <path d="M44 78c0-30 16-46 36-46s36 16 36 46" stroke="#111111" strokeWidth="7" fill="none" strokeLinecap="round" />
+        <rect x="36" y="72" width="15" height="28" rx="7.5" fill="#111111" />
+        <rect x="109" y="72" width="15" height="28" rx="7.5" fill="#111111" />
+        <rect x="40" y="79" width="7" height="14" rx="3.5" fill="#7B1E2B" />
+        <rect x="113" y="79" width="7" height="14" rx="3.5" fill="#7B1E2B" />
+        <path d="M116 100q-2 14-20 16" stroke="#111111" strokeWidth="4" strokeLinecap="round" fill="none" />
+        <circle cx="94" cy="116" r="4" fill="#111111" />
       </g>
     </svg>
   );

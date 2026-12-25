@@ -7,7 +7,7 @@
  *
  * Colors: the source of truth is src/config/theme.ts (palettes + ACTIVE_THEME).
  * The palette is applied as CSS variables on <html> by applyPalette(); the
- * :root / .dark values below are the green palette, kept only as a fallback
+ * :root / .dark values below are the wine palette, kept only as a fallback
  * for the first paint before JavaScript runs. This file only MAPS those
  * variables to Tailwind utilities — it does not invent colors.
  */
@@ -25,7 +25,7 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
-  /* Fresh Green semantic tokens (from src/config/theme.ts). */
+  /* Wine Peach semantic tokens (from src/config/theme.ts). */
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-card: var(--card);
@@ -66,37 +66,37 @@
   --font-sans: "Nunito", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-/* Green palette, light. Fallback only — see the header note. */
+/* Wine palette, light. Fallback only — see the header note. */
 :root {
   --radius: 1.25rem;
   --background: #ffffff;
-  --surface: #f1f6f3;
+  --surface: #fff3ec;
   --card: #ffffff;
-  --ink: #12261c;
-  --muted: #5b6b63;
-  --line: #dce5e0;
-  --primary: #1e7a4f;
+  --ink: #111111;
+  --muted: #6b5a5e;
+  --line: #f0d9d2;
+  --primary: #7b1e2b;
   --primary-contrast: #ffffff;
   --accent: #ffd3c0;
   --alert: #fff1e8;
-  --alert-border: #12261c;
-  --primary-dark: #14603c;
+  --alert-border: #111111;
+  --primary-dark: #5c1420;
 }
 
-/* Green palette, dark. Fallback only — see the header note. */
+/* Wine palette, dark. Fallback only — see the header note. */
 .dark {
-  --background: #0d1f16;
-  --surface: #142a1f;
-  --card: #1a3327;
-  --ink: #edf5f0;
-  --muted: #a7bcaf;
-  --line: #2c463a;
-  --primary: #4cc38a;
-  --primary-contrast: #0d1f16;
-  --accent: #7a4a3a;
-  --alert: #3a231b;
-  --alert-border: #f0c4ac;
-  --primary-dark: #2e9e6b;
+  --background: #000000;
+  --surface: #2b1116;
+  --card: #111111;
+  --ink: #ffffff;
+  --muted: #d8b8ae;
+  --line: #3a2027;
+  --primary: #ffd3c0;
+  --primary-contrast: #111111;
+  --accent: #7b1e2b;
+  --alert: #2b1116;
+  --alert-border: #ffd3c0;
+  --primary-dark: #e8a07d;
 }
 
 @layer base {
