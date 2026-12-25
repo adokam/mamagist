@@ -426,7 +426,7 @@ export function DebbyCall({
       for (const piece of pieces) {
         const utterance = new SpeechSynthesisUtterance(piece);
         if (voice) utterance.voice = voice;
-        utterance.lang = voice?.lang ?? "en";
+        utterance.lang = voice?.lang ?? "en-US";
         utterance.rate = 0.98;
         utterance.onstart = () => markFirstSound();
         utterance.onend = doneOne;
@@ -487,7 +487,7 @@ export function DebbyCall({
       for (const sentence of sentences) {
         const utterance = new SpeechSynthesisUtterance(sentence);
         if (voice) utterance.voice = voice;
-        utterance.lang = voice?.lang ?? "en";
+        utterance.lang = voice?.lang ?? "en-US";
         utterance.rate = 0.98;
         streamUtterancesLeftRef.current += 1;
         const doneOne = () => {

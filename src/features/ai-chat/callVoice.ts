@@ -75,12 +75,6 @@ const FEMALE_HINTS = [
   "fiona",
   "moira",
   "tessa",
-  "veena",
-  "lekha",
-  "priya",
-  "neerja",
-  "heera",
-  "kalpana",
   "catherine",
   "serena",
   "allison",
@@ -110,10 +104,6 @@ const MALE_HINTS = [
   "christopher",
   "eric",
   "guy",
-  "rishi",
-  "prabhat",
-  "ravi",
-  "hemant",
   "george",
   "arthur",
   "oliver",
@@ -138,23 +128,91 @@ function isEnglish(voice: VoiceLike): boolean {
   return voice.lang.toLowerCase().startsWith("en");
 }
 
+function normalizedLang(voice: VoiceLike): string {
+  return voice.lang.toLowerCase().replace(/_/g, "-");
+}
+
+function isLang(voice: VoiceLike, lang: string): boolean {
+  const normalized = normalizedLang(voice);
+  return normalized === lang || normalized.startsWith(`${lang}-`);
+}
+
+const INDIAN_VOICE_HINTS = [
+  "india",
+  "indian",
+  "hindi",
+  "veena",
+  "lekha",
+  "priya",
+  "neerja",
+  "heera",
+  "kalpana",
+  "aditi",
+  "ananya",
+  "kavita",
+  "meera",
+  "divya",
+  "shreya",
+  "ishita",
+  "sneha",
+  "pooja",
+  "aarti",
+  "sunita",
+  "deepa",
+  "lakshmi",
+  "rishi",
+  "prabhat",
+  "ravi",
+  "hemant",
+  "arjun",
+  "rohit",
+  "amit",
+  "raj",
+];
+
+function isIndianVoice(voice: VoiceLike): boolean {
+  const lang = normalizedLang(voice);
+  return (
+    lang === "en-in" ||
+    lang.startsWith("en-in-") ||
+    lang.endsWith("-in") ||
+    hasHint(voice.name, INDIAN_VOICE_HINTS)
+  );
+}
+
+function isMaleVoice(voice: VoiceLike): boolean {
+  const rest = voice.name.toLowerCase().replace(/female|woman/g, " ");
+  return hasHint(rest, MALE_HINTS);
+}
+
 /**
- * Pick Debby's voice. She is always female: a local female English
- * voice first, then an online female English voice, then a female
- * voice in any language, local before online. Only when the phone
- * lists no female voice at all does she fall back to the phone
- * default voice, or the first voice when none is marked default.
- * The old choice argument is ignored, so a stored male or default
- * value can never change her voice. Returns null when the phone
- * lists no voices at all.
+ * Pick Debby's one voice. Indian voices are excluded completely,
+ * including en-IN and Indian named voices listed under another
+ * language. A female en-US voice wins first, local before online.
+ * en-GB is used only when no usable en-US voice exists. The old
+ * choice argument is ignored, so there is no voice selector.
+ * Returns null when the phone lists no usable voice at all.
  */
 export function pickVoice<T extends VoiceLike>(
   voices: readonly T[],
   _choice?: VoiceChoice,
 ): T | null {
-  if (voices.length === 0) return null;
-  const female = voices.filter(isFemaleVoice);
+  const usable = voices.filter((voice) => !isIndianVoice(voice));
+  if (usable.length === 0) return null;
+
+  const female = usable.filter(isFemaleVoice);
+  const notMale = usable.filter((voice) => !isMaleVoice(voice));
   const tiers = [
+    female.filter((voice) => voice.localService && isLang(voice, "en-us")),
+    female.filter((voice) => !voice.localService && isLang(voice, "en-us")),
+    notMale.filter((voice) => voice.localService && isLang(voice, "en-us")),
+    notMale.filter((voice) => !voice.localService && isLang(voice, "en-us")),
+    female.filter((voice) => voice.localService && isLang(voice, "en-gb")),
+    female.filter((voice) => !voice.localService && isLang(voice, "en-gb")),
+    notMale.filter((voice) => voice.localService && isLang(voice, "en-gb")),
+    notMale.filter((voice) => !voice.localService && isLang(voice, "en-gb")),
+    female.filter((voice) => voice.localService && isLang(voice, "en-ng")),
+    female.filter((voice) => !voice.localService && isLang(voice, "en-ng")),
     female.filter((voice) => voice.localService && isEnglish(voice)),
     female.filter((voice) => !voice.localService && isEnglish(voice)),
     female.filter((voice) => voice.localService),
@@ -163,7 +221,7 @@ export function pickVoice<T extends VoiceLike>(
   for (const tier of tiers) {
     if (tier.length > 0) return tier[0];
   }
-  return voices.find((voice) => voice.default) ?? voices[0];
+  return usable.find((voice) => voice.default) ?? usable[0];
 }
 
 /**

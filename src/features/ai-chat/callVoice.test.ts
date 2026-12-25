@@ -126,13 +126,51 @@ describe("pickVoice", () => {
     expect(pickVoice(list)?.name).toBe("Google UK English Female");
   });
 
-  it("falls back to the phone default only when no female voice exists", () => {
+  it("falls back only when no female US or UK voice exists", () => {
     expect(pickVoice([voice("Microsoft David"), voice("English Voice"), voice("Amelie", "fr-FR", true)])?.name).toBe(
-      "Amelie",
+      "English Voice",
     );
     expect(pickVoice([voice("Voice One"), voice("Voice Two", "fr-FR")])?.name).toBe("Voice One");
     expect(pickVoice([voice("Voix", "fr-FR")])?.name).toBe("Voix");
     expect(pickVoice([])).toBe(null);
+  });
+
+  it("never picks an Indian voice", () => {
+    const list: VoiceLike[] = [
+      { name: "Google English India Female", lang: "en-IN", localService: true },
+      { name: "Microsoft Neerja", lang: "en-US", localService: true },
+      { name: "Priya", lang: "en-GB", localService: true },
+      { name: "Google US English", lang: "en-US", localService: false },
+    ];
+    expect(pickVoice(list)?.name).toBe("Google US English");
+    expect(
+      pickVoice([
+        { name: "Veena", lang: "en-IN", localService: true, default: true },
+        { name: "Microsoft David", lang: "en-US", localService: true },
+      ])?.name,
+    ).toBe("Microsoft David");
+    expect(pickVoice([{ name: "Veena", lang: "en-IN", localService: true }])).toBe(null);
+  });
+
+  it("picks local US female, then online US female, before UK female", () => {
+    const ukLocal: VoiceLike = {
+      name: "Google UK English Female",
+      lang: "en-GB",
+      localService: true,
+    };
+    const usOnline: VoiceLike = {
+      name: "Google US English",
+      lang: "en-US",
+      localService: false,
+    };
+    const usLocal: VoiceLike = {
+      name: "Microsoft Zira",
+      lang: "en-US",
+      localService: true,
+    };
+    expect(pickVoice([ukLocal, usOnline])?.name).toBe("Google US English");
+    expect(pickVoice([usOnline, usLocal])?.name).toBe("Microsoft Zira");
+    expect(pickVoice([ukLocal])?.name).toBe("Google UK English Female");
   });
 
   it("does not pick a neutral voice over a female voice", () => {
