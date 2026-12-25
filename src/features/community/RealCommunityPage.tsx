@@ -59,10 +59,20 @@ import {
   uploadCommunityPicture,
   type CommunityData,
   type CommunityPost,
+  type CommunityStory,
+  type OwnPublicProfile,
   type Person,
   type PublicProfile,
 } from "./communityApi";
-import { PictureViewer, PostImage, ShareSheet, type ShareChoice } from "./PostMedia";
+import {
+  PictureViewer,
+  PostImage,
+  ShareSheet,
+  StoryViewer,
+  useCommunityBackClose,
+  type ShareChoice,
+  type StoryViewerItem,
+} from "./PostMedia";
 
 type Tab = "home" | "friends" | "circles" | "chat" | "saved" | "notifications";
 
@@ -93,7 +103,7 @@ export function CommunityConsent({
   onJoined,
 }: {
   userId: string;
-  me: PublicProfile;
+  me: OwnPublicProfile;
   onJoined: () => Promise<void>;
 }) {
   const [name, setName] = useState(me.display_name ?? "");
@@ -169,6 +179,7 @@ export function RealCommunityPage({
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [menuPostId, setMenuPostId] = useState<string>();
   const [viewerPostId, setViewerPostId] = useState<string>();
+  const [storyIndex, setStoryIndex] = useState<number>();
   const [sharePostId, setSharePostId] = useState<string>();
   const [editingPostId, setEditingPostId] = useState<string>();
   const [editDraft, setEditDraft] = useState("");
@@ -225,6 +236,23 @@ export function RealCommunityPage({
     : [];
   const viewerPost = data.posts.find((post) => post.id === viewerPostId);
   const shareTarget = data.posts.find((post) => post.id === sharePostId);
+  const ownStories = data.stories.filter((story) => story.userId === userId);
+  const otherStories = data.stories.filter((story) => story.userId !== userId);
+  const storyItems: StoryViewerItem[] = [...ownStories, ...otherStories].map((story) => ({
+    id: story.id,
+    authorName: story.author.name,
+    imageUrl: story.imageUrl,
+    avatarUrl: story.author.avatarUrl,
+    initials: story.author.initials,
+    caption: story.caption,
+    own: story.userId === userId,
+  }));
+  useCommunityBackClose(Boolean(menuPostId), () => setMenuPostId(undefined));
+  useCommunityBackClose(Boolean(selectedPersonId), () => {
+    setSelectedPersonId(undefined);
+    setSelectedProfile(undefined);
+  });
+  useCommunityBackClose(Boolean(openConversationId), () => setOpenConversationId(undefined));
   const selectedFriends = selectedPerson
     ? data.publicFriendships.flatMap((item) => {
         const friendId =
@@ -267,6 +295,11 @@ export function RealCommunityPage({
     void loadPublicProfile(person.id)
       .then((profile) => setSelectedProfile(profile))
       .catch(() => setSelectedProfile(null));
+  }
+
+  function openStory(story: CommunityStory) {
+    const index = storyItems.findIndex((item) => item.id === story.id);
+    setStoryIndex(index >= 0 ? index : 0);
   }
 
   function choosePostPicture(event: ChangeEvent<HTMLInputElement>) {
@@ -939,17 +972,39 @@ export function RealCommunityPage({
               )}
               {!selectedCircleId && (
                 <div aria-label="Stories, scroll right for more" className="-mx-4 mt-4 flex snap-x gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  <button type="button" onClick={() => storyInput.current?.click()} className="relative h-40 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-[#fff3ec] text-black dark:bg-[#2b1116] dark:text-white">
-                    <span className="absolute inset-x-0 top-0 grid h-[104px] place-items-center"><Avatar person={me} size="h-14 w-14 text-lg" /></span>
-                    <span className="absolute top-[88px] left-1/2 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full bg-[#7b1e2b] text-white ring-4 ring-white dark:ring-black"><Plus className="h-5 w-5" aria-hidden /></span>
-                    <span className="absolute inset-x-0 bottom-0 bg-white/95 px-1 pt-4 pb-2 text-center text-[13px] font-extrabold text-black">Create Story</span>
-                  </button>
-                  {data.stories.map((story) => (
+                  <div className="relative h-40 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-[#fff3ec] text-black dark:bg-[#2b1116] dark:text-white">
+                    <button
+                      type="button"
+                      aria-label={ownStories.length ? "Open your story" : "Create Story"}
+                      onClick={() =>
+                        ownStories[0] ? openStory(ownStories[0]) : storyInput.current?.click()
+                      }
+                      className="absolute inset-0 text-left"
+                    >
+                      {ownStories[0] ? (
+                        <img src={ownStories[0].imageUrl} alt="Your story" className="absolute inset-0 h-full w-full object-cover" />
+                      ) : (
+                        <span className="absolute inset-x-0 top-0 grid h-[104px] place-items-center"><Avatar person={me} size="h-14 w-14 text-lg" /></span>
+                      )}
+                      <span className="absolute inset-x-0 bottom-0 bg-white/95 px-1 pt-4 pb-2 text-center text-[13px] font-extrabold text-black">
+                        {ownStories.length ? "Your Story" : "Create Story"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Add to your story"
+                      onClick={() => storyInput.current?.click()}
+                      className="absolute top-[88px] left-1/2 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full bg-[#7b1e2b] text-white ring-4 ring-white dark:ring-black"
+                    >
+                      <Plus className="h-5 w-5" aria-hidden />
+                    </button>
+                  </div>
+                  {otherStories.map((story) => (
                     <button
                       key={story.id}
                       type="button"
-                      aria-label={`Open ${story.author.name} profile`}
-                      onClick={() => openProfile(story.author)}
+                      aria-label={`Open ${story.author.name} story`}
+                      onClick={() => openStory(story)}
                       className="relative h-40 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-black text-left text-white"
                     >
                       <img src={story.imageUrl} alt={`${story.author.name} story`} className="absolute inset-0 h-full w-full object-cover" />
@@ -1192,6 +1247,22 @@ export function RealCommunityPage({
             )) : <p className="font-bold text-black/55 dark:text-white/55">No notifications yet.</p>}
           </div>
         </section>
+      )}
+      {storyIndex !== undefined && storyItems.length > 0 && (
+        <StoryViewer
+          stories={storyItems}
+          startIndex={storyIndex}
+          onClose={() => setStoryIndex(undefined)}
+          onAddStory={() => {
+            setStoryIndex(undefined);
+            storyInput.current?.click();
+          }}
+          onOpenProfile={(item) => {
+            const story = data.stories.find((entry) => entry.id === item.id);
+            setStoryIndex(undefined);
+            if (story) openProfile(story.author);
+          }}
+        />
       )}
       {viewerPost?.imageUrl && (
         <PictureViewer

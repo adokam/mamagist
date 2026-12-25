@@ -1,17 +1,25 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  ArrowLeft,
   Baby,
+  Ban,
   Bookmark,
   Camera,
   CalendarDays,
   ChevronRight,
+  Eye,
   FileText,
+  Flag,
   Loader2,
   MapPin,
+  MessageCircle,
   Settings,
   ShieldCheck,
   User,
+  UserCheck,
+  UserPlus,
+  X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -38,12 +46,16 @@ import { NIGERIAN_STATES } from "@/config/nigerian-states";
 import { supabase } from "@/integrations/supabase/client";
 import { InstallAppButton } from "@/features/pwa/InstallAppButton";
 import {
+  initialsFor,
   isMissingBackendError,
-  loadPublicProfile,
+  loadCommunity,
+  loadOwnPublicProfile,
   savePublicProfile,
   uploadCommunityPicture,
-  type PublicProfile,
+  type CommunityData,
+  type OwnPublicProfile,
 } from "@/features/community/communityApi";
+import { useCommunityBackClose } from "@/features/community/PostMedia";
 
 import { LIFE_STAGES, detailsUpdate } from "./details";
 import { privateProfileKey, updateMyPrivateProfile, type LifeStage } from "./privateProfile";
@@ -100,9 +112,9 @@ export function ProfilePage() {
   const publicProfile = useQuery({
     queryKey: ["public-profile", userId],
     enabled: Boolean(userId),
-    queryFn: async (): Promise<{ profile: PublicProfile | null; backendMissing: boolean }> => {
+    queryFn: async (): Promise<{ profile: OwnPublicProfile | null; backendMissing: boolean }> => {
       try {
-        return { profile: await loadPublicProfile(userId), backendMissing: false };
+        return { profile: await loadOwnPublicProfile(userId), backendMissing: false };
       } catch (error) {
         if (isMissingBackendError(error)) return { profile: null, backendMissing: true };
         throw error;
@@ -520,7 +532,7 @@ function PublicProfileCard({
   onSaved,
 }: {
   userId: string;
-  profile: PublicProfile | null;
+  profile: OwnPublicProfile | null;
   backendMissing: boolean;
   fallbackName: string;
   onSaved: () => void;
@@ -533,6 +545,7 @@ function PublicProfileCard({
   const [preview, setPreview] = useState(profile?.avatar_url ?? "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [previewOpen, setPreviewOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -594,6 +607,23 @@ function PublicProfileCard({
           <OutlineButton type="button" onClick={() => setEditing(true)}>
             Edit picture, bio and location
           </OutlineButton>
+          <OutlineButton
+            type="button"
+            onClick={() => {
+              if (backendMissing) {
+                setMessage("Community database is not ready yet, so there is no public view yet.");
+                return;
+              }
+              if (!profile?.community_consent_at) {
+                setMessage("Join Community first. Until then, other mothers cannot see a public profile for you.");
+                return;
+              }
+              setMessage("");
+              setPreviewOpen(true);
+            }}
+          >
+            <Eye className="mr-2 h-5 w-5" aria-hidden /> View as public
+          </OutlineButton>
         </div>
       ) : (
         <div className="mt-4 space-y-4">
@@ -636,6 +666,219 @@ function PublicProfileCard({
           </OutlineButton>
         </div>
       )}
+      {previewOpen && profile && (
+        <PublicProfilePreview
+          userId={userId}
+          profile={profile}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
     </LineCard>
+  );
+}
+
+function PublicProfilePreview({
+  userId,
+  profile,
+  onClose,
+}: {
+  userId: string;
+  profile: OwnPublicProfile;
+  onClose: () => void;
+}) {
+  const [data, setData] = useState<CommunityData | null>();
+  useCommunityBackClose(true, onClose);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadCommunity(userId)
+      .then((loaded) => {
+        if (!cancelled) setData(loaded.mode === "real" ? loaded : null);
+      })
+      .catch(() => {
+        if (!cancelled) setData(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [onClose]);
+
+  const name = profile.display_name?.trim() || "Mamagist mother";
+  const posts = data
+    ? data.posts.filter((post) => post.userId === userId && post.circleId === null)
+    : [];
+  const photos = [
+    ...(profile.avatar_url ? [profile.avatar_url] : []),
+    ...posts.flatMap((post) => (post.imageUrl ? [post.imageUrl] : [])),
+    ...(data
+      ? data.stories.filter((story) => story.userId === userId).map((story) => story.imageUrl)
+      : []),
+  ].filter((url, index, urls) => urls.indexOf(url) === index);
+  const friends = data
+    ? data.publicFriendships.flatMap((item) => {
+        const friendId =
+          item.requesterId === userId
+            ? item.addresseeId
+            : item.addresseeId === userId
+              ? item.requesterId
+              : null;
+        const friend = friendId
+          ? data.allPeople.find((person) => person.id === friendId)
+          : undefined;
+        return friend ? [friend] : [];
+      })
+    : [];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="View as public preview"
+      className="fixed inset-0 z-50 overflow-y-auto bg-white text-black dark:bg-black dark:text-white"
+    >
+      <div className="mx-auto min-h-full w-full max-w-[430px] px-4 pt-4 pb-10">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-11 items-center gap-2 rounded-full bg-[#fff3ec] px-4 font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
+          >
+            <ArrowLeft className="h-5 w-5" aria-hidden /> Back to my profile
+          </button>
+          <span className="min-w-0 flex-1" />
+          <button
+            type="button"
+            aria-label="Close public preview"
+            onClick={onClose}
+            className="grid h-11 w-11 place-items-center rounded-full bg-black/5 dark:bg-white/10"
+          >
+            <X className="h-6 w-6" aria-hidden />
+          </button>
+        </div>
+        <p className="mt-4 rounded-2xl bg-[#fff3ec] px-4 py-3 text-center text-sm font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
+          Public preview. This is what other joined mothers see. No week, due date, stage, state
+          or private details are here.
+        </p>
+
+        <div className="mt-6 flex flex-col items-center text-center">
+          <span className="relative grid h-24 w-24 place-items-center overflow-hidden rounded-full border-2 border-[#7b1e2b] bg-white text-2xl font-extrabold text-black dark:bg-[#fff3ec]">
+            {profile.avatar_url ? (
+              <img src={profile.avatar_url} alt="" className="absolute inset-0 h-full w-full object-cover" />
+            ) : (
+              initialsFor(name)
+            )}
+          </span>
+          <h2 className="mt-3 text-2xl font-black">{name}</h2>
+          {profile.bio && <p className="mt-2 max-w-sm text-[15px] leading-relaxed">{profile.bio}</p>}
+          {profile.location && (
+            <p className="mt-2 flex items-center gap-1.5 font-bold text-[#7b1e2b]">
+              <MapPin className="h-5 w-5" aria-hidden /> {profile.location}
+            </p>
+          )}
+        </div>
+
+        <div className="mt-5 grid grid-cols-2 gap-2.5" aria-label="Public profile actions preview">
+          <button type="button" disabled className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white opacity-70">
+            <UserPlus className="h-5 w-5" aria-hidden /> Add friend
+          </button>
+          <button type="button" disabled className="flex h-11 items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] opacity-70 dark:text-[#ffd3c0]">
+            <MessageCircle className="h-5 w-5" aria-hidden /> Message
+          </button>
+          <button type="button" disabled className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#fff3ec] text-sm font-extrabold text-[#7b1e2b] opacity-70 dark:bg-[#2b1116] dark:text-[#ffd3c0]">
+            <UserCheck className="h-5 w-5" aria-hidden /> Follow
+          </button>
+          <button type="button" disabled className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold opacity-70 dark:bg-white/10">
+            <Flag className="h-5 w-5" aria-hidden /> Report
+          </button>
+          <button type="button" disabled className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold text-[#7b1e2b] opacity-70 dark:bg-white/10">
+            <Ban className="h-5 w-5" aria-hidden /> Block
+          </button>
+        </div>
+        <p className="mt-2 text-center text-xs font-bold text-black/55 dark:text-white/55">
+          Preview only. These buttons work on another mother profile, not on your own.
+        </p>
+
+        {data === undefined ? (
+          <p className="mt-8 text-center font-bold text-black/55 dark:text-white/55">
+            Loading your public posts, photos and friends...
+          </p>
+        ) : (
+          <>
+            <h3 className="mt-7 text-[22px] font-black">Photos</h3>
+            {photos.length ? (
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                {photos.map((url) => (
+                  <img
+                    key={url}
+                    src={url}
+                    alt={`${name} photo`}
+                    className="aspect-square w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]"
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="mt-2 font-bold text-black/55 dark:text-white/55">No photos yet.</p>
+            )}
+
+            <h3 className="mt-7 text-[22px] font-black">Friends</h3>
+            <div className="mt-3 space-y-2.5">
+              {friends.length ? (
+                friends.map((friend) => (
+                  <div
+                    key={friend.id}
+                    className="flex items-center gap-2.5 rounded-2xl border border-black/10 bg-white p-2.5 dark:border-white/15 dark:bg-[#111111]"
+                  >
+                    <span className="relative grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-[#7b1e2b] bg-white text-sm font-extrabold text-black dark:bg-[#fff3ec]">
+                      {friend.avatarUrl ? (
+                        <img src={friend.avatarUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                      ) : (
+                        friend.initials
+                      )}
+                    </span>
+                    <span className="truncate text-[15px] font-extrabold">{friend.name}</span>
+                  </div>
+                ))
+              ) : (
+                <p className="font-bold text-black/55 dark:text-white/55">No friends to show.</p>
+              )}
+            </div>
+
+            <h3 className="mt-7 text-[22px] font-black">Posts</h3>
+            <div className="mt-3 space-y-3">
+              {posts.length ? (
+                posts.map((post) => (
+                  <article key={post.id} className="rounded-2xl border border-black/10 p-3 dark:border-white/15">
+                    {post.body && <p className="text-[15px] leading-relaxed">{post.body}</p>}
+                    {post.imageUrl && (
+                      <img
+                        src={post.imageUrl}
+                        alt="Your public post picture"
+                        className="mt-2 max-h-[560px] w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]"
+                      />
+                    )}
+                  </article>
+                ))
+              ) : (
+                <p className="font-bold text-black/55 dark:text-white/55">No posts yet.</p>
+              )}
+            </div>
+            {data === null && (
+              <p className="mt-4 text-center text-sm font-bold text-[#7b1e2b]">
+                Posts, photos and friends could not load just now. Name, picture, bio and location
+                above are still the public part.
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </div>
   );
 }

@@ -37,3 +37,27 @@ outside Mamagist. Shared feed and circle posts keep the original author name
 in the post words. Friend share sends the words and picture link in chat.
 No extra migration is needed for this sharing because it uses social_posts,
 social_circle_members, social_conversations and social_messages.
+
+Tapping any story, including your own story, opens the story viewer. The
+plus button adds another story. Phone back button or back gesture closes
+only the top Community layer first: picture viewer, story viewer, share
+sheet, three-dot menu, public profile, chat or public preview. It stays in
+Community instead of leaving for Home. Swipe down on a picture or story is
+only an extra close way.
+
+Public profile privacy migration:
+`supabase/migrations/20261225180000_social_public_profile_privacy.sql`.
+Run it once after `20261225170000_social_community.sql`, before tapping
+Update app for this frontend if possible. The frontend falls back to safe
+columns only if it is deployed first, but the database lock is not complete
+until the SQL runs. After it runs, other mothers read only name, picture,
+bio and location through `social_public_profiles`, and only when both
+mothers joined Community and neither blocked the other. Direct reads and
+writes on `profiles` are closed to signed-in users. Her own profile, joining
+and saving use RPCs that only touch her own row. `private_profiles` stays
+owner-only, so week, due date, stage, state, first baby and settings never
+show to another mother.
+
+Own Profile has View as public. It opens the outsider public profile view
+with name, picture, bio, location, posts, photos and friends only, plus a
+clear Back to my profile exit. Phone back also closes the preview.

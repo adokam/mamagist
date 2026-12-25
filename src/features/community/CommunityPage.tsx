@@ -35,7 +35,15 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import { useAuth } from "@/features/auth/AuthProvider";
 
 import { loadCommunity, type CommunityLoad } from "./communityApi";
-import { PictureViewer, PostImage, ShareSheet, type ShareChoice } from "./PostMedia";
+import {
+  PictureViewer,
+  PostImage,
+  ShareSheet,
+  StoryViewer,
+  useCommunityBackClose,
+  type ShareChoice,
+  type StoryViewerItem,
+} from "./PostMedia";
 import { CommunityConsent, RealCommunityPage } from "./RealCommunityPage";
 
 type Tab = "home" | "friends" | "circles" | "chat" | "profile";
@@ -170,6 +178,7 @@ function DemoCommunityPage() {
   const [showSaved, setShowSaved] = useState(false);
   const [menuPostId, setMenuPostId] = useState<number>();
   const [viewerPostId, setViewerPostId] = useState<number>();
+  const [storyIndex, setStoryIndex] = useState<number>();
   const [sharePostId, setSharePostId] = useState<number>();
   const [editingPostId, setEditingPostId] = useState<number>();
   const [editDraft, setEditDraft] = useState("");
@@ -203,6 +212,29 @@ function DemoCommunityPage() {
 
   const viewerPost = posts.find((post) => post.id === viewerPostId);
   const shareTarget = posts.find((post) => post.id === sharePostId);
+  const storyItems: StoryViewerItem[] = [
+    ...(storyPicture
+      ? [{
+          id: "your-demo-story",
+          authorName: "You",
+          imageUrl: storyPicture,
+          avatarUrl: profilePicture,
+          initials: "M",
+          caption: "Your demo story. Nothing was uploaded.",
+          own: true,
+        }]
+      : []),
+    ...STORIES.map((story) => ({
+      id: `demo-story-${story.name}`,
+      authorName: fullDemoName(story.name),
+      initials: story.initials,
+      caption: "Demo story. Sample mother only.",
+      tone: story.tone,
+    })),
+  ];
+  useCommunityBackClose(Boolean(menuPostId), () => setMenuPostId(undefined));
+  useCommunityBackClose(Boolean(selectedDemoName), () => setSelectedDemoName(undefined));
+  useCommunityBackClose(Boolean(openChat), () => setOpenChat(undefined));
   const tabs = [
     { id: "home" as Tab, label: "Home", Icon: House },
     { id: "friends" as Tab, label: "Friends", Icon: Users },
@@ -721,36 +753,46 @@ function DemoCommunityPage() {
               aria-label="Stories, scroll right for more"
               className="-mx-4 mt-4 flex snap-x gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
-              <button
-                type="button"
-                onClick={() => storyInput.current?.click()}
-                className="relative h-40 w-[104px] shrink-0 snap-start overflow-hidden rounded-2xl bg-gradient-to-b from-[#ffd3c0] via-[#ffe7d9] to-[#fff8f2] text-left text-black dark:from-[#4a1720] dark:via-[#2b1116] dark:to-[#171717] dark:text-white"
-              >
-                {storyPicture ? (
-                  <img
-                    src={storyPicture}
-                    alt="Your chosen story picture preview"
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
-                ) : (
-                  <span className="absolute inset-x-0 top-0 grid h-[104px] place-items-center">
-                    <Avatar initials="M" imageUrl={profilePicture} size="h-14 w-14 text-lg" />
+              <div className="relative h-40 w-[104px] shrink-0 snap-start overflow-hidden rounded-2xl bg-gradient-to-b from-[#ffd3c0] via-[#ffe7d9] to-[#fff8f2] text-left text-black dark:from-[#4a1720] dark:via-[#2b1116] dark:to-[#171717] dark:text-white">
+                <button
+                  type="button"
+                  aria-label={storyPicture ? "Open your story" : "Create Story"}
+                  onClick={() => (storyPicture ? setStoryIndex(0) : storyInput.current?.click())}
+                  className="absolute inset-0 text-left"
+                >
+                  {storyPicture ? (
+                    <img
+                      src={storyPicture}
+                      alt="Your chosen story picture preview"
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span className="absolute inset-x-0 top-0 grid h-[104px] place-items-center">
+                      <Avatar initials="M" imageUrl={profilePicture} size="h-14 w-14 text-lg" />
+                    </span>
+                  )}
+                  <span className="absolute inset-x-0 bottom-0 bg-[#fff8f2]/95 px-1 pt-4 pb-2 text-center text-[13px] font-extrabold text-black">
+                    {storyPicture ? "Your Story" : "Create Story"}
                   </span>
-                )}
-                <span className="absolute top-[88px] left-1/2 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full bg-[#7b1e2b] text-white ring-4 ring-white dark:ring-black">
+                </button>
+                <button
+                  type="button"
+                  aria-label="Add to your story"
+                  onClick={() => storyInput.current?.click()}
+                  className="absolute top-[88px] left-1/2 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full bg-[#7b1e2b] text-white ring-4 ring-white dark:ring-black"
+                >
                   <Plus className="h-5 w-5" aria-hidden />
-                </span>
-                <span className="absolute inset-x-0 bottom-0 bg-[#fff8f2]/95 px-1 pt-4 pb-2 text-center text-[13px] font-extrabold text-black">
-                  {storyPicture ? "Your Story" : "Create Story"}
-                </span>
-              </button>
+                </button>
+              </div>
 
               {STORIES.map((story) => (
                 <button
                   key={story.name}
                   type="button"
-                  aria-label={`Open ${fullDemoName(story.name)} profile`}
-                  onClick={() => openDemoProfile(story.name)}
+                  aria-label={`Open ${fullDemoName(story.name)} story`}
+                  onClick={() =>
+                    setStoryIndex(storyItems.findIndex((item) => item.id === `demo-story-${story.name}`))
+                  }
                   className={`relative h-40 w-[104px] shrink-0 snap-start overflow-hidden rounded-2xl bg-gradient-to-br text-left text-white ${story.tone}`}
                 >
                   <span className="absolute top-2 left-2 grid h-9 w-9 place-items-center rounded-full border-2 border-[#7b1e2b] bg-white text-[11px] font-black text-[#7b1e2b]">
@@ -1148,6 +1190,21 @@ function DemoCommunityPage() {
             Demo only. Nothing is sent to a real mother yet.
           </p>
         </section>
+      )}
+      {storyIndex !== undefined && storyItems.length > 0 && (
+        <StoryViewer
+          stories={storyItems}
+          startIndex={storyIndex}
+          onClose={() => setStoryIndex(undefined)}
+          onAddStory={() => {
+            setStoryIndex(undefined);
+            storyInput.current?.click();
+          }}
+          onOpenProfile={(item) => {
+            setStoryIndex(undefined);
+            openDemoProfile(item.authorName);
+          }}
+        />
       )}
       {viewerPost?.imageUrl && (
         <PictureViewer

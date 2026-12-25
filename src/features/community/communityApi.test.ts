@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { initialsFor, isMissingBackendError, personFromProfile, sharedPostBody, sharedPostMessage } from "./communityApi";
@@ -30,5 +32,27 @@ describe("communityApi helpers", () => {
     const post = { body: "Hello mothers", imageUrl: "https://example.com/a.jpg", author: { id: "u1", name: "Grace Ade", avatarUrl: null, initials: "GA" } };
     expect(sharedPostBody(post)).toBe("Shared from Grace Ade\n\nHello mothers");
     expect(sharedPostMessage(post)).toContain("https://example.com/a.jpg");
+  });
+});
+
+
+describe("public profile privacy migration", () => {
+  it("exposes only name picture bio and location to other mothers", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261225180000_social_public_profile_privacy.sql",
+      "utf8",
+    );
+    const view = sql.slice(
+      sql.indexOf("create or replace view public.social_public_profiles"),
+      sql.indexOf("revoke all on public.social_public_profiles"),
+    );
+    expect(view).toContain("p.display_name");
+    expect(view).toContain("p.avatar_url");
+    expect(view).toContain("p.bio");
+    expect(view).toContain("p.location");
+    expect(view).not.toMatch(/due_date|first_baby|private_profiles|username|created_at|updated_at/);
+    expect(sql).toContain("revoke all on public.profiles from authenticated");
+    expect(sql).toContain("auth.uid() = id");
+    expect(sql).not.toMatch(/grant select on public\.private_profiles to authenticated;\s*create policy[^;]*using \(true\)/);
   });
 });

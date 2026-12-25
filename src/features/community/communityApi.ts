@@ -7,12 +7,19 @@ import { supabase } from "@/integrations/supabase/client";
 // untouched while all table names stay in this one file.
 const db = supabase as unknown as SupabaseClient;
 
+// What another joined mother may see. Nothing else from profiles, and
+// nothing at all from private_profiles, belongs in this type.
 export type PublicProfile = {
   id: string;
   display_name: string | null;
   avatar_url: string | null;
   bio: string | null;
   location: string | null;
+};
+
+// Her own community profile. Consent time is returned only to herself by
+// social_my_community_profile, never through the public profile view.
+export type OwnPublicProfile = PublicProfile & {
   community_consent_at: string | null;
 };
 
@@ -84,7 +91,7 @@ export type CommunityNotification = {
 };
 export type CommunityData = {
   mode: "real";
-  me: PublicProfile;
+  me: OwnPublicProfile;
   posts: CommunityPost[];
   stories: CommunityStory[];
   people: Person[];
@@ -100,7 +107,7 @@ export type CommunityData = {
 export type CommunityLoad =
   | CommunityData
   | { mode: "demo"; reason: "missing-backend" | "signed-out" | "error" }
-  | { mode: "consent"; me: PublicProfile };
+  | { mode: "consent"; me: OwnPublicProfile };
 
 type Row = Record<string, unknown>;
 
@@ -146,38 +153,117 @@ async function rows(table: string, query: (q: ReturnType<typeof db.from>) => unk
   return result.data ?? [];
 }
 
-export async function loadPublicProfile(userId: string): Promise<PublicProfile | null> {
-  const { data, error } = await db
-    .from("profiles")
-    .select("id, display_name, avatar_url, bio, location, community_consent_at")
-    .eq("id", userId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) return null;
-  const row = data as Row;
+function publicProfileFromRow(row: Row): PublicProfile {
   return {
     id: text(row.id),
     display_name: nullableText(row.display_name),
     avatar_url: nullableText(row.avatar_url),
     bio: nullableText(row.bio),
     location: nullableText(row.location),
+  };
+}
+
+function ownProfileFromRow(row: Row): OwnPublicProfile {
+  return {
+    ...publicProfileFromRow(row),
     community_consent_at: nullableText(row.community_consent_at),
   };
+}
+
+/**
+ * Another mother's public profile. The safe view returns name, picture, bio
+ * and location only, and only to a joined mother who is not blocked. The
+ * direct-table fallback keeps the app working before the privacy migration
+ * is applied, and still selects those safe columns only.
+ */
+export async function loadPublicProfile(userId: string): Promise<PublicProfile | null> {
+  const view = await db
+    .from("social_public_profiles")
+    .select("id, display_name, avatar_url, bio, location")
+    .eq("id", userId)
+    .maybeSingle();
+  if (!view.error) {
+    return view.data ? publicProfileFromRow(view.data as Row) : null;
+  }
+  if (!isMissingBackendError(view.error)) throw view.error;
+  const { data, error } = await db
+    .from("profiles")
+    .select("id, display_name, avatar_url, bio, location")
+    .eq("id", userId)
+    .not("community_consent_at", "is", null)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? publicProfileFromRow(data as Row) : null;
+}
+
+/** Her own profile, including her own consent time. */
+export async function loadOwnPublicProfile(userId: string): Promise<OwnPublicProfile | null> {
+  const rpc = await db.rpc("social_my_community_profile");
+  if (!rpc.error) {
+    const row = Array.isArray(rpc.data) ? (rpc.data[0] as Row | undefined) : undefined;
+    return row ? ownProfileFromRow(row) : null;
+  }
+  if (!isMissingBackendError(rpc.error)) throw rpc.error;
+  const { data, error } = await db
+    .from("profiles")
+    .select("id, display_name, avatar_url, bio, location, community_consent_at")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? ownProfileFromRow(data as Row) : null;
 }
 
 export async function savePublicProfile(
   userId: string,
   values: Partial<Omit<PublicProfile, "id">>,
 ): Promise<void> {
+  const current =
+    values.display_name === undefined ||
+    values.avatar_url === undefined ||
+    values.bio === undefined ||
+    values.location === undefined
+      ? await loadOwnPublicProfile(userId)
+      : null;
+  const rpc = await db.rpc("social_save_my_public_profile", {
+    p_display_name: values.display_name === undefined ? current?.display_name ?? null : values.display_name,
+    p_avatar_url: values.avatar_url === undefined ? current?.avatar_url ?? null : values.avatar_url,
+    p_bio: values.bio === undefined ? current?.bio ?? null : values.bio,
+    p_location: values.location === undefined ? current?.location ?? null : values.location,
+  });
+  if (!rpc.error) return;
+  if (!isMissingBackendError(rpc.error)) throw rpc.error;
   const { error } = await db.from("profiles").upsert({ id: userId, ...values });
   if (error) throw error;
 }
 
 export async function joinCommunity(userId: string, displayName: string): Promise<void> {
-  await savePublicProfile(userId, {
-    display_name: displayName.trim() || "Mamagist mother",
+  const name = displayName.trim() || "Mamagist mother";
+  const rpc = await db.rpc("social_join_community", { p_display_name: name });
+  if (!rpc.error) return;
+  if (!isMissingBackendError(rpc.error)) throw rpc.error;
+  const { error } = await db.from("profiles").upsert({
+    id: userId,
+    display_name: name,
     community_consent_at: new Date().toISOString(),
   });
+  if (error) throw error;
+}
+
+async function loadPeopleRows(): Promise<Row[]> {
+  try {
+    return await rows("social_public_profiles", (q) =>
+      q.select("id, display_name, avatar_url").limit(200),
+    );
+  } catch (error) {
+    if (!isMissingBackendError(error)) throw error;
+    // Before the privacy migration only. Name and photo only.
+    return rows("profiles", (q) =>
+      q
+        .select("id, display_name, avatar_url")
+        .not("community_consent_at", "is", null)
+        .limit(200),
+    );
+  }
 }
 
 export async function uploadCommunityPicture(
@@ -199,9 +285,9 @@ export async function uploadCommunityPicture(
 
 export async function loadCommunity(userId: string): Promise<CommunityLoad> {
   if (!userId) return { mode: "demo", reason: "signed-out" };
-  let me: PublicProfile | null;
+  let me: OwnPublicProfile | null;
   try {
-    me = await loadPublicProfile(userId);
+    me = await loadOwnPublicProfile(userId);
   } catch (error) {
     return { mode: "demo", reason: isMissingBackendError(error) ? "missing-backend" : "error" };
   }
@@ -218,8 +304,8 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
   if (!me.community_consent_at) return { mode: "consent", me };
 
   try {
+    const profileRows = await loadPeopleRows();
     const [
-      profileRows,
       postRows,
       likeRows,
       savedRows,
@@ -236,13 +322,6 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       notificationRows,
       blockRows,
     ] = await Promise.all([
-      // People list fields only. No bio, location, week or stage is selected here.
-      rows("profiles", (q) =>
-        q
-          .select("id, display_name, avatar_url")
-          .not("community_consent_at", "is", null)
-          .limit(200),
-      ),
       rows("social_posts", (q) =>
         q.select("*").order("created_at", { ascending: false }).limit(50),
       ),

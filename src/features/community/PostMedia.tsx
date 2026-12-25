@@ -1,13 +1,265 @@
 import {
+  ChevronLeft,
+  ChevronRight,
   Heart,
   House,
   MessageCircle,
+  Plus,
   Send,
   Share2,
   UsersRound,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+
+type BackEntry = {
+  id: string;
+  close: () => void;
+  closedByBack: boolean;
+  active: boolean;
+};
+
+const backStack: BackEntry[] = [];
+let backListenerReady = false;
+let backSequence = 0;
+
+function overlayMarker(state: unknown): string | undefined {
+  if (!state || typeof state !== "object") return undefined;
+  const marker = (state as Record<string, unknown>)["mamagistCommunityOverlay"];
+  return typeof marker === "string" ? marker : undefined;
+}
+
+function handleCommunityBack() {
+  const entry = backStack.at(-1);
+  if (!entry) return;
+  if (!entry.active) {
+    // This layer was already closed with an on-screen button. Its history
+    // entry is only a tombstone, so keep moving back instead of wasting
+    // this phone back press on a layer nobody can see.
+    backStack.pop();
+    window.history.back();
+    return;
+  }
+  // A forward move lands back on this same overlay entry. Only a move away
+  // from the top entry is the phone back button or back gesture.
+  if (overlayMarker(window.history.state) === entry.id) return;
+  backStack.pop();
+  entry.closedByBack = true;
+  entry.close();
+}
+
+/**
+ * Gives an in-page Community layer its own history entry. The phone back
+ * button or gesture then closes only the top layer and stays in Community,
+ * instead of leaving for Home. Closing with an on-screen button leaves a
+ * tombstone entry that the next back press passes through automatically.
+ */
+export function useCommunityBackClose(open: boolean, onClose: () => void) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    if (!open || typeof window === "undefined") return;
+    if (!backListenerReady) {
+      window.addEventListener("popstate", handleCommunityBack);
+      backListenerReady = true;
+    }
+    const entry: BackEntry = {
+      id: `community-overlay-${Date.now()}-${++backSequence}`,
+      close: () => closeRef.current(),
+      closedByBack: false,
+      active: true,
+    };
+    backStack.push(entry);
+    const state =
+      window.history.state && typeof window.history.state === "object"
+        ? window.history.state
+        : {};
+    window.history.pushState(
+      { ...state, mamagistCommunityOverlay: entry.id },
+      "",
+      window.location.href,
+    );
+    return () => {
+      entry.active = false;
+      if (entry.closedByBack) {
+        const index = backStack.indexOf(entry);
+        if (index >= 0) backStack.splice(index, 1);
+      }
+    };
+  }, [open ]);
+}
+
+export type StoryViewerItem = {
+  id: string;
+  authorName: string;
+  imageUrl?: string | null | undefined;
+  avatarUrl?: string | null | undefined;
+  initials?: string | undefined;
+  caption?: string | undefined;
+  tone?: string | undefined;
+  own?: boolean | undefined;
+};
+
+export function StoryViewer({
+  stories,
+  startIndex = 0,
+  onClose,
+  onAddStory,
+  onOpenProfile,
+}: {
+  stories: StoryViewerItem[];
+  startIndex?: number;
+  onClose: () => void;
+  onAddStory?: () => void;
+  onOpenProfile?: (story: StoryViewerItem) => void;
+}) {
+  const [index, setIndex] = useState(() =>
+    Math.min(Math.max(startIndex, 0), Math.max(stories.length - 1, 0)),
+  );
+  const [dragY, setDragY] = useState(0);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const story = stories[index];
+  useCommunityBackClose(Boolean(story), onClose);
+
+  useEffect(() => {
+    if (!story || stories.length < 2) return;
+    const timer = window.setTimeout(() => {
+      if (index < stories.length - 1) setIndex(index + 1);
+      else onClose();
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [index, onClose, stories.length, story]);
+
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+      if (event.key === "ArrowRight") setIndex((old) => Math.min(old + 1, stories.length - 1));
+      if (event.key === "ArrowLeft") setIndex((old) => Math.max(old - 1, 0));
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [onClose, stories.length]);
+
+  if (!story) return null;
+  const label = story.own ? "Your story" : `${story.authorName} story`;
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${label} viewer`}
+      className="fixed inset-0 z-50 flex flex-col bg-black text-white"
+      style={{ transform: dragY ? `translateY(${dragY}px)` : undefined }}
+      onPointerDown={(event) => {
+        touch.current = { x: event.clientX, y: event.clientY };
+      }}
+      onPointerMove={(event) => {
+        if (!touch.current) return;
+        const dy = event.clientY - touch.current.y;
+        const dx = event.clientX - touch.current.x;
+        if (dy > 0 && dy > Math.abs(dx)) setDragY(Math.min(dy, 180));
+      }}
+      onPointerUp={(event) => {
+        const start = touch.current;
+        touch.current = null;
+        setDragY(0);
+        if (start && event.clientY - start.y > 90 && event.clientY - start.y > Math.abs(event.clientX - start.x)) {
+          onClose();
+        }
+      }}
+      onPointerCancel={() => {
+        touch.current = null;
+        setDragY(0);
+      }}
+    >
+      <div className="flex gap-1 px-3 pt-3" aria-hidden>
+        {stories.map((item, itemIndex) => (
+          <span
+            key={item.id}
+            className={`h-1 flex-1 rounded-full ${itemIndex <= index ? "bg-white" : "bg-white/35"}`}
+          />
+        ))}
+      </div>
+      <div className="flex items-center gap-3 px-4 py-3">
+        <button
+          type="button"
+          disabled={story.own || !onOpenProfile}
+          onClick={() => onOpenProfile?.(story)}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default"
+          aria-label={story.own ? "Your story" : `Open ${story.authorName} profile from story`}
+        >
+          <span className="relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-white bg-[#fff3ec] text-sm font-black text-[#7b1e2b]">
+            {story.avatarUrl ? (
+              <img src={story.avatarUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+            ) : (
+              story.initials ?? story.authorName.slice(0, 2).toUpperCase()
+            )}
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate font-extrabold">{story.own ? "Your Story" : story.authorName}</span>
+            <span className="block text-xs font-bold text-white/70">Story</span>
+          </span>
+        </button>
+        {story.own && onAddStory && (
+          <button
+            type="button"
+            aria-label="Add another story"
+            onClick={onAddStory}
+            className="grid h-11 w-11 place-items-center rounded-full bg-white/15"
+          >
+            <Plus className="h-6 w-6" aria-hidden />
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label="Close story viewer"
+          onClick={onClose}
+          className="grid h-11 w-11 place-items-center rounded-full bg-white/15"
+        >
+          <X className="h-6 w-6" aria-hidden />
+        </button>
+      </div>
+      <div className={`relative min-h-0 flex-1 overflow-hidden bg-gradient-to-br ${story.tone ?? "from-[#2b1116] via-black to-black"}`}>
+        {story.imageUrl ? (
+          <img
+            src={story.imageUrl}
+            alt={`${label} full view`}
+            draggable={false}
+            className="absolute inset-0 h-full w-full object-contain select-none"
+          />
+        ) : (
+          <div className="grid h-full place-items-center px-8 text-center">
+            <div>
+              <p className="text-6xl font-black text-white/85">{story.initials ?? story.authorName.slice(0, 2).toUpperCase()}</p>
+              <p className="mt-4 text-xl font-extrabold">{story.caption || `${story.authorName} shared a story.`}</p>
+            </div>
+          </div>
+        )}
+        <button
+          type="button"
+          aria-label="Previous story"
+          disabled={index === 0}
+          onClick={() => setIndex((old) => Math.max(old - 1, 0))}
+          className="absolute top-1/2 left-2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-black/35 disabled:opacity-30"
+        >
+          <ChevronLeft className="h-7 w-7" aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-label="Next story"
+          disabled={index >= stories.length - 1}
+          onClick={() => setIndex((old) => Math.min(old + 1, stories.length - 1))}
+          className="absolute top-1/2 right-2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full bg-black/35 disabled:opacity-30"
+        >
+          <ChevronRight className="h-7 w-7" aria-hidden />
+        </button>
+      </div>
+      {story.caption && story.imageUrl && (
+        <p className="px-4 py-3 text-[15px] leading-relaxed">{story.caption}</p>
+      )}
+    </div>
+  );
+}
 
 export function PostImage({
   src,
@@ -63,6 +315,10 @@ export function PictureViewer({
   const pinch = useRef<{ distance: number; scale: number } | null>(null);
   const drag = useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
   const lastTap = useRef(0);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const [dragY, setDragY] = useState(0);
+  const suppressClick = useRef(false);
+  useCommunityBackClose(true, onClose);
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
@@ -78,7 +334,7 @@ export function PictureViewer({
   }
 
   function pointerDown(event: PointerEvent<HTMLDivElement>) {
-    event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
@@ -86,6 +342,8 @@ export function PictureViewer({
       drag.current = null;
     } else if (scale > 1) {
       drag.current = { x: event.clientX, y: event.clientY, offsetX: offset.x, offsetY: offset.y };
+    } else {
+      swipe.current = { x: event.clientX, y: event.clientY };
     }
   }
 
@@ -103,6 +361,13 @@ export function PictureViewer({
         x: drag.current.offsetX + event.clientX - drag.current.x,
         y: drag.current.offsetY + event.clientY - drag.current.y,
       });
+    } else if (swipe.current && scale === 1) {
+      const dy = event.clientY - swipe.current.y;
+      const dx = event.clientX - swipe.current.x;
+      if (dy > 0 && dy > Math.abs(dx)) {
+        suppressClick.current = dy > 12;
+        setDragY(Math.min(dy, 180));
+      }
     }
   }
 
@@ -110,9 +375,25 @@ export function PictureViewer({
     pointers.current.delete(event.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
     drag.current = null;
+    const start = swipe.current;
+    swipe.current = null;
+    setDragY(0);
+    if (
+      start &&
+      scale === 1 &&
+      event.clientY - start.y > 90 &&
+      event.clientY - start.y > Math.abs(event.clientX - start.x)
+    ) {
+      suppressClick.current = true;
+      onClose();
+    }
   }
 
   function doubleTap() {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
     const now = Date.now();
     if (now - lastTap.current < 350) {
       if (scale > 1) reset();
@@ -129,6 +410,7 @@ export function PictureViewer({
       aria-modal="true"
       aria-label={`${authorName} post picture viewer`}
       className="fixed inset-0 z-50 flex flex-col bg-black text-white"
+      style={{ transform: dragY ? `translateY(${dragY}px)` : undefined }}
     >
       <div className="flex items-center gap-3 px-4 py-3">
         <p className="min-w-0 flex-1 truncate font-extrabold">{authorName}</p>
@@ -182,7 +464,7 @@ export function PictureViewer({
             {commentCount} Comment
           </button>
         </div>
-        <p className="text-center text-xs text-white/65">Pinch or double tap to zoom</p>
+        <p className="text-center text-xs text-white/65">Pinch or double tap to zoom. Phone back closes.</p>
       </div>
     </div>
   );
@@ -210,6 +492,7 @@ export function ShareSheet({
   onShare: (choice: ShareChoice) => void;
 }) {
   const [section, setSection] = useState<"main" | "circles" | "friends">("main");
+  useCommunityBackClose(true, onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-end bg-black/55" role="dialog" aria-modal="true" aria-label={`Share ${authorName} post`}>
       <button type="button" aria-label="Close share sheet" onClick={onClose} className="absolute inset-0" />

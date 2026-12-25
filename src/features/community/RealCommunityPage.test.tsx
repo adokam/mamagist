@@ -110,7 +110,22 @@ const data: CommunityData = {
       comments: [],
     },
   ],
-  stories: [],
+  stories: [
+    {
+      id: "story-me",
+      userId: "me",
+      imageUrl: "https://example.com/my-story.jpg",
+      caption: "My story caption",
+      author: me,
+    },
+    {
+      id: "story-blessing",
+      userId: "blessing",
+      imageUrl: "https://example.com/blessing-story.jpg",
+      caption: "Blessing story caption",
+      author: blessing,
+    },
+  ],
   people: [blessing],
   friendships: [{ id: "friend-grace", requesterId: "me", addresseeId: "grace", status: "accepted", person: grace }],
   circles: [{ id: "circle-1", slug: "mother-support", name: "Mother Support", description: "Help", imageUrl: null, memberCount: 2, joined: true }],
@@ -133,7 +148,7 @@ describe("RealCommunityPage", () => {
     expect(screen.getByRole("button", { name: /Unfollow/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Report/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Block/ })).toBeTruthy();
-    expect(screen.getAllByAltText("Blessing E. photo")).toHaveLength(2);
+    expect(screen.getAllByAltText("Blessing E. photo")).toHaveLength(3);
     expect(screen.getByText("Grace Ade")).toBeTruthy();
     expect(screen.getByText("Fresh food ideas for little ones.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Add friend/ }));
@@ -195,5 +210,72 @@ describe("RealCommunityPage picture and share", () => {
     expect(api.startConversation).toHaveBeenCalledWith("grace");
     await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith("me", "conversation-1", expect.stringContaining("https://example.com/food.jpg")));
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Post sent to Grace Ade."));
+  });
+});
+
+
+describe("RealCommunityPage story and phone back", () => {
+  it("tapping own story opens story viewer, not profile, and phone back stays in Community", async () => {
+    render(<RealCommunityPage userId="me" data={data} reload={vi.fn(async () => undefined)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open your story" }));
+    expect(screen.getByRole("dialog", { name: "Your story viewer" })).toBeTruthy();
+    expect(screen.getByAltText("Your story full view")).toBeTruthy();
+    expect(screen.getByText("My story caption")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next story" }));
+    expect(screen.getByRole("dialog", { name: "Blessing E. story viewer" })).toBeTruthy();
+    window.history.back();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Blessing E. story viewer" })).toBeNull(),
+    );
+    expect(screen.getByRole("heading", { name: "Mamagist" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open your story" })).toBeTruthy();
+  });
+
+  it("phone back closes picture, share, menu and public profile layers one at a time", async () => {
+    render(<RealCommunityPage userId="me" data={data} reload={vi.fn(async () => undefined)} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Blessing E. post picture" }));
+    expect(screen.getByRole("dialog", { name: "Blessing E. post picture viewer" })).toBeTruthy();
+    window.history.back();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Blessing E. post picture viewer" })).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "Share Blessing E. post" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Share Blessing E. post" }));
+    expect(screen.getByRole("dialog", { name: "Share Blessing E. post" })).toBeTruthy();
+    window.history.back();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Share Blessing E. post" })).toBeNull(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "More options for Blessing E. post" }));
+    expect(screen.getByRole("button", { name: "Save post" })).toBeTruthy();
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save post" })).toBeNull());
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Open Blessing E. profile" })[0]);
+    expect(await screen.findByText(/Hello mothers/)).toBeTruthy();
+    window.history.back();
+    await waitFor(() => expect(screen.queryByText(/Hello mothers/)).toBeNull());
+    expect(screen.getByRole("button", { name: "Open your story" })).toBeTruthy();
+  });
+
+  it("swipe down closes the picture viewer as an extra, not the main way", async () => {
+    render(<RealCommunityPage userId="me" data={data} reload={vi.fn(async () => undefined)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Blessing E. post picture" }));
+    const area = screen.getByLabelText("Picture zoom area. Pinch or double tap to zoom.");
+    for (const [type, clientY] of [
+      ["pointerdown", 100],
+      ["pointermove", 220],
+      ["pointerup", 220],
+    ] as const) {
+      const event = new MouseEvent(type, { bubbles: true, clientX: 102, clientY });
+      Object.defineProperty(event, "pointerId", { value: 1 });
+      fireEvent(area, event);
+    }
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Blessing E. post picture viewer" })).toBeNull(),
+    );
   });
 });

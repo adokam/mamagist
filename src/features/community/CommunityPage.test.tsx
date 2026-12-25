@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const navigate = vi.fn();
@@ -210,5 +210,24 @@ describe("CommunityPage demo picture and share", () => {
     fireEvent.click(screen.getByRole("button", { name: "Share to a circle" }));
     fireEvent.click(screen.getByRole("button", { name: "Share to Mother Support circle" }));
     expect(screen.getByRole("status").textContent).toContain("Post shared to Mother Support");
+  });
+});
+
+
+describe("CommunityPage demo story and phone back", () => {
+  it("own demo story opens viewer and phone back returns to Community feed", async () => {
+    render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
+    const file = new File(["picture"], "story.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("Choose story picture"), {
+      target: { files: [file] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open your story" }));
+    expect(screen.getByRole("dialog", { name: "Your story viewer" })).toBeTruthy();
+    window.history.back();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Your story viewer" })).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "Open your story" })).toBeTruthy();
   });
 });
