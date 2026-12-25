@@ -424,6 +424,14 @@ async function must(result: PromiseLike<{ error: unknown }>) {
   if (error) throw error;
 }
 
+export function sharedPostBody(post: Pick<CommunityPost, "body" | "author">): string {
+  return `Shared from ${post.author.name}${post.body.trim() ? `\n\n${post.body.trim()}` : ""}`.slice(0, 2000);
+}
+
+export function sharedPostMessage(post: Pick<CommunityPost, "body" | "author" | "imageUrl">): string {
+  return [sharedPostBody(post), post.imageUrl].filter(Boolean).join("\n\n").slice(0, 2000);
+}
+
 export const createPost = (userId: string, body: string, imageUrl: string | null, circleId: string | null = null) =>
   must(db.from("social_posts").insert({ user_id: userId, body: body.trim(), image_url: imageUrl, circle_id: circleId }));
 export const deletePost = (postId: string) => must(db.from("social_posts").delete().eq("id", postId));

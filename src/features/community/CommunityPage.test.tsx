@@ -188,3 +188,27 @@ describe("CommunityPage tabs", () => {
     expect(screen.queryByText("Your Profile")).toBeNull();
   });
 });
+
+describe("CommunityPage demo picture and share", () => {
+  it("opens full picture viewer and share sheet choices", async () => {
+    render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
+    const file = new File(["picture"], "mother.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("Choose post picture"), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText("Post words"), { target: { value: "Full picture post" } });
+    fireEvent.click(screen.getByRole("button", { name: "Post demo" }));
+    const picture = screen.getByAltText("Demo post picture preview");
+    expect(picture.className).toContain("object-contain");
+    fireEvent.click(screen.getByRole("button", { name: "Open You post picture" }));
+    expect(screen.getByRole("dialog", { name: "You post picture viewer" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close picture viewer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share You post" }));
+    expect(screen.getByRole("button", { name: "Share to feed" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Share to a circle" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send to a friend" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Share outside Mamagist" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Share to a circle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share to Mother Support circle" }));
+    expect(screen.getByRole("status").textContent).toContain("Post shared to Mother Support");
+  });
+});

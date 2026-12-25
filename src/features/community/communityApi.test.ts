@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { initialsFor, isMissingBackendError, personFromProfile } from "./communityApi";
+import { initialsFor, isMissingBackendError, personFromProfile, sharedPostBody, sharedPostMessage } from "./communityApi";
 
 describe("communityApi helpers", () => {
   it("detects missing table and column errors for demo fallback", () => {
@@ -24,5 +24,11 @@ describe("communityApi helpers", () => {
       initials: "GA",
     });
     expect(initialsFor("Mariam Sule")).toBe("MS");
+  });
+
+  it("keeps author name when sharing a post", () => {
+    const post = { body: "Hello mothers", imageUrl: "https://example.com/a.jpg", author: { id: "u1", name: "Grace Ade", avatarUrl: null, initials: "GA" } };
+    expect(sharedPostBody(post)).toBe("Shared from Grace Ade\n\nHello mothers");
+    expect(sharedPostMessage(post)).toContain("https://example.com/a.jpg");
   });
 });

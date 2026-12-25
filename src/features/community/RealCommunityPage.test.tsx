@@ -38,6 +38,8 @@ const api = vi.hoisted(() => ({
   setFollowing: vi.fn(async () => undefined),
   setLike: vi.fn(async () => undefined),
   setSavedPost: vi.fn(async () => undefined),
+  sharedPostBody: vi.fn((post: { body: string; author: { name: string } }) => `Shared from ${post.author.name}\n\n${post.body}`),
+  sharedPostMessage: vi.fn((post: { body: string; author: { name: string }; imageUrl: string | null }) => `Shared from ${post.author.name}\n\n${post.body}\n\n${post.imageUrl}`),
   startConversation: vi.fn(async () => "conversation-1"),
   unhidePost: vi.fn(async () => undefined),
   uploadCommunityPicture: vi.fn(async () => "https://example.com/upload.jpg"),
@@ -110,8 +112,8 @@ const data: CommunityData = {
   ],
   stories: [],
   people: [blessing],
-  friendships: [],
-  circles: [],
+  friendships: [{ id: "friend-grace", requesterId: "me", addresseeId: "grace", status: "accepted", person: grace }],
+  circles: [{ id: "circle-1", slug: "mother-support", name: "Mother Support", description: "Help", imageUrl: null, memberCount: 2, joined: true }],
   conversations: [],
   allPeople: [me, blessing, grace],
   publicFriendships: [{ requesterId: "blessing", addresseeId: "grace" }],
@@ -161,5 +163,37 @@ describe("RealCommunityPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(api.editPost).toHaveBeenCalledWith("post-me", "Edited first post.");
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Post updated."));
+  });
+});
+
+describe("RealCommunityPage picture and share", () => {
+  it("shows full picture, opens viewer and shares to feed circle and friend", async () => {
+    render(<RealCommunityPage userId="me" data={data} reload={vi.fn(async () => undefined)} />);
+    const picture = screen.getByAltText("Community post picture");
+    expect(picture.className).toContain("object-contain");
+    expect(picture.className).not.toContain("object-cover");
+    fireEvent.click(screen.getByRole("button", { name: "Open Blessing E. post picture" }));
+    expect(screen.getByRole("dialog", { name: "Blessing E. post picture viewer" })).toBeTruthy();
+    expect(screen.getAllByText("Fresh food ideas for little ones.")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Close picture viewer" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Share Blessing E. post" }));
+    expect(screen.getByRole("button", { name: "Share to feed" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Share to feed" }));
+    expect(api.createPost).toHaveBeenCalledWith("me", "Shared from Blessing E.\n\nFresh food ideas for little ones.", "https://example.com/food.jpg", null);
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Post shared to your feed."));
+
+    fireEvent.click(screen.getByRole("button", { name: "Share Blessing E. post" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share to a circle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share to Mother Support circle" }));
+    expect(api.createPost).toHaveBeenCalledWith("me", "Shared from Blessing E.\n\nFresh food ideas for little ones.", "https://example.com/food.jpg", "circle-1");
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Post shared to Mother Support."));
+
+    fireEvent.click(screen.getByRole("button", { name: "Share Blessing E. post" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send to a friend" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send post to Grace Ade" }));
+    expect(api.startConversation).toHaveBeenCalledWith("grace");
+    await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith("me", "conversation-1", expect.stringContaining("https://example.com/food.jpg")));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Post sent to Grace Ade."));
   });
 });

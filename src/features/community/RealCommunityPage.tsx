@@ -52,6 +52,8 @@ import {
   setFollowing,
   setLike,
   setSavedPost,
+  sharedPostBody,
+  sharedPostMessage,
   startConversation,
   unhidePost,
   uploadCommunityPicture,
@@ -60,6 +62,7 @@ import {
   type Person,
   type PublicProfile,
 } from "./communityApi";
+import { PictureViewer, PostImage, ShareSheet, type ShareChoice } from "./PostMedia";
 
 type Tab = "home" | "friends" | "circles" | "chat" | "saved" | "notifications";
 
@@ -165,6 +168,8 @@ export function RealCommunityPage({
   const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [menuPostId, setMenuPostId] = useState<string>();
+  const [viewerPostId, setViewerPostId] = useState<string>();
+  const [sharePostId, setSharePostId] = useState<string>();
   const [editingPostId, setEditingPostId] = useState<string>();
   const [editDraft, setEditDraft] = useState("");
   const [selectedPersonId, setSelectedPersonId] = useState<string>();
@@ -218,6 +223,8 @@ export function RealCommunityPage({
           .map((story) => story.imageUrl),
       ].filter((url, index, urls) => urls.indexOf(url) === index)
     : [];
+  const viewerPost = data.posts.find((post) => post.id === viewerPostId);
+  const shareTarget = data.posts.find((post) => post.id === sharePostId);
   const selectedFriends = selectedPerson
     ? data.publicFriendships.flatMap((item) => {
         const friendId =
@@ -285,16 +292,31 @@ export function RealCommunityPage({
     }, "Your post is live in Community.");
   }
 
-  async function sharePost(post: CommunityPost) {
-    const text = post.body || "See this post on Mamagist Community";
-    try {
-      if (navigator.share) await navigator.share({ title: "Mamagist Community", text, url: window.location.href });
-      else await navigator.clipboard.writeText(`${text}\n${window.location.href}`);
-      setNotice("Post link is ready to share.");
-    } catch {
-      setNotice("Sharing was cancelled.");
-    }
+  async function sharePost(post: CommunityPost, choice: ShareChoice) {
     setMenuPostId(undefined);
+    if (choice.kind === "outside") {
+      const text = sharedPostMessage(post) || "See this post on Mamagist Community";
+      try {
+        if (navigator.share) await navigator.share({ title: "Mamagist Community", text, url: window.location.href });
+        else await navigator.clipboard.writeText(`${text}\n${window.location.href}`);
+        setNotice("Post is ready to share outside Mamagist.");
+        setSharePostId(undefined);
+      } catch {
+        setNotice("Sharing was cancelled.");
+      }
+      return;
+    }
+    const ok = await act(async () => {
+      if (choice.kind === "feed") {
+        await createPost(userId, sharedPostBody(post), post.imageUrl, null);
+      } else if (choice.kind === "circle") {
+        await createPost(userId, sharedPostBody(post), post.imageUrl, choice.id);
+      } else {
+        const conversationId = await startConversation(choice.id);
+        await sendMessage(userId, conversationId, sharedPostMessage(post));
+      }
+    }, choice.kind === "feed" ? "Post shared to your feed." : choice.kind === "circle" ? `Post shared to ${choice.name}.` : `Post sent to ${choice.name}.`);
+    if (ok) setSharePostId(undefined);
   }
 
   function postCard(post: CommunityPost) {
@@ -342,7 +364,7 @@ export function RealCommunityPage({
               icon={<Share2 className="h-5 w-5" />}
               label="Share"
               ariaLabel="Share post"
-              onClick={() => void sharePost(post)}
+              onClick={() => { setMenuPostId(undefined); setSharePostId(post.id); }}
             />
             {!own && (
               <>
@@ -471,7 +493,7 @@ export function RealCommunityPage({
           post.body && <p className="mt-2 text-[15px] leading-relaxed">{post.body}</p>
         )}
         {post.imageUrl && (
-          <img src={post.imageUrl} alt="Community post picture" className="mt-2.5 max-h-80 w-full rounded-2xl object-cover" />
+          <PostImage src={post.imageUrl} alt="Community post picture" authorName={post.author.name} onOpen={() => setViewerPostId(post.id)} />
         )}
         <div className="mt-2 grid grid-cols-3 text-sm font-semibold text-black/70 dark:text-white/70">
           <button
@@ -494,7 +516,7 @@ export function RealCommunityPage({
           <button
             type="button"
             aria-label={`Share ${post.author.name} post`}
-            onClick={() => void sharePost(post)}
+            onClick={() => setSharePostId(post.id)}
             className="flex min-h-10 items-center justify-end gap-1.5"
           >
             <Share2 className="h-5 w-5" aria-hidden /> Share
@@ -834,7 +856,7 @@ export function RealCommunityPage({
                     key={url}
                     src={url}
                     alt={`${selectedPerson.name} photo`}
-                    className="aspect-square w-full rounded-2xl object-cover"
+                    className="aspect-square w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]"
                   />
                 ))}
               </div>
@@ -901,7 +923,7 @@ export function RealCommunityPage({
                     rows={3}
                     className="mt-2 w-full resize-none rounded-2xl bg-[#fff3ec] p-3 text-[15px] outline-none dark:bg-[#1c1c1e]"
                   />
-                  {postPreview && <img src={postPreview} alt="Your chosen post picture preview" className="mt-3 max-h-56 w-full rounded-2xl object-cover" />}
+                  {postPreview && <img src={postPreview} alt="Your chosen post picture preview" className="mt-3 max-h-[560px] w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]" />}
                   <div className="mt-3 flex gap-3">
                     <button type="button" onClick={() => postInput.current?.click()} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]">
                       <Camera className="h-5 w-5" aria-hidden /> Add picture
@@ -1170,6 +1192,35 @@ export function RealCommunityPage({
             )) : <p className="font-bold text-black/55 dark:text-white/55">No notifications yet.</p>}
           </div>
         </section>
+      )}
+      {viewerPost?.imageUrl && (
+        <PictureViewer
+          src={viewerPost.imageUrl}
+          authorName={viewerPost.author.name}
+          caption={viewerPost.body}
+          likeCount={viewerPost.likeCount}
+          liked={viewerPost.likedByMe}
+          commentCount={viewerPost.comments.length}
+          onClose={() => setViewerPostId(undefined)}
+          onLike={() => void act(() => setLike(userId, viewerPost.id, !viewerPost.likedByMe), viewerPost.likedByMe ? "Like removed." : "Post liked.")}
+          onComment={() => {
+            setViewerPostId(undefined);
+            setSelectedPersonId(undefined);
+            setTab(viewerPost.savedByMe && tab === "saved" ? "saved" : "home");
+            if (viewerPost.circleId) setSelectedCircleId(viewerPost.circleId);
+            setOpenComments((old) => ({ ...old, [viewerPost.id]: true }));
+          }}
+        />
+      )}
+      {shareTarget && (
+        <ShareSheet
+          authorName={shareTarget.author.name}
+          circles={data.circles.filter((circle) => circle.joined).map((circle) => ({ id: circle.id, name: circle.name }))}
+          friends={friends.map((item) => ({ id: item.person.id, name: item.person.name, avatar: <Avatar person={item.person} size="h-10 w-10 text-xs" /> }))}
+          busy={busy}
+          onClose={() => setSharePostId(undefined)}
+          onShare={(choice) => void sharePost(shareTarget, choice)}
+        />
       )}
     </main>
   );

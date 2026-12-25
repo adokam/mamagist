@@ -35,6 +35,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import { useAuth } from "@/features/auth/AuthProvider";
 
 import { loadCommunity, type CommunityLoad } from "./communityApi";
+import { PictureViewer, PostImage, ShareSheet, type ShareChoice } from "./PostMedia";
 import { CommunityConsent, RealCommunityPage } from "./RealCommunityPage";
 
 type Tab = "home" | "friends" | "circles" | "chat" | "profile";
@@ -168,6 +169,8 @@ function DemoCommunityPage() {
   const [saved, setSaved] = useState<Record<number, boolean>>({});
   const [showSaved, setShowSaved] = useState(false);
   const [menuPostId, setMenuPostId] = useState<number>();
+  const [viewerPostId, setViewerPostId] = useState<number>();
+  const [sharePostId, setSharePostId] = useState<number>();
   const [editingPostId, setEditingPostId] = useState<number>();
   const [editDraft, setEditDraft] = useState("");
   const [hiddenPosts, setHiddenPosts] = useState<Record<number, boolean>>({});
@@ -198,6 +201,8 @@ function DemoCommunityPage() {
     return () => urls.forEach((url) => URL.revokeObjectURL(url));
   }, []);
 
+  const viewerPost = posts.find((post) => post.id === viewerPostId);
+  const shareTarget = posts.find((post) => post.id === sharePostId);
   const tabs = [
     { id: "home" as Tab, label: "Home", Icon: House },
     { id: "friends" as Tab, label: "Friends", Icon: Users },
@@ -290,6 +295,29 @@ function DemoCommunityPage() {
     setPostPicture(undefined);
     setComposerOpen(false);
     demo("Your demo post is showing on this phone only. Nothing was uploaded.");
+  }
+
+  async function shareDemoPost(post: Post, choice: ShareChoice) {
+    setMenuPostId(undefined);
+    if (choice.kind === "feed") {
+      setPosts((old) => [{ ...post, id: Date.now(), name: "You", initials: "M", time: "Now", text: `Shared from ${post.name}\n\n${post.text}`, likes: 0 }, ...old]);
+      demo("Post shared to your demo feed.");
+    } else if (choice.kind === "circle") {
+      demo(`Post shared to ${choice.name} in this demo.`);
+    } else if (choice.kind === "friend") {
+      setChatMessages((old) => ({ ...old, [choice.name]: [...(old[choice.name] ?? []), `Shared from ${post.name}: ${post.text}`] }));
+      demo(`Post sent to ${choice.name} in this demo.`);
+    } else {
+      try {
+        if (navigator.share) await navigator.share({ title: "Mamagist Community", text: post.text, url: window.location.href });
+        else await navigator.clipboard.writeText(`${post.text}\n${window.location.href}`);
+        demo("Post is ready to share outside Mamagist.");
+      } catch {
+        demo("Sharing was cancelled.");
+        return;
+      }
+    }
+    setSharePostId(undefined);
   }
 
   function requestCards(compact = false) {
@@ -551,7 +579,7 @@ function DemoCommunityPage() {
                       key={post.id}
                       src={post.imageUrl}
                       alt={`${selectedDemoName} photo`}
-                      className="aspect-square w-full rounded-2xl object-cover"
+                      className="aspect-square w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]"
                     />
                   ))}
               </div>
@@ -595,11 +623,7 @@ function DemoCommunityPage() {
                     </p>
                     <p className="mt-1 text-[15px] leading-relaxed">{post.text}</p>
                     {post.imageUrl && (
-                      <img
-                        src={post.imageUrl}
-                        alt="Demo post picture preview"
-                        className="mt-2.5 max-h-64 w-full rounded-2xl object-cover"
-                      />
+                      <PostImage src={post.imageUrl} alt="Demo post picture preview" authorName={post.name} onOpen={() => setViewerPostId(post.id)} />
                     )}
                   </article>
                 ))
@@ -667,7 +691,7 @@ function DemoCommunityPage() {
                   <img
                     src={postPicture}
                     alt="Your chosen post picture preview"
-                    className="mt-3 max-h-56 w-full rounded-2xl object-cover"
+                    className="mt-3 max-h-[560px] w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]"
                   />
                 )}
                 <div className="mt-3 flex gap-3">
@@ -795,7 +819,7 @@ function DemoCommunityPage() {
                   {menuPostId === post.id && (
                     <div className="absolute top-12 right-4 z-20 w-56 overflow-hidden rounded-2xl border border-black/10 bg-white shadow-xl dark:border-white/15 dark:bg-[#171717]">
                       <button type="button" onClick={() => { setSaved((old) => ({ ...old, [post.id]: !old[post.id] })); setMenuPostId(undefined); demo(saved[post.id] ? "Removed from Saved." : "Saved in this demo. Open the bookmark to see it."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Bookmark className="h-5 w-5" aria-hidden />{saved[post.id] ? "Remove from Saved" : "Save post"}</button>
-                      <button type="button" aria-label="Share post" onClick={() => { setMenuPostId(undefined); demo("Share link copied in this demo."); void navigator.clipboard?.writeText(window.location.href).catch(() => undefined); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Share2 className="h-5 w-5" aria-hidden />Share</button>
+                      <button type="button" aria-label="Share post" onClick={() => { setMenuPostId(undefined); setSharePostId(post.id); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Share2 className="h-5 w-5" aria-hidden />Share</button>
                       {post.name !== "You" && <>
                         <button type="button" onClick={() => { setHiddenPosts((old) => ({ ...old, [post.id]: !old[post.id] })); setMenuPostId(undefined); demo(hiddenPosts[post.id] ? "Post is back in your demo feed." : "Post hidden from your demo feed."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold">{hiddenPosts[post.id] ? <Eye className="h-5 w-5" aria-hidden /> : <EyeOff className="h-5 w-5" aria-hidden />}{hiddenPosts[post.id] ? "Unhide this post" : "Hide this post"}</button>
                         <button type="button" onClick={() => { setFollowingNames((old) => ({ ...old, [post.name]: !old[post.name] })); setMenuPostId(undefined); demo(followingNames[post.name] ? `You unfollowed ${post.name} in demo.` : `You now follow ${post.name} in demo.`); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold">{followingNames[post.name] ? <UserMinus className="h-5 w-5" aria-hidden /> : <UserCheck className="h-5 w-5" aria-hidden />}{followingNames[post.name] ? `Unfollow ${post.name}` : `Follow ${post.name}`}</button>
@@ -849,11 +873,7 @@ function DemoCommunityPage() {
                     <p className="mt-2 text-[15px] leading-relaxed">{post.text}</p>
                   )}
                   {post.imageUrl && (
-                    <img
-                      src={post.imageUrl}
-                      alt="Demo post picture preview"
-                      className="mt-2.5 max-h-64 w-full rounded-2xl object-cover"
-                    />
+                    <PostImage src={post.imageUrl} alt="Demo post picture preview" authorName={post.name} onOpen={() => setViewerPostId(post.id)} />
                   )}
                   <div className="mt-2 grid grid-cols-3 text-sm font-semibold text-black/70 dark:text-white/70">
                     <button
@@ -876,7 +896,7 @@ function DemoCommunityPage() {
                     <button
                       type="button"
                       aria-label={`Share ${post.name} post`}
-                      onClick={() => demo("Sharing opens when the real community starts.")}
+                      onClick={() => setSharePostId(post.id)}
                       className="flex min-h-10 items-center justify-end gap-1.5"
                     >
                       <Share2 className="h-5 w-5" aria-hidden /> Share
@@ -1128,6 +1148,28 @@ function DemoCommunityPage() {
             Demo only. Nothing is sent to a real mother yet.
           </p>
         </section>
+      )}
+      {viewerPost?.imageUrl && (
+        <PictureViewer
+          src={viewerPost.imageUrl}
+          authorName={viewerPost.name}
+          caption={viewerPost.text}
+          likeCount={viewerPost.likes + (liked[viewerPost.id] ? 1 : 0)}
+          liked={Boolean(liked[viewerPost.id])}
+          commentCount={0}
+          onClose={() => setViewerPostId(undefined)}
+          onLike={() => setLiked((old) => ({ ...old, [viewerPost.id]: !old[viewerPost.id] }))}
+          onComment={() => { setViewerPostId(undefined); demo("Comments open when the real community starts."); }}
+        />
+      )}
+      {shareTarget && (
+        <ShareSheet
+          authorName={shareTarget.name}
+          circles={CIRCLES.map((circle) => ({ id: circle.id, name: circle.name }))}
+          friends={CHATS.map((chat) => ({ id: chat.name, name: chat.name, avatar: <Avatar initials={chat.initials} size="h-10 w-10 text-xs" /> }))}
+          onClose={() => setSharePostId(undefined)}
+          onShare={(choice) => void shareDemoPost(shareTarget, choice)}
+        />
       )}
     </main>
   );
