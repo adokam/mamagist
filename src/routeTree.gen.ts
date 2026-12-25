@@ -26,14 +26,11 @@ import { Route as TabsHomeRouteImport } from './routes/_tabs.home'
 import { Route as TabsPregnancyDateRouteImport } from './routes/_tabs.pregnancy-date'
 import { Route as TabsProfileRouteImport } from './routes/_tabs.profile'
 import { Route as TabsSettingsRouteImport } from './routes/_tabs.settings'
-import { Route as CommunityCreatePostRouteImport } from './routes/community_.create-post'
 import { Route as SignupDetailsRouteImport } from './routes/signup_.details'
 import { Route as SignupPeriodRouteImport } from './routes/signup_.period'
-import { Route as TabsCommunityGroupsRouteImport } from './routes/_tabs.community.groups'
 import { Route as TabsDebbyIndexRouteImport } from './routes/_tabs.debby.index'
 import { Route as TabsDebbyChatIdRouteImport } from './routes/_tabs.debby.$chatId'
 import { Route as TabsToolsToolIdRouteImport } from './routes/_tabs.tools.$toolId'
-import { Route as TabsCommunityGroupsGroupIdRouteImport } from './routes/_tabs.community.groups.$groupId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -119,11 +116,6 @@ const TabsSettingsRoute = TabsSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => TabsRoute,
 } as any)
-const CommunityCreatePostRoute = CommunityCreatePostRouteImport.update({
-  id: '/community_/create-post',
-  path: '/community/create-post',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const SignupDetailsRoute = SignupDetailsRouteImport.update({
   id: '/signup_/details',
   path: '/signup/details',
@@ -133,11 +125,6 @@ const SignupPeriodRoute = SignupPeriodRouteImport.update({
   id: '/signup_/period',
   path: '/signup/period',
   getParentRoute: () => rootRouteImport,
-} as any)
-const TabsCommunityGroupsRoute = TabsCommunityGroupsRouteImport.update({
-  id: '/groups',
-  path: '/groups',
-  getParentRoute: () => TabsCommunityRoute,
 } as any)
 const TabsDebbyIndexRoute = TabsDebbyIndexRouteImport.update({
   id: '/',
@@ -154,12 +141,6 @@ const TabsToolsToolIdRoute = TabsToolsToolIdRouteImport.update({
   path: '/tools/$toolId',
   getParentRoute: () => TabsRoute,
 } as any)
-const TabsCommunityGroupsGroupIdRoute =
-  TabsCommunityGroupsGroupIdRouteImport.update({
-    id: '/$groupId',
-    path: '/$groupId',
-    getParentRoute: () => TabsCommunityGroupsRoute,
-  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -171,21 +152,18 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/terms': typeof TermsRoute
-  '/community': typeof TabsCommunityRouteWithChildren
+  '/community': typeof TabsCommunityRoute
   '/daily': typeof TabsDailyRoute
   '/debby': typeof TabsDebbyRouteWithChildren
   '/home': typeof TabsHomeRoute
   '/pregnancy-date': typeof TabsPregnancyDateRoute
   '/profile': typeof TabsProfileRoute
   '/settings': typeof TabsSettingsRoute
-  '/community/create-post': typeof CommunityCreatePostRoute
   '/signup/details': typeof SignupDetailsRoute
   '/signup/period': typeof SignupPeriodRoute
-  '/community/groups': typeof TabsCommunityGroupsRouteWithChildren
   '/debby/$chatId': typeof TabsDebbyChatIdRoute
   '/tools/$toolId': typeof TabsToolsToolIdRoute
   '/debby/': typeof TabsDebbyIndexRoute
-  '/community/groups/$groupId': typeof TabsCommunityGroupsGroupIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -197,20 +175,17 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/terms': typeof TermsRoute
-  '/community': typeof TabsCommunityRouteWithChildren
+  '/community': typeof TabsCommunityRoute
   '/daily': typeof TabsDailyRoute
   '/home': typeof TabsHomeRoute
   '/pregnancy-date': typeof TabsPregnancyDateRoute
   '/profile': typeof TabsProfileRoute
   '/settings': typeof TabsSettingsRoute
-  '/community/create-post': typeof CommunityCreatePostRoute
   '/signup/details': typeof SignupDetailsRoute
   '/signup/period': typeof SignupPeriodRoute
-  '/community/groups': typeof TabsCommunityGroupsRouteWithChildren
   '/debby/$chatId': typeof TabsDebbyChatIdRoute
   '/tools/$toolId': typeof TabsToolsToolIdRoute
   '/debby': typeof TabsDebbyIndexRoute
-  '/community/groups/$groupId': typeof TabsCommunityGroupsGroupIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -224,21 +199,18 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
   '/terms': typeof TermsRoute
-  '/_tabs/community': typeof TabsCommunityRouteWithChildren
+  '/_tabs/community': typeof TabsCommunityRoute
   '/_tabs/daily': typeof TabsDailyRoute
   '/_tabs/debby': typeof TabsDebbyRouteWithChildren
   '/_tabs/home': typeof TabsHomeRoute
   '/_tabs/pregnancy-date': typeof TabsPregnancyDateRoute
   '/_tabs/profile': typeof TabsProfileRoute
   '/_tabs/settings': typeof TabsSettingsRoute
-  '/community_/create-post': typeof CommunityCreatePostRoute
   '/signup_/details': typeof SignupDetailsRoute
   '/signup_/period': typeof SignupPeriodRoute
-  '/_tabs/community/groups': typeof TabsCommunityGroupsRouteWithChildren
   '/_tabs/debby/$chatId': typeof TabsDebbyChatIdRoute
   '/_tabs/tools/$toolId': typeof TabsToolsToolIdRoute
   '/_tabs/debby/': typeof TabsDebbyIndexRoute
-  '/_tabs/community/groups/$groupId': typeof TabsCommunityGroupsGroupIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -259,14 +231,11 @@ export interface FileRouteTypes {
     | '/pregnancy-date'
     | '/profile'
     | '/settings'
-    | '/community/create-post'
     | '/signup/details'
     | '/signup/period'
-    | '/community/groups'
     | '/debby/$chatId'
     | '/tools/$toolId'
     | '/debby/'
-    | '/community/groups/$groupId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -284,14 +253,11 @@ export interface FileRouteTypes {
     | '/pregnancy-date'
     | '/profile'
     | '/settings'
-    | '/community/create-post'
     | '/signup/details'
     | '/signup/period'
-    | '/community/groups'
     | '/debby/$chatId'
     | '/tools/$toolId'
     | '/debby'
-    | '/community/groups/$groupId'
   id:
     | '__root__'
     | '/'
@@ -311,14 +277,11 @@ export interface FileRouteTypes {
     | '/_tabs/pregnancy-date'
     | '/_tabs/profile'
     | '/_tabs/settings'
-    | '/community_/create-post'
     | '/signup_/details'
     | '/signup_/period'
-    | '/_tabs/community/groups'
     | '/_tabs/debby/$chatId'
     | '/_tabs/tools/$toolId'
     | '/_tabs/debby/'
-    | '/_tabs/community/groups/$groupId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -332,7 +295,6 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
   TermsRoute: typeof TermsRoute
-  CommunityCreatePostRoute: typeof CommunityCreatePostRoute
   SignupDetailsRoute: typeof SignupDetailsRoute
   SignupPeriodRoute: typeof SignupPeriodRoute
 }
@@ -458,13 +420,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TabsSettingsRouteImport
       parentRoute: typeof TabsRoute
     }
-    '/community_/create-post': {
-      id: '/community_/create-post'
-      path: '/community/create-post'
-      fullPath: '/community/create-post'
-      preLoaderRoute: typeof CommunityCreatePostRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/signup_/details': {
       id: '/signup_/details'
       path: '/signup/details'
@@ -478,13 +433,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/signup/period'
       preLoaderRoute: typeof SignupPeriodRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/_tabs/community/groups': {
-      id: '/_tabs/community/groups'
-      path: '/groups'
-      fullPath: '/community/groups'
-      preLoaderRoute: typeof TabsCommunityGroupsRouteImport
-      parentRoute: typeof TabsCommunityRoute
     }
     '/_tabs/debby/': {
       id: '/_tabs/debby/'
@@ -507,38 +455,8 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TabsToolsToolIdRouteImport
       parentRoute: typeof TabsRoute
     }
-    '/_tabs/community/groups/$groupId': {
-      id: '/_tabs/community/groups/$groupId'
-      path: '/$groupId'
-      fullPath: '/community/groups/$groupId'
-      preLoaderRoute: typeof TabsCommunityGroupsGroupIdRouteImport
-      parentRoute: typeof TabsCommunityGroupsRoute
-    }
   }
 }
-
-interface TabsCommunityGroupsRouteChildren {
-  TabsCommunityGroupsGroupIdRoute: typeof TabsCommunityGroupsGroupIdRoute
-}
-
-const TabsCommunityGroupsRouteChildren: TabsCommunityGroupsRouteChildren = {
-  TabsCommunityGroupsGroupIdRoute: TabsCommunityGroupsGroupIdRoute,
-}
-
-const TabsCommunityGroupsRouteWithChildren =
-  TabsCommunityGroupsRoute._addFileChildren(TabsCommunityGroupsRouteChildren)
-
-interface TabsCommunityRouteChildren {
-  TabsCommunityGroupsRoute: typeof TabsCommunityGroupsRouteWithChildren
-}
-
-const TabsCommunityRouteChildren: TabsCommunityRouteChildren = {
-  TabsCommunityGroupsRoute: TabsCommunityGroupsRouteWithChildren,
-}
-
-const TabsCommunityRouteWithChildren = TabsCommunityRoute._addFileChildren(
-  TabsCommunityRouteChildren,
-)
 
 interface TabsDebbyRouteChildren {
   TabsDebbyChatIdRoute: typeof TabsDebbyChatIdRoute
@@ -555,7 +473,7 @@ const TabsDebbyRouteWithChildren = TabsDebbyRoute._addFileChildren(
 )
 
 interface TabsRouteChildren {
-  TabsCommunityRoute: typeof TabsCommunityRouteWithChildren
+  TabsCommunityRoute: typeof TabsCommunityRoute
   TabsDailyRoute: typeof TabsDailyRoute
   TabsDebbyRoute: typeof TabsDebbyRouteWithChildren
   TabsHomeRoute: typeof TabsHomeRoute
@@ -566,7 +484,7 @@ interface TabsRouteChildren {
 }
 
 const TabsRouteChildren: TabsRouteChildren = {
-  TabsCommunityRoute: TabsCommunityRouteWithChildren,
+  TabsCommunityRoute: TabsCommunityRoute,
   TabsDailyRoute: TabsDailyRoute,
   TabsDebbyRoute: TabsDebbyRouteWithChildren,
   TabsHomeRoute: TabsHomeRoute,
@@ -589,7 +507,6 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
   TermsRoute: TermsRoute,
-  CommunityCreatePostRoute: CommunityCreatePostRoute,
   SignupDetailsRoute: SignupDetailsRoute,
   SignupPeriodRoute: SignupPeriodRoute,
 }

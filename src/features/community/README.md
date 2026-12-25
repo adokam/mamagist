@@ -1,21 +1,21 @@
 # community
-The community is PAUSED for now: /community shows the Notify me waiting
-list, and the groups list, group pages and Create post page show it too.
-Everything is kept behind the flag in `communityEnabled.ts` — set
-`COMMUNITY_ENABLED` to `true` there to bring the feed back.
 
-Phase 2 community for pregnant women. The foundation is the migration
-`20261126090000`: groups, group members, posts, likes, comments, reports,
-and the `community-images` photo bucket, all with row level security.
+`/community` is the new Mamagist community design preview for signed-in
+users. It follows the approved picture and screenshots: white, black, wine
+red and soft peach in light mode, black, wine red and soft peach in dark
+mode. The whole app theme is unchanged.
 
-- The big feed at /community shows posts with no group, newest first.
-- A post can be text only, photo only, or both. Everybody signed in can
-  post, like and comment. A mother can only delete her own post.
-- Groups live under /community/groups. The creator is the admin and can
-  remove people from her group.
-- Names in the feed come from the public `profiles.display_name` (first
-  name only). Full names stay in `private_profiles`, which only the owner
-  can read. When a mother posts for the first time, her first name is saved
-  to her public profile so other mothers can see it.
-- Stories, Share, Search and a Facebook-style profile page are deliberately
-  not in this batch.
+The preview has the Mamagist top bar, Home, Friends, Circles, Chat and
+Profile icon row, share box, Create Story, Week 24 and Breastfeeding story
+cards, sample mother posts with like, comment and share, friend requests,
+people you may know, circles, chats and profile.
+
+Everything is demo sample data in local state. A user can choose a profile,
+post, story or circle picture and preview it on the phone. Pictures are not
+uploaded, saved or sent anywhere. Nothing reads or writes a community
+backend.
+
+The first community UI code and its group and create-post routes have been
+removed. Existing migration files were left untouched. A real social
+backend, real photo upload and moderation still need a separate build
+before real mothers use this as a social app.
