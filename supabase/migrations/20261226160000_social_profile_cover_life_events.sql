@@ -32,7 +32,14 @@ alter table public.social_posts
 alter table public.social_posts
   add constraint social_posts_body_check check (char_length(body) <= 10000);
 
-create or replace view public.social_public_profiles
+-- PostgreSQL cannot insert cover_url before the existing bio column with
+-- CREATE OR REPLACE VIEW, because that renames the existing fourth column.
+-- No view, function or other database object in the prior migrations depends
+-- on this view, so drop it without CASCADE and recreate it with the same
+-- security barrier, privacy conditions and grants below.
+drop view if exists public.social_public_profiles;
+
+create view public.social_public_profiles
 with (security_barrier = true) as
 select
   p.id,
@@ -44,6 +51,9 @@ select
 from public.profiles p
 where p.community_consent_at is not null
   and auth.uid() is not null
+  and not exists (
+    select 1 from public.social_user_suspensions s where s.user_id = p.id
+  )
   and (
     p.id = auth.uid()
     or (

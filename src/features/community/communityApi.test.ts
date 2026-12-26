@@ -109,12 +109,25 @@ describe("profile cover and life events migration", () => {
     expect(sql).toContain("char_length(body) <= 10000");
     expect(sql).toContain("p.cover_url");
     expect(sql).toContain("social_save_my_public_profile_v2");
+    expect(sql).toContain("drop view if exists public.social_public_profiles;");
+    expect(sql.indexOf("drop view if exists public.social_public_profiles;")).toBeLessThan(
+      sql.indexOf("create view public.social_public_profiles"),
+    );
+    expect(sql).not.toContain("drop view if exists public.social_public_profiles cascade");
     expect(sql).toContain("social_follow_on_friend_accept");
     expect(sql).toContain("old.status = 'pending' and new.status = 'accepted'");
     const view = sql.slice(
-      sql.indexOf("create or replace view public.social_public_profiles"),
+      sql.indexOf("create view public.social_public_profiles"),
       sql.indexOf("revoke all on public.social_public_profiles"),
     );
+    expect(view).toContain("security_barrier = true");
+    expect(view).toContain("social_user_suspensions");
+    expect(view).toContain("social_has_community_consent(auth.uid())");
+    expect(view).toContain("social_is_blocked(auth.uid(), p.id)");
+    expect(sql).toContain("revoke all on public.social_public_profiles from public");
+    expect(sql).toContain("revoke all on public.social_public_profiles from anon");
+    expect(sql).toContain("grant select on public.social_public_profiles to authenticated");
+    expect(sql).toContain("grant all on public.social_public_profiles to service_role");
     expect(view).not.toMatch(/due_date|first_baby|private_profiles|stage|state/);
   });
 });
