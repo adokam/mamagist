@@ -175,6 +175,8 @@ describe("CommunityPage tabs", () => {
     await screen.findByRole("heading", { name: "Mamagist" });
     fireEvent.click(screen.getByRole("button", { name: "Circles" }));
     expect(screen.getByRole("heading", { name: "Circles" })).toBeTruthy();
+    expect(screen.queryByTestId("community-sticky-header")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Community" }));
     fireEvent.click(screen.getByRole("button", { name: "Chat, 5 unread" }));
     fireEvent.click(screen.getByRole("button", { name: "Open chat with Chiamaka O." }));
     expect(screen.getByLabelText("Conversation with Chiamaka O.")).toBeTruthy();
@@ -355,7 +357,12 @@ describe("CommunityPage demo Circles", () => {
     expect(screen.queryByText("Daily Help")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Your Circles" }));
+    expect(screen.queryByTestId("community-sticky-header")).toBeNull();
+    expect(screen.getByRole("button", { name: "Back to Community" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Daily Help circle" }));
+    expect(screen.queryByTestId("community-sticky-header")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Community" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back to Circles" })).toBeTruthy();
     expect(screen.getByText(/Public circle/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Write something..." })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "about" }));
@@ -375,6 +382,8 @@ describe("CommunityPage demo Circles", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: "Pin circle" }));
     fireEvent.click(screen.getByRole("button", { name: "Back to Circles" }));
+    expect(screen.queryByTestId("community-sticky-header")).toBeNull();
+    expect(screen.getByRole("button", { name: "Back to Community" })).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Create a circle" })[0]);
     fireEvent.change(screen.getByLabelText("Circle name"), { target: { value: "Mamagist" } });
     fireEvent.click(screen.getByRole("button", { name: "Create circle" }));

@@ -56,6 +56,9 @@ export type CommunityPost = {
   comments: CommunityComment[];
   kind?: "post" | "life_event" | "profile_picture" | "cover_photo";
   lifeEvent?: string | null;
+  sharedFromPostId?: string | null;
+  sharedOriginal?: CommunityPost | null;
+  sharedOriginalUnavailable?: boolean;
 };
 export type CommentReaction = "like" | "love" | "haha" | "care" | "sad" | "angry";
 export type CommunityComment = {
@@ -185,6 +188,7 @@ export type CommunityData = {
   mode: "real";
   me: OwnPublicProfile;
   posts: CommunityPost[];
+  sharedOriginals?: CommunityPost[];
   stories: CommunityStory[];
   people: Person[];
   friendships: Friendship[];
@@ -660,6 +664,27 @@ export async function deleteCommunityPicture(userId: string, publicUrl: string):
   if (error) throw error;
 }
 
+async function loadPostRows(): Promise<Row[]> {
+  try {
+    return await rows("social_posts", (q) =>
+      q
+        .select(
+          "id, user_id, circle_id, body, image_url, created_at, kind, life_event, shared_from_post_id, shared_original_unavailable",
+        )
+        .order("created_at", { ascending: false })
+        .limit(50),
+    );
+  } catch (error) {
+    if (!isMissingBackendError(error)) throw error;
+    return rows("social_posts", (q) =>
+      q
+        .select("id, user_id, circle_id, body, image_url, created_at, kind, life_event")
+        .order("created_at", { ascending: false })
+        .limit(50),
+    );
+  }
+}
+
 export async function loadCommunity(userId: string): Promise<CommunityLoad> {
   if (!userId) return { mode: "demo", reason: "signed-out" };
   let me: OwnPublicProfile | null;
@@ -710,12 +735,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       isAdmin,
     ] = await Promise.all([
       loadPeopleRows(),
-      rows("social_posts", (q) =>
-        q
-          .select("id, user_id, circle_id, body, image_url, created_at, kind, life_event")
-          .order("created_at", { ascending: false })
-          .limit(50),
-      ),
+      loadPostRows(),
       rows("social_likes", (q) => q.select("post_id, user_id").limit(1000)),
       rows("social_saved_posts", (q) => q.select("post_id").eq("user_id", userId)),
       rows("social_follows", (q) => q.select("follower_id, following_id").limit(2000)),
@@ -805,28 +825,55 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       commentsByPost.set(comment.postId, [...(commentsByPost.get(comment.postId) ?? []), comment]);
     }
     const hiddenPostIds = hiddenRows.map((row) => text(row.post_id)).filter(Boolean);
+    const originalIds = [
+      ...new Set(postRows.map((row) => nullableText(row.shared_from_post_id)).filter(Boolean)),
+    ] as string[];
+    const originalRows = originalIds.length
+      ? await optionalRows("social_posts", (q) =>
+          q
+            .select(
+              "id, user_id, circle_id, body, image_url, created_at, kind, life_event, shared_from_post_id, shared_original_unavailable",
+            )
+            .in("id", originalIds),
+        )
+      : [];
+    const mapPost = (row: Row): CommunityPost => {
+      const id = text(row.id);
+      const likes = likeRows.filter((like) => text(like.post_id) === id);
+      return {
+        id,
+        userId: text(row.user_id),
+        circleId: nullableText(row.circle_id),
+        body: stripLegacySharedPrefix(text(row.body)),
+        imageUrl: nullableText(row.image_url),
+        createdAt: text(row.created_at),
+        author: person(text(row.user_id)),
+        likeCount: likes.length,
+        likedByMe: likes.some((like) => text(like.user_id) === userId),
+        savedByMe: savedRows.some((saved) => text(saved.post_id) === id),
+        comments: commentsByPost.get(id) ?? [],
+        kind: (["life_event", "profile_picture", "cover_photo"].includes(text(row.kind))
+          ? text(row.kind)
+          : "post") as CommunityPost["kind"],
+        lifeEvent: nullableText(row.life_event),
+        sharedFromPostId: nullableText(row.shared_from_post_id),
+        sharedOriginalUnavailable: row.shared_original_unavailable === true,
+      };
+    };
+    const sharedOriginals = originalRows
+      .filter((row) => !blocked.has(text(row.user_id)))
+      .map(mapPost);
+    const originalById = new Map(sharedOriginals.map((post) => [post.id, post]));
     const posts = postRows
       .filter((row) => !blocked.has(text(row.user_id)))
       .map((row) => {
-        const id = text(row.id);
-        const likes = likeRows.filter((like) => text(like.post_id) === id);
-        return {
-          id,
-          userId: text(row.user_id),
-          circleId: nullableText(row.circle_id),
-          body: text(row.body),
-          imageUrl: nullableText(row.image_url),
-          createdAt: text(row.created_at),
-          author: person(text(row.user_id)),
-          likeCount: likes.length,
-          likedByMe: likes.some((like) => text(like.user_id) === userId),
-          savedByMe: savedRows.some((saved) => text(saved.post_id) === id),
-          comments: commentsByPost.get(id) ?? [],
-          kind: (["life_event", "profile_picture", "cover_photo"].includes(text(row.kind))
-            ? text(row.kind)
-            : "post") as CommunityPost["kind"],
-          lifeEvent: nullableText(row.life_event),
-        };
+        const post = mapPost(row);
+        if (post.sharedFromPostId) {
+          post.sharedOriginal = originalById.get(post.sharedFromPostId) ?? null;
+          post.sharedOriginalUnavailable =
+            post.sharedOriginalUnavailable || !post.sharedOriginal;
+        }
+        return post;
       });
     const friendships = friendshipRows
       .filter((row) => text(row.requester_id) === userId || text(row.addressee_id) === userId)
@@ -896,6 +943,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
           caption: text(row.caption),
           author: person(text(row.user_id)),
         })),
+      sharedOriginals,
       people,
       friendships,
       circles: circleLoad.rows.map((row) => {
@@ -996,17 +1044,51 @@ async function must(result: PromiseLike<{ error: unknown }>) {
   if (error) throw error;
 }
 
-export function sharedPostBody(post: Pick<CommunityPost, "body" | "author">): string {
-  return `Shared from ${post.author.name}${post.body.trim() ? `\n\n${post.body.trim()}` : ""}`.slice(
-    0,
-    2000,
-  );
+export function stripLegacySharedPrefix(body: string): string {
+  return body.replace(/^Shared from [^\n]+(?:\n\n|\n|$)/, "").trimStart();
+}
+
+export function sharedPostBody(
+  post: Pick<CommunityPost, "body" | "author" | "sharedOriginal">,
+): string {
+  return stripLegacySharedPrefix(post.sharedOriginal?.body ?? post.body).slice(0, 2000);
 }
 
 export function sharedPostMessage(
-  post: Pick<CommunityPost, "body" | "author" | "imageUrl">,
+  post: Pick<CommunityPost, "body" | "author" | "imageUrl" | "sharedOriginal">,
 ): string {
-  return [sharedPostBody(post), post.imageUrl].filter(Boolean).join("\n\n").slice(0, 2000);
+  const original = post.sharedOriginal ?? post;
+  return [sharedPostBody(post), original.imageUrl].filter(Boolean).join("\n\n").slice(0, 2000);
+}
+
+export async function createSharedPost(
+  userId: string,
+  original: CommunityPost,
+  circleId: string | null,
+  caption = "",
+) {
+  const root = original.sharedOriginal ?? original;
+  const { error } = await db.from("social_posts").insert({
+    user_id: userId,
+    body: caption.trim(),
+    image_url: null,
+    circle_id: circleId,
+    kind: "post",
+    life_event: null,
+    shared_from_post_id: root.id,
+    shared_original_unavailable: false,
+  });
+  if (!error) return;
+  if (isMissingBackendError(error)) {
+    // Short deploy gap only. Copy clean words and picture, never the old
+    // Shared from line, so Community sharing still works before SQL is live.
+    await createPost(userId, sharedPostBody(root), root.imageUrl, circleId);
+    return;
+  }
+  if (text((error as Row).code) === "42501") {
+    throw new Error("This post can only be shared where mothers can already see the original.");
+  }
+  throw error;
 }
 
 export async function createPost(

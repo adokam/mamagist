@@ -18,7 +18,7 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { validateCircleName } from "./communityApi";
 import { NameWithBadge } from "./Identity";
@@ -36,6 +36,8 @@ export type DemoCirclePost = {
   likes: number;
   imageUrl?: string | undefined;
   circleId?: string | null;
+  sharedOriginal?: DemoCirclePost | null;
+  sharedOriginalUnavailable?: boolean;
 };
 
 type DemoCircle = {
@@ -170,6 +172,7 @@ export function DemoCircles({
   onOpenProfile,
   onComment,
   onShare,
+  onBackToCommunity,
 }: {
   posts: DemoCirclePost[];
   demoName: string;
@@ -184,6 +187,7 @@ export function DemoCircles({
   onOpenProfile: (name: string) => void;
   onComment: (post: DemoCirclePost) => void;
   onShare: (post: DemoCirclePost) => void;
+  onBackToCommunity: () => void;
 }) {
   const [circles, setCircles] = useState(INITIAL_DEMO_CIRCLES);
   const [subtab, setSubtab] = useState<"yours" | "posts" | "discover">("yours");
@@ -192,6 +196,8 @@ export function DemoCircles({
   const [selectedId, setSelectedId] = useState<string>();
   const [circleTab, setCircleTab] = useState<"posts" | "about" | "photos" | "members">("posts");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [circleSearchOpen, setCircleSearchOpen] = useState(false);
+  const [circleSearch, setCircleSearch] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -201,6 +207,7 @@ export function DemoCircles({
   const [formError, setFormError] = useState("");
 
   const selected = circles.find((circle) => circle.id === selectedId);
+  useCommunityBackClose(!selectedId, onBackToCommunity);
   useCommunityBackClose(Boolean(selectedId), () => setSelectedId(undefined));
   useCommunityBackClose(menuOpen, () => setMenuOpen(false));
 
@@ -273,6 +280,62 @@ export function DemoCircles({
               className="max-h-[480px] w-full object-cover"
             />
           </button>
+        )}
+        {(post.sharedOriginal || post.sharedOriginalUnavailable) && (
+          <div className="mx-4 mt-3 overflow-hidden rounded-2xl border border-black/15 dark:border-white/20">
+            {post.sharedOriginal ? (
+              <>
+                <button
+                  type="button"
+                  aria-label={`Open ${post.sharedOriginal.name} profile`}
+                  onClick={() => onOpenProfile(post.sharedOriginal!.name)}
+                  className="flex w-full items-center gap-3 px-3 pt-3 text-left"
+                >
+                  <DemoAvatar initials={post.sharedOriginal.initials} />
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px] font-extrabold">
+                      <NameWithBadge
+                        name={post.sharedOriginal.name}
+                        isVerified={post.sharedOriginal.isVerified}
+                      />
+                    </span>
+                    {post.sharedOriginal.username && (
+                      <span className="block text-xs font-bold text-black/55 dark:text-white/55">
+                        @{post.sharedOriginal.username}
+                      </span>
+                    )}
+                    <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
+                      <FacebookTimestamp iso={post.sharedOriginal.createdAt} /> ·{" "}
+                      <Globe2 className="h-3.5 w-3.5" aria-label="Original public post" />
+                    </span>
+                  </span>
+                </button>
+                {post.sharedOriginal.text && (
+                  <p className="px-3 pt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
+                    {post.sharedOriginal.text}
+                  </p>
+                )}
+                {post.sharedOriginal.imageUrl && (
+                  <button
+                    type="button"
+                    aria-label="Open original demo photo"
+                    onClick={() => onOpenPicture(post.sharedOriginal!)}
+                    className="mt-3 block w-full"
+                  >
+                    <img
+                      src={post.sharedOriginal.imageUrl}
+                      alt="Original demo post picture"
+                      className="max-h-[480px] w-full object-cover"
+                    />
+                  </button>
+                )}
+              </>
+            ) : (
+              <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">
+                Post unavailable
+              </p>
+            )}
+          </div>
         )}
         <div className="mt-2 grid grid-cols-3 px-4 text-sm font-semibold text-black/70 dark:text-white/70">
           <button
@@ -379,12 +442,20 @@ export function DemoCircles({
   );
 
   if (selected) {
-    const circlePosts = posts.filter((post) => post.circleId === selected.id);
+    const query = circleSearch.trim().toLowerCase();
+    const circlePosts = posts.filter(
+      (post) =>
+        post.circleId === selected.id &&
+        (!query ||
+          post.text.toLowerCase().includes(query) ||
+          post.sharedOriginal?.text.toLowerCase().includes(query) ||
+          post.name.toLowerCase().includes(query)),
+    );
     const ownPosts = circlePosts.filter((post) => post.name === demoName);
     const photoPosts = circlePosts.filter((post) => post.imageUrl);
     return (
       <section aria-label={`${selected.name} demo circle`}>
-        <div className="flex items-center gap-1 px-2 pt-2">
+        <div className="sticky top-0 z-30 flex items-center gap-1 border-b border-black/10 bg-white px-2 py-2 dark:border-white/15 dark:bg-black">
           <button
             type="button"
             aria-label="Back to Circles"
@@ -406,7 +477,29 @@ export function DemoCircles({
           >
             <MoreHorizontal className="h-6 w-6" aria-hidden />
           </button>
+          <button
+            type="button"
+            aria-label="Search in this circle"
+            aria-expanded={circleSearchOpen}
+            onClick={() => setCircleSearchOpen((open) => !open)}
+            className="grid h-11 w-11 place-items-center"
+          >
+            <Search className="h-6 w-6" aria-hidden />
+          </button>
         </div>
+        {circleSearchOpen && (
+          <label className="block px-4 pt-2">
+            <span className="sr-only">Search posts in this circle</span>
+            <input
+              autoFocus
+              aria-label="Search posts in this circle"
+              value={circleSearch}
+              onChange={(event) => setCircleSearch(event.target.value)}
+              placeholder="Search posts or mothers"
+              className="h-12 w-full rounded-full bg-[#fff3ec] px-4 outline-none dark:bg-[#1c1c1e]"
+            />
+          </label>
+        )}
         <div className="relative mt-2 h-44 overflow-hidden bg-gradient-to-br from-[#ffd3c0] via-[#f4b183] to-[#7b1e2b]">
           {circlePictures[selected.id] ? (
             <img
@@ -739,28 +832,36 @@ export function DemoCircles({
   }
 
   return (
-    <section aria-label="Circles" className="pt-4">
-      <div className="flex items-center gap-1 px-4">
-        <h2 className="min-w-0 flex-1 text-2xl font-black">Circles</h2>
+    <section aria-label="Circles">
+      <div className="sticky top-0 z-30 flex items-center gap-1 border-b border-black/10 bg-white px-2 py-2 dark:border-white/15 dark:bg-black">
+        <button
+          type="button"
+          aria-label="Back to Community"
+          onClick={onBackToCommunity}
+          className="grid h-11 w-11 place-items-center"
+        >
+          <ArrowLeft className="h-6 w-6" aria-hidden />
+        </button>
+        <h2 className="min-w-0 flex-1 text-center text-xl font-black">Circles</h2>
         <span className="rounded-md bg-black/75 px-2 py-1 text-[10px] font-black tracking-wide text-white">
           DEMO
         </span>
         <button
           type="button"
-          aria-label="Search circles"
-          aria-expanded={searchOpen}
-          onClick={() => setSearchOpen((open) => !open)}
-          className="grid h-11 w-11 place-items-center rounded-full bg-[#fff3ec] text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
+          aria-label="Create a circle"
+          onClick={() => setCreateOpen(true)}
+          className="grid h-11 w-11 place-items-center rounded-full bg-black text-white dark:bg-white dark:text-black"
         >
-          <Search className="h-6 w-6" aria-hidden />
+          <Plus className="h-6 w-6" aria-hidden />
         </button>
         <button
           type="button"
-          aria-label="Create a circle"
-          onClick={() => setCreateOpen(true)}
-          className="grid h-11 w-11 place-items-center rounded-full bg-[#7b1e2b] text-white"
+          aria-label="Search circles"
+          aria-expanded={searchOpen}
+          onClick={() => setSearchOpen((open) => !open)}
+          className="grid h-11 w-11 place-items-center"
         >
-          <Plus className="h-6 w-6" aria-hidden />
+          <Search className="h-6 w-6" aria-hidden />
         </button>
       </div>
       <p className="px-4 pt-1.5 text-sm text-black/60 dark:text-white/65">

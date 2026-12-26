@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   Flag,
+  Globe2,
   Heart,
   House,
   Image as ImageIcon,
@@ -36,6 +37,7 @@ import {
   blockUser,
   checkUsernameAvailability,
   createPost,
+  createSharedPost,
   createStory,
   deleteComment,
   deletePost,
@@ -55,7 +57,6 @@ import {
   setFollowing,
   setLike,
   setSavedPost,
-  sharedPostBody,
   sharedPostMessage,
   startConversation,
   unhidePost,
@@ -485,6 +486,7 @@ export function RealCommunityPage({
   const [selectedPersonId, setSelectedPersonId] = useState<string>();
   const [selectedProfile, setSelectedProfile] = useState<PublicProfile | null>();
   const [openConversationId, setOpenConversationId] = useState<string>();
+  const [innerMenuPostId, setInnerMenuPostId] = useState<string>();
   const [chatDraft, setChatDraft] = useState("");
   const [peopleSearch, setPeopleSearch] = useState("");
   const [busy, setBusy] = useState(false);
@@ -530,9 +532,10 @@ export function RealCommunityPage({
         own: selectedPerson.id === userId,
       })
     : [];
-  const viewerPost = data.posts.find((post) => post.id === viewerPostId);
-  const commentPost = data.posts.find((post) => post.id === commentPostId);
-  const shareTarget = data.posts.find((post) => post.id === sharePostId);
+  const allKnownPosts = [...data.posts, ...(data.sharedOriginals ?? [])];
+  const viewerPost = allKnownPosts.find((post) => post.id === viewerPostId);
+  const commentPost = allKnownPosts.find((post) => post.id === commentPostId);
+  const shareTarget = allKnownPosts.find((post) => post.id === sharePostId);
   const ownStories = data.stories.filter((story) => story.userId === userId);
   const otherStories = data.stories.filter((story) => story.userId !== userId);
   const storyItems: StoryViewerItem[] = [...ownStories, ...otherStories].map((story) => ({
@@ -547,6 +550,7 @@ export function RealCommunityPage({
     own: story.userId === userId,
   }));
   useCommunityBackClose(Boolean(menuPostId), () => setMenuPostId(undefined));
+  useCommunityBackClose(Boolean(innerMenuPostId), () => setInnerMenuPostId(undefined));
   useCommunityBackClose(Boolean(selectedPersonId), () => {
     setSelectedPersonId(undefined);
     setSelectedProfile(undefined);
@@ -716,9 +720,9 @@ export function RealCommunityPage({
     const ok = await act(
       async () => {
         if (choice.kind === "feed") {
-          await createPost(userId, sharedPostBody(post), post.imageUrl, null);
+          await createSharedPost(userId, post, null);
         } else if (choice.kind === "circle") {
-          await createPost(userId, sharedPostBody(post), post.imageUrl, choice.id);
+          await createSharedPost(userId, post, choice.id);
         } else {
           const conversationId = await startConversation(choice.id);
           await sendMessage(userId, conversationId, sharedPostMessage(post));
@@ -758,12 +762,28 @@ export function RealCommunityPage({
                   <span className="font-semibold"> · Life event: {post.lifeEvent}</span>
                 )}
               </span>
-              <FacebookTimestamp
-                iso={post.createdAt}
-                className="block text-xs text-black/55 dark:text-white/55"
-              />
+              <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
+                <FacebookTimestamp iso={post.createdAt} />
+                <span aria-hidden>·</span>
+                <Globe2 className="h-3.5 w-3.5" aria-label="Public post" />
+              </span>
             </span>
           </button>
+          {!own && !data.followingIds.includes(post.userId) && (
+            <button
+              type="button"
+              aria-label={`Follow ${post.author.name}`}
+              onClick={() =>
+                void act(
+                  () => setFollowing(userId, post.userId, true),
+                  `You now follow ${post.author.name}.`,
+                )
+              }
+              className="shrink-0 text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]"
+            >
+              · Follow
+            </button>
+          )}
           <button
             type="button"
             aria-label={`More options for ${post.author.name} post`}
@@ -788,13 +808,16 @@ export function RealCommunityPage({
                 ).then(() => setMenuPostId(undefined))
               }
             />
-            {post.imageUrl && (
+            {(post.imageUrl || post.sharedOriginal?.imageUrl) && (
               <MenuButton
                 icon={<Download className="h-5 w-5" />}
                 label="Save photo to phone"
                 onClick={() => {
                   setMenuPostId(undefined);
-                  void savePhoto(post.imageUrl!, post.author.name);
+                  void savePhoto(
+                    (post.imageUrl ?? post.sharedOriginal?.imageUrl)!,
+                    post.sharedOriginal?.author.name ?? post.author.name,
+                  );
                 }}
               />
             )}
@@ -947,7 +970,7 @@ export function RealCommunityPage({
             <div className="mt-2 flex gap-2">
               <button
                 type="button"
-                disabled={busy || (!editDraft.trim() && !post.imageUrl)}
+                disabled={busy || (!editDraft.trim() && !post.imageUrl && !post.sharedFromPostId && !post.sharedOriginalUnavailable)}
                 onClick={() =>
                   void act(() => editPost(post.id, editDraft), "Post updated.").then((ok) => {
                     if (ok) setEditingPostId(undefined);
@@ -981,6 +1004,168 @@ export function RealCommunityPage({
             authorName={post.author.name}
             onOpen={() => setViewerPostId(post.id)}
           />
+        )}
+        {(post.sharedFromPostId || post.sharedOriginalUnavailable) && (
+          <div className="mx-4 mt-3 overflow-hidden rounded-2xl border border-black/15 dark:border-white/20">
+            {post.sharedOriginal ? (
+              <>
+                <div className="flex items-center gap-3 px-3 pt-3">
+                  <button
+                    type="button"
+                    aria-label={`Open ${post.sharedOriginal.author.name} profile`}
+                    onClick={() => openProfile(post.sharedOriginal!.author)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  >
+                    <Avatar person={post.sharedOriginal.author} />
+                    <span className="min-w-0">
+                      <span className="block truncate text-[15px] font-extrabold">
+                        <NameWithBadge
+                          name={post.sharedOriginal.author.name}
+                          isVerified={post.sharedOriginal.author.isVerified}
+                        />
+                      </span>
+                      {post.sharedOriginal.author.username && (
+                        <span className="block truncate text-xs font-bold text-black/55 dark:text-white/55">
+                          @{post.sharedOriginal.author.username}
+                        </span>
+                      )}
+                      <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
+                        <FacebookTimestamp iso={post.sharedOriginal.createdAt} />
+                        <span aria-hidden>·</span>
+                        <Globe2 className="h-3.5 w-3.5" aria-label="Original public post" />
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`More options for original post by ${post.sharedOriginal.author.name}`}
+                    aria-expanded={innerMenuPostId === post.id}
+                    onClick={() =>
+                      setInnerMenuPostId(innerMenuPostId === post.id ? undefined : post.id)
+                    }
+                    className="grid h-10 w-10 place-items-center"
+                  >
+                    <MoreHorizontal className="h-6 w-6" aria-hidden />
+                  </button>
+                </div>
+                {innerMenuPostId === post.id && (
+                  <div className="mx-3 mt-2 overflow-hidden rounded-2xl border border-black/10 dark:border-white/15">
+                    <MenuButton
+                      icon={<MessageCircle className="h-5 w-5" />}
+                      label="View original post"
+                      onClick={() => {
+                        setInnerMenuPostId(undefined);
+                        setCommentPostId(post.sharedOriginal!.id);
+                      }}
+                    />
+                    {post.sharedOriginal.imageUrl && (
+                      <MenuButton
+                        icon={<Download className="h-5 w-5" />}
+                        label="Save photo to phone"
+                        onClick={() => {
+                          setInnerMenuPostId(undefined);
+                          void savePhoto(
+                            post.sharedOriginal!.imageUrl!,
+                            post.sharedOriginal!.author.name,
+                          );
+                        }}
+                      />
+                    )}
+                    {post.sharedOriginal.userId !== userId && (
+                      <>
+                        <MenuButton
+                          icon={<EyeOff className="h-5 w-5" />}
+                          label="Hide original post"
+                          onClick={() => {
+                            setInnerMenuPostId(undefined);
+                            void act(
+                              () => hidePost(userId, post.sharedOriginal!.id),
+                              "Original post hidden from your feed.",
+                            );
+                          }}
+                        />
+                        <MenuButton
+                          icon={<Flag className="h-5 w-5" />}
+                          label="Report original post"
+                          onClick={() => {
+                            const reason = window.prompt("Why are you reporting this original post?");
+                            setInnerMenuPostId(undefined);
+                            if (reason?.trim()) {
+                              void act(
+                                () =>
+                                  reportContent(userId, {
+                                    postId: post.sharedOriginal!.id,
+                                    reportedUserId: post.sharedOriginal!.userId,
+                                    reason,
+                                  }),
+                                "Report sent. Thank you.",
+                              );
+                            }
+                          }}
+                        />
+                        <MenuButton
+                          icon={<Flag className="h-5 w-5" />}
+                          label="Report impersonation"
+                          onClick={() => {
+                            setInnerMenuPostId(undefined);
+                            void act(
+                              () =>
+                                reportContent(userId, {
+                                  postId: post.sharedOriginal!.id,
+                                  reportedUserId: post.sharedOriginal!.userId,
+                                  reason: "Impersonation",
+                                }),
+                              "Impersonation report sent. Thank you.",
+                            );
+                          }}
+                        />
+                        <MenuButton
+                          icon={<Ban className="h-5 w-5" />}
+                          label={`Block ${post.sharedOriginal.author.name}`}
+                          onClick={() => {
+                            setInnerMenuPostId(undefined);
+                            if (
+                              window.confirm(
+                                `Block ${post.sharedOriginal!.author.name}? You will not see each other in Community.`,
+                              )
+                            ) {
+                              void act(
+                                () => blockUser(userId, post.sharedOriginal!.userId),
+                                `${post.sharedOriginal!.author.name} is blocked.`,
+                              );
+                            }
+                          }}
+                        />
+                      </>
+                    )}
+                  </div>
+                )}
+                {post.sharedOriginal.body && (
+                  <button
+                    type="button"
+                    aria-label="View original post"
+                    onClick={() => setCommentPostId(post.sharedOriginal!.id)}
+                    className="block w-full px-3 pt-2 text-left text-[15px] leading-relaxed break-words whitespace-pre-wrap"
+                  >
+                    {post.sharedOriginal.body}
+                  </button>
+                )}
+                {post.sharedOriginal.imageUrl && (
+                  <PostImage
+                    edgeToEdge
+                    src={post.sharedOriginal.imageUrl}
+                    alt="Original post picture"
+                    authorName={post.sharedOriginal.author.name}
+                    onOpen={() => setViewerPostId(post.sharedOriginal!.id)}
+                  />
+                )}
+              </>
+            ) : (
+              <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">
+                Post unavailable
+              </p>
+            )}
+          </div>
         )}
         <div className="mt-2 grid grid-cols-3 px-4 text-sm font-semibold text-black/70 dark:text-white/70">
           <button
@@ -1071,7 +1256,7 @@ export function RealCommunityPage({
           }
         }}
       />
-      {!selectedPerson && (
+      {!selectedPerson && tab !== "circles" && (
         <div
           data-testid="community-sticky-header"
           className="sticky top-0 z-30 bg-white px-4 pt-3 dark:bg-black"
@@ -1812,6 +1997,7 @@ export function RealCommunityPage({
           openComposer={(circleId) => openComposer(false, circleId)}
           openPhotoComposer={(circleId) => openPhotoComposer(circleId)}
           openPicture={(post) => setViewerPostId(post.id)}
+          onBackToCommunity={() => setTab("home")}
         />
       )}
 

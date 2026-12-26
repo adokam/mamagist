@@ -91,6 +91,8 @@ type Post = {
   imageUrl?: string | undefined;
   lifeEvent?: string | null;
   circleId?: string | null;
+  sharedOriginal?: Post | null;
+  sharedOriginalUnavailable?: boolean;
 };
 
 const WINE = "#7b1e2b";
@@ -639,28 +641,35 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
 
   async function shareDemoPost(post: Post, choice: ShareChoice) {
     setMenuPostId(undefined);
-    if (choice.kind === "feed") {
+    const original = post.sharedOriginal ?? post;
+    if (choice.kind === "feed" || choice.kind === "circle") {
       setPosts((old) => [
         {
-          ...post,
           id: Date.now(),
           name: demoName || "You",
           username: demoUsername,
           isVerified: false,
           initials: demoInitials(demoName || "You"),
           createdAt: new Date().toISOString(),
-          text: `Shared from ${post.name}\n\n${post.text}`,
+          text: "",
           likes: 0,
+          circleId: choice.kind === "circle" ? choice.id : null,
+          sharedOriginal: original,
         },
         ...old,
       ]);
-      demo("Post shared to your demo feed.");
-    } else if (choice.kind === "circle") {
-      demo(`Post shared to ${choice.name} in this demo.`);
+      demo(
+        choice.kind === "feed"
+          ? "Post shared to your demo feed."
+          : `Post shared to ${choice.name} in this demo.`,
+      );
     } else if (choice.kind === "friend") {
       setChatMessages((old) => ({
         ...old,
-        [choice.name]: [...(old[choice.name] ?? []), `Shared from ${post.name}: ${post.text}`],
+        [choice.name]: [
+          ...(old[choice.name] ?? []),
+          [original.text, original.imageUrl].filter(Boolean).join("\n\n"),
+        ],
       }));
       demo(`Post sent to ${choice.name} in this demo.`);
     } else {
@@ -668,10 +677,10 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         if (navigator.share)
           await navigator.share({
             title: "Mamagist Community",
-            text: post.text,
+            text: original.text,
             url: window.location.href,
           });
-        else await navigator.clipboard.writeText(`${post.text}\n${window.location.href}`);
+        else await navigator.clipboard.writeText(`${original.text}\n${window.location.href}`);
         demo("Post is ready to share outside Mamagist.");
       } catch {
         demo("Sharing was cancelled.");
@@ -949,7 +958,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         onChange={(event) => pickPicture("circle", event)}
       />
 
-      {!selectedDemoName && (
+      {!selectedDemoName && tab !== "circles" && (
         <div
           data-testid="community-sticky-header"
           className="sticky top-0 z-30 bg-white px-4 pt-3 dark:bg-black"
@@ -1550,6 +1559,60 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                         onOpen={() => setViewerPostId(post.id)}
                       />
                     )}
+                    {(post.sharedOriginal || post.sharedOriginalUnavailable) && (
+                      <div className="mx-4 mt-3 overflow-hidden rounded-2xl border border-black/15 dark:border-white/20">
+                        {post.sharedOriginal ? (
+                          <>
+                            <button
+                              type="button"
+                              aria-label={`Open ${post.sharedOriginal.name} profile`}
+                              onClick={() => openDemoProfile(post.sharedOriginal!.name)}
+                              className="flex w-full items-center gap-3 px-3 pt-3 text-left"
+                            >
+                              <Avatar initials={post.sharedOriginal.initials} />
+                              <span className="min-w-0">
+                                <span className="block truncate text-[15px] font-extrabold">
+                                  <NameWithBadge
+                                    name={post.sharedOriginal.name}
+                                    isVerified={post.sharedOriginal.isVerified}
+                                  />
+                                </span>
+                                {post.sharedOriginal.username && (
+                                  <span className="block text-xs font-bold text-black/55 dark:text-white/55">
+                                    @{post.sharedOriginal.username}
+                                  </span>
+                                )}
+                                <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
+                                  <FacebookTimestamp iso={post.sharedOriginal.createdAt} /> ·{" "}
+                                  <Globe2
+                                    className="h-3.5 w-3.5"
+                                    aria-label="Original public post"
+                                  />
+                                </span>
+                              </span>
+                            </button>
+                            {post.sharedOriginal.text && (
+                              <p className="px-3 pt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
+                                {post.sharedOriginal.text}
+                              </p>
+                            )}
+                            {post.sharedOriginal.imageUrl && (
+                              <PostImage
+                                edgeToEdge
+                                src={post.sharedOriginal.imageUrl}
+                                alt="Original demo post picture"
+                                authorName={post.sharedOriginal.name}
+                                onOpen={() => setViewerPostId(post.sharedOriginal!.id)}
+                              />
+                            )}
+                          </>
+                        ) : (
+                          <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">
+                            Post unavailable
+                          </p>
+                        )}
+                      </div>
+                    )}
                     <div className="mt-2 grid grid-cols-3 px-4 text-sm font-semibold text-black/70 dark:text-white/70">
                       <button
                         type="button"
@@ -1732,6 +1795,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           onOpenProfile={openDemoProfile}
           onComment={(post) => setCommentPostId(post.id)}
           onShare={(post) => setSharePostId(post.id)}
+          onBackToCommunity={() => setTab("home")}
         />
       )}
 

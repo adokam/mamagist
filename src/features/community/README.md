@@ -127,7 +127,7 @@ Timestamps read Just now under one minute, then 1m to 59m, 1h to 23h, 1d to 6d, 
 
 ## Sticky header
 
-The Mamagist title row and Home, Friends, Circles, Chat and Notifications tab row stay fixed at the top while Community content scrolls under them, in real Community and the demo fallback. Composer, stories and posts are not sticky.
+The Mamagist title row and Home, Friends, Circles, Chat and Notifications tab row stay fixed at the top while Community content scrolls under them, in real Community and the demo fallback. Circles is full screen like Facebook Groups: opening Circles hides that main Community toolbar and shows back, Circles, plus and search, then Your Circles, Posts and Discover. Inside one circle only the circle top bar shows. Back from a circle returns to the Circles list. Back from the Circles list returns Community Home and the main toolbar returns. Composer, stories and posts are not sticky.
 
 ## Community username, joining and verified badge (2026-12-26)
 
@@ -196,3 +196,14 @@ The Mamagist title row and Home, Friends, Circles, Chat and Notifications tab ro
   out of Community.
 - Demo fallback mirrors Your Circles, Posts, Discover, inside circle, menu
   and create locally, clearly labelled demo.
+
+
+## Community shared posts (2026-12-26)
+
+- Sharing to feed or a circle creates a real outer post pointing at the original post with `shared_from_post_id`. Original words and picture are not copied and no Shared from line is written.
+- Outer post shows sharer, Follow when applicable, time and public mark, optional caption, then a bordered inner original card with original author, username, badge, time, words and picture. Like, Comment and Share belong to the outer post.
+- A viewer can read an outer share only when she can also read the original. Circle posts therefore cannot leak to nonmembers through sharing. Blocked pairs stay respected.
+- Deleted or admin-hidden originals show Post unavailable inside the outer share. Outer caption, likes and comments stay. Editing a share edits caption only. Deleting a share deletes outer post only.
+- Original author receives a `post_share` notification. Friend chat and outside sharing send clean original words and picture link without a Shared from line.
+- Legacy copied shares beginning with Shared from are cleaned in display only. Database rows are not deleted or guessed backfilled.
+- Migration `20261226210000_social_shared_posts.sql` must run live after push. Before it runs, sharing falls back to clean copied words and picture so Community does not lock.

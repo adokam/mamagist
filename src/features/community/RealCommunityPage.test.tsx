@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   blockUser: vi.fn(async () => undefined),
   createCircle: vi.fn(async () => ({ id: "circle-new", ready: true })),
   createPost: vi.fn(async () => undefined),
+  createSharedPost: vi.fn(async () => undefined),
   createStory: vi.fn(async () => undefined),
   deleteComment: vi.fn(async () => undefined),
   deletePost: vi.fn(async () => undefined),
@@ -66,13 +67,8 @@ const api = vi.hoisted(() => ({
   setFollowing: vi.fn(async () => undefined),
   setLike: vi.fn(async () => undefined),
   setSavedPost: vi.fn(async () => undefined),
-  sharedPostBody: vi.fn(
-    (post: { body: string; author: { name: string } }) =>
-      `Shared from ${post.author.name}\n\n${post.body}`,
-  ),
   sharedPostMessage: vi.fn(
-    (post: { body: string; author: { name: string }; imageUrl: string | null }) =>
-      `Shared from ${post.author.name}\n\n${post.body}\n\n${post.imageUrl}`,
+    (post: { body: string; imageUrl: string | null }) => `${post.body}\n\n${post.imageUrl}`,
   ),
   startConversation: vi.fn(async () => "conversation-1"),
   unhidePost: vi.fn(async () => undefined),
@@ -422,10 +418,9 @@ describe("RealCommunityPage picture and share", () => {
     fireEvent.click(screen.getByRole("button", { name: "Share Blessing E. post" }));
     expect(screen.getByRole("button", { name: "Share to feed" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Share to feed" }));
-    expect(api.createPost).toHaveBeenCalledWith(
+    expect(api.createSharedPost).toHaveBeenCalledWith(
       "me",
-      "Shared from Blessing E.\n\nFresh food ideas for little ones.",
-      "https://example.com/food.jpg",
+      expect.objectContaining({ id: "post-blessing" }),
       null,
     );
     await waitFor(() =>
@@ -435,10 +430,9 @@ describe("RealCommunityPage picture and share", () => {
     fireEvent.click(screen.getByRole("button", { name: "Share Blessing E. post" }));
     fireEvent.click(screen.getByRole("button", { name: "Share to a circle" }));
     fireEvent.click(screen.getByRole("button", { name: "Share to Mother Support circle" }));
-    expect(api.createPost).toHaveBeenCalledWith(
+    expect(api.createSharedPost).toHaveBeenCalledWith(
       "me",
-      "Shared from Blessing E.\n\nFresh food ideas for little ones.",
-      "https://example.com/food.jpg",
+      expect.objectContaining({ id: "post-blessing" }),
       "circle-1",
     );
     await waitFor(() =>
@@ -459,6 +453,58 @@ describe("RealCommunityPage picture and share", () => {
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toContain("Post sent to Grace Ade."),
     );
+  });
+});
+
+describe("RealCommunityPage shared post card", () => {
+  it("shows sharer outside, original inside and unavailable original plainly", () => {
+    const original = data.posts[0];
+    const sharedData: CommunityData = {
+      ...data,
+      posts: [
+        {
+          id: "post-shared",
+          userId: "grace",
+          circleId: null,
+          body: "This helped me",
+          imageUrl: null,
+          createdAt: new Date().toISOString(),
+          author: grace,
+          likeCount: 2,
+          likedByMe: false,
+          savedByMe: false,
+          comments: [],
+          sharedFromPostId: original.id,
+          sharedOriginal: original,
+        },
+        {
+          id: "post-shared-gone",
+          userId: "grace",
+          circleId: null,
+          body: "",
+          imageUrl: null,
+          createdAt: new Date().toISOString(),
+          author: grace,
+          likeCount: 0,
+          likedByMe: false,
+          savedByMe: false,
+          comments: [],
+          sharedOriginalUnavailable: true,
+        },
+      ],
+      sharedOriginals: [original],
+    };
+    render(<RealCommunityPage userId="me" data={sharedData} reload={vi.fn(async () => undefined)} />);
+    expect(screen.getByText("This helped me")).toBeTruthy();
+    expect(screen.getByText("@blessinge")).toBeTruthy();
+    expect(screen.getByAltText("Original post picture")).toBeTruthy();
+    expect(screen.getByText("Post unavailable")).toBeTruthy();
+    expect(screen.queryByText(/Shared from/)).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "More options for original post by Blessing E." }),
+    );
+    expect(screen.getByRole("button", { name: "Report original post" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save photo to phone" })).toBeTruthy();
   });
 });
 
@@ -814,7 +860,16 @@ describe("RealCommunityPage Circles", () => {
       <RealCommunityPage userId="me" data={circleData} reload={vi.fn(async () => undefined)} />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Circles" }));
+    expect(screen.queryByTestId("community-sticky-header")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Community" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back to Community" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Circles" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Daily Help circle" }));
+    expect(screen.queryByTestId("community-sticky-header")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Community" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back to Circles" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "More options for Daily Help" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Search in this circle" })).toBeTruthy();
     expect(api.markCircleSeen).toHaveBeenCalledWith("daily-help");
     expect(screen.getByText(/Public circle · 3 members/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Invite" })).toBeTruthy();
@@ -841,6 +896,9 @@ describe("RealCommunityPage Circles", () => {
     );
     window.history.back();
     await waitFor(() => expect(screen.getByRole("button", { name: "Your Circles" })).toBeTruthy());
+    expect(screen.queryByTestId("community-sticky-header")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Community" }));
+    expect(screen.getByTestId("community-sticky-header")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Mamagist" })).toBeTruthy();
   });
 

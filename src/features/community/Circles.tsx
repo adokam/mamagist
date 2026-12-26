@@ -185,6 +185,7 @@ export function RealCircles({
   openComposer,
   openPhotoComposer,
   openPicture,
+  onBackToCommunity,
 }: {
   userId: string;
   me: Person;
@@ -198,6 +199,7 @@ export function RealCircles({
   openComposer: (circleId: string) => void;
   openPhotoComposer: (circleId: string) => void;
   openPicture: (post: CommunityPost) => void;
+  onBackToCommunity: () => void;
 }) {
   const [subtab, setSubtab] = useState<CirclesSubtab>("yours");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -238,6 +240,7 @@ export function RealCircles({
     .map((item) => item.person);
   const circlesReady = data.circles.every((circle) => circle.circlesReady !== false);
 
+  useCommunityBackClose(!selectedCircleId, onBackToCommunity);
   useCommunityBackClose(Boolean(selectedCircleId), () => closeCircle());
   useCommunityBackClose(menuOpen, () => setMenuOpen(false));
 
@@ -503,7 +506,7 @@ export function RealCircles({
 
     return (
       <section aria-label={`${circle.name} circle`}>
-        <div className="flex items-center gap-1 px-2 pt-2">
+        <div className="sticky top-0 z-30 flex items-center gap-1 border-b border-black/10 bg-white px-2 py-2 dark:border-white/15 dark:bg-black">
           <button
             type="button"
             aria-label="Back to Circles"
@@ -515,21 +518,21 @@ export function RealCircles({
           <h2 className="min-w-0 flex-1 truncate text-xl font-black">{circle.name}</h2>
           <button
             type="button"
-            aria-label="Search in this circle"
-            aria-expanded={circleSearchOpen}
-            onClick={() => setCircleSearchOpen((open) => !open)}
-            className="grid h-11 w-11 place-items-center"
-          >
-            <Search className="h-6 w-6" aria-hidden />
-          </button>
-          <button
-            type="button"
             aria-label={`More options for ${circle.name}`}
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen(true)}
             className="grid h-11 w-11 place-items-center"
           >
             <MoreHorizontal className="h-6 w-6" aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="Search in this circle"
+            aria-expanded={circleSearchOpen}
+            onClick={() => setCircleSearchOpen((open) => !open)}
+            className="grid h-11 w-11 place-items-center"
+          >
+            <Search className="h-6 w-6" aria-hidden />
           </button>
         </div>
 
@@ -1095,25 +1098,33 @@ export function RealCircles({
   );
 
   return (
-    <section aria-label="Circles" className="pt-4">
-      <div className="flex items-center gap-1 px-4">
-        <h2 className="min-w-0 flex-1 text-2xl font-black">Circles</h2>
+    <section aria-label="Circles">
+      <div className="sticky top-0 z-30 flex items-center gap-1 border-b border-black/10 bg-white px-2 py-2 dark:border-white/15 dark:bg-black">
+        <button
+          type="button"
+          aria-label="Back to Community"
+          onClick={onBackToCommunity}
+          className="grid h-11 w-11 place-items-center"
+        >
+          <ArrowLeft className="h-6 w-6" aria-hidden />
+        </button>
+        <h2 className="min-w-0 flex-1 text-center text-xl font-black">Circles</h2>
+        <button
+          type="button"
+          aria-label="Create a circle"
+          onClick={openCreate}
+          className="grid h-11 w-11 place-items-center rounded-full bg-black text-white dark:bg-white dark:text-black"
+        >
+          <Plus className="h-6 w-6" aria-hidden />
+        </button>
         <button
           type="button"
           aria-label="Search circles"
           aria-expanded={searchOpen}
           onClick={() => setSearchOpen((open) => !open)}
-          className="grid h-11 w-11 place-items-center rounded-full bg-[#fff3ec] text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
+          className="grid h-11 w-11 place-items-center"
         >
           <Search className="h-6 w-6" aria-hidden />
-        </button>
-        <button
-          type="button"
-          aria-label="Create a circle"
-          onClick={openCreate}
-          className="grid h-11 w-11 place-items-center rounded-full bg-[#7b1e2b] text-white"
-        >
-          <Plus className="h-6 w-6" aria-hidden />
         </button>
       </div>
 

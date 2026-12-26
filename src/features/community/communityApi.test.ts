@@ -10,6 +10,7 @@ import {
   readCommunitySessionCache,
   sharedPostBody,
   sharedPostMessage,
+  stripLegacySharedPrefix,
   type CommunityData,
 } from "./communityApi";
 
@@ -44,14 +45,33 @@ describe("communityApi helpers", () => {
     expect(initialsFor("Mariam Sule")).toBe("MS");
   });
 
-  it("keeps author name when sharing a post", () => {
+  it("shares clean original words with no Shared from line", () => {
     const post = {
       body: "Hello mothers",
       imageUrl: "https://example.com/a.jpg",
       author: { id: "u1", name: "Grace Ade", avatarUrl: null, initials: "GA" },
     };
-    expect(sharedPostBody(post)).toBe("Shared from Grace Ade\n\nHello mothers");
-    expect(sharedPostMessage(post)).toContain("https://example.com/a.jpg");
+    expect(sharedPostBody(post)).toBe("Hello mothers");
+    expect(sharedPostMessage(post)).toBe("Hello mothers\n\nhttps://example.com/a.jpg");
+    expect(sharedPostMessage(post)).not.toContain("Shared from");
+    expect(stripLegacySharedPrefix("Shared from Amen Daniel\n\nHello mummies\n\n#newaccount")).toBe(
+      "Hello mummies\n\n#newaccount",
+    );
+  });
+
+  it("shared post migration keeps circle originals private and notifies author", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261226210000_social_shared_posts.sql",
+      "utf8",
+    );
+    expect(sql).toContain("shared_from_post_id uuid");
+    expect(sql).toContain("social_post_visible_to(shared_from_post_id, auth.uid(), false)");
+    expect(sql).toContain("social_post_visible_to(post_row.shared_from_post_id, p_viewer, true)");
+    expect(sql).toContain("social_is_circle_member(post_row.circle_id, p_viewer)");
+    expect(sql).toContain("shared_original_unavailable = true");
+    expect(sql).toContain("'post_share'");
+    expect(sql).toContain("shared your post");
+    expect(sql).not.toContain("Shared from");
   });
 });
 
