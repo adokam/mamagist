@@ -11,10 +11,12 @@ describe("communityApi helpers", () => {
     expect(isMissingBackendError({ code: "42501", message: "permission denied" })).toBe(false);
   });
 
-  it("people cards carry name and photo only", () => {
+  it("people cards carry name username badge and photo only", () => {
     const person = personFromProfile({
       id: "u1",
       display_name: "Grace Ade",
+      username: "graceade",
+      is_verified: false,
       avatar_url: "https://example.com/a.jpg",
       location: "Lagos",
       bio: "Hello",
@@ -22,6 +24,8 @@ describe("communityApi helpers", () => {
     expect(person).toEqual({
       id: "u1",
       name: "Grace Ade",
+      username: "graceade",
+      isVerified: false,
       avatarUrl: "https://example.com/a.jpg",
       initials: "GA",
       bio: "Hello",
@@ -138,7 +142,7 @@ describe("community session cache", () => {
     const person = { id: "me", name: "Daniel Ameh", avatarUrl: null, initials: "DA" };
     const data: CommunityData = {
       mode: "real",
-      me: { id: "me", display_name: "Daniel Ameh", avatar_url: null, cover_url: null, bio: "Mother", location: "Abuja", community_consent_at: "2026-12-25T00:00:00Z" },
+      me: { id: "me", display_name: "Daniel Ameh", username: "danielameh", is_verified: false, avatar_url: null, cover_url: null, bio: "Mother", location: "Abuja", community_consent_at: "2026-12-25T00:00:00Z" },
       posts: [{ id: "p1", userId: "me", circleId: null, body: "Hello", imageUrl: null, createdAt: "2026-12-26T00:00:00Z", author: person, likeCount: 0, likedByMe: false, savedByMe: true, comments: [] }],
       stories: [], people: [], friendships: [{ id: "f1", requesterId: "grace", addresseeId: "me", status: "pending", person }],
       circles: [], conversations: [{ id: "c1", person, messages: [{ id: "m1", conversationId: "c1", senderId: "grace", body: "private chat", createdAt: "2026-12-26T00:00:00Z" }], updatedAt: "2026-12-26T00:00:00Z", unreadCount: 1 }],
@@ -156,7 +160,7 @@ describe("community session cache", () => {
     expect(cached?.hiddenPostIds).toEqual([]);
     expect(cached?.isAdmin).toBe(false);
     expect(readCommunitySessionCache("other")).toBeUndefined();
-    expect(window.sessionStorage.getItem("mamagist-community-public-cache-v1")).not.toContain("private chat");
+    expect(window.sessionStorage.getItem("mamagist-community-public-cache-v2")).not.toContain("private chat");
   });
 });
 
@@ -179,5 +183,41 @@ describe("comment replies and reactions migration", () => {
     expect(sql).toContain("parent_owner <> new.user_id");
     expect(sql).toContain("comment_owner <> new.user_id");
     expect(sql).not.toMatch(/private_profiles|due_date|first_baby|chat_messages/);
+  });
+});
+
+describe("username badge joining migration", () => {
+  it("keeps username unique, reserved names protected and badge admin only", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261226190000_social_username_badge_joining.sql",
+      "utf8",
+    );
+    expect(sql).toContain("add column if not exists username_changed_at timestamptz");
+    expect(sql).toContain("add column if not exists is_verified boolean not null default false");
+    expect(sql).toContain("create unique index if not exists profiles_username_lower_unique_idx");
+    expect(sql).toContain("on public.profiles (lower(username))");
+    expect(sql).toContain("profiles_username_format_check");
+    expect(sql).toContain("row_number() over");
+    expect(sql).toContain("coalesce(is_verified, false) desc");
+    expect(sql).not.toMatch(/delete from public\.profiles|drop table|truncate/i);
+    expect(sql).toContain("social_join_community_v2");
+    expect(sql).toContain("social_save_my_public_profile_v3");
+    expect(sql).toContain("social_username_available");
+    expect(sql).toContain("That username is reserved for Mamagist.");
+    expect(sql).toContain("That name is reserved for Mamagist.");
+    expect(sql).toContain("interval '30 days'");
+    expect(sql).toContain("when unique_violation");
+    expect(sql).toContain("social_admin_assign_official_identity");
+    expect(sql).toContain("raise exception 'Admin only'");
+    expect(sql).toContain("revoke all on public.profiles from authenticated");
+    expect(sql).not.toMatch(/p_is_verified boolean[\s\S]{0,200}social_save_my_public_profile_v3/);
+    const view = sql.slice(
+      sql.indexOf("create view public.social_public_profiles"),
+      sql.indexOf("revoke all on public.social_public_profiles"),
+    );
+    expect(view).toContain("p.username");
+    expect(view).toContain("p.is_verified");
+    expect(view).toContain("security_barrier = true");
+    expect(view.slice(0, view.indexOf("from public.profiles"))).not.toMatch(/due_date|first_baby|private_profiles|community_consent_at|username_changed_at|email/);
   });
 });

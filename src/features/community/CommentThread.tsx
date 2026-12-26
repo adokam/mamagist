@@ -15,6 +15,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { CommunityComment, CommentReaction, Person } from "./communityApi";
+import { NameWithBadge } from "./Identity";
 import { useCommunityBackClose } from "./PostMedia";
 import { FacebookTimestamp } from "./timestamp";
 
@@ -72,6 +73,7 @@ export function CommentSheet({
   onReaction,
   onDelete,
   onReport,
+  onReportImpersonation,
   onBlock,
   onOpenProfile,
 }: {
@@ -88,6 +90,7 @@ export function CommentSheet({
   ) => Promise<boolean> | boolean;
   onDelete: (comment: CommunityComment) => Promise<boolean> | boolean;
   onReport: (comment: CommunityComment) => void;
+  onReportImpersonation?: (comment: CommunityComment) => void;
   onBlock: (comment: CommunityComment) => void;
   onOpenProfile: (person: Person) => void;
 }) {
@@ -199,7 +202,7 @@ export function CommentSheet({
                   onClick={() => onOpenProfile(comment.author)}
                   className="text-left text-sm font-extrabold"
                 >
-                  {comment.author.name}
+                  <NameWithBadge name={comment.author.name} isVerified={comment.author.isVerified} badgeClassName="h-3.5 w-3.5" />
                 </button>
                 <p className="text-sm break-words whitespace-pre-wrap">{comment.body}</p>
               </div>
@@ -238,6 +241,18 @@ export function CommentSheet({
                         >
                           <Flag className="h-5 w-5" aria-hidden /> Report comment
                         </button>
+                        {onReportImpersonation && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuId(undefined);
+                              onReportImpersonation(comment);
+                            }}
+                            className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
+                          >
+                            <Flag className="h-5 w-5" aria-hidden /> Report impersonation
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -350,7 +365,7 @@ export function CommentSheet({
               >
                 <Avatar person={replies[0].author} small />
                 <span className="max-w-[240px] truncate">
-                  {replies[0].author.name} {replies[0].body}
+                  <NameWithBadge name={replies[0].author.name} isVerified={replies[0].author.isVerified} badgeClassName="h-3.5 w-3.5" /> {replies[0].body}
                 </span>
                 <span className="shrink-0 text-[#7b1e2b] dark:text-[#ffb59d]">
                   View {replies.length} {replies.length === 1 ? "reply" : "replies"}

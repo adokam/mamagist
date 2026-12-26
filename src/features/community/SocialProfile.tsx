@@ -1,12 +1,15 @@
 import { ArrowLeft, ChevronRight, ImagePlus, MapPin, MoreHorizontal } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { NameWithBadge } from "./Identity";
 import { PictureViewer, type PictureViewerAction } from "./PostMedia";
 import { POST_LIST_CLASS } from "./timestamp";
 
 export type SocialProfilePerson = {
   id: string;
   name: string;
+  username?: string | null | undefined;
+  isVerified?: boolean | undefined;
   avatarUrl: string | null;
   initials: string;
 };
@@ -17,6 +20,7 @@ export type CommunityPhoto = {
   id: string;
   url: string;
   authorName: string;
+  authorVerified?: boolean | undefined;
   caption?: string;
   kind: "upload" | "profile" | "cover" | "story";
   postId?: string;
@@ -50,6 +54,7 @@ export function buildPhotoAlbums({
   avatarUrl,
   coverUrl,
   authorName,
+  authorVerified = false,
   own = false,
 }: {
   posts: AlbumPost[];
@@ -57,12 +62,14 @@ export function buildPhotoAlbums({
   avatarUrl?: string | null;
   coverUrl?: string | null;
   authorName: string;
+  authorVerified?: boolean | undefined;
   own?: boolean;
 }): PhotoAlbum[] {
   const fromPost = (post: AlbumPost, kind: CommunityPhoto["kind"]): CommunityPhoto => ({
     id: `post-${post.id}`,
     url: post.imageUrl!,
     authorName,
+    authorVerified,
     caption: post.body,
     kind,
     postId: post.id,
@@ -77,15 +84,15 @@ export function buildPhotoAlbums({
     photos.filter((photo, index) => photos.findIndex((item) => item.url === photo.url) === index);
   const uploads = unique([
     ...posts.filter((post) => post.imageUrl && post.kind !== "profile_picture" && post.kind !== "cover_photo").map((post) => fromPost(post, "upload")),
-    ...stories.map((story) => ({ id: `story-${story.id}`, url: story.imageUrl, authorName, caption: story.caption, kind: "story" as const, own })),
+    ...stories.map((story) => ({ id: `story-${story.id}`, url: story.imageUrl, authorName, authorVerified, caption: story.caption, kind: "story" as const, own })),
   ]);
   const cover = unique([
     ...posts.filter((post) => post.imageUrl && post.kind === "cover_photo").map((post) => fromPost(post, "cover")),
-    ...(coverUrl ? [{ id: "current-cover", url: coverUrl, authorName, kind: "cover" as const, own, currentCover: true }] : []),
+    ...(coverUrl ? [{ id: "current-cover", url: coverUrl, authorName, authorVerified, kind: "cover" as const, own, currentCover: true }] : []),
   ]);
   const profile = unique([
     ...posts.filter((post) => post.imageUrl && post.kind === "profile_picture").map((post) => fromPost(post, "profile")),
-    ...(avatarUrl ? [{ id: "current-avatar", url: avatarUrl, authorName, kind: "profile" as const, own, currentAvatar: true }] : []),
+    ...(avatarUrl ? [{ id: "current-avatar", url: avatarUrl, authorName, authorVerified, kind: "profile" as const, own, currentAvatar: true }] : []),
   ]);
   return [
     { id: "uploads", title: "Uploads", photos: uploads },
@@ -96,6 +103,8 @@ export function buildPhotoAlbums({
 
 export function SocialProfile({
   name,
+  username,
+  isVerified,
   initials,
   avatarUrl,
   coverUrl,
@@ -120,6 +129,8 @@ export function SocialProfile({
   previewExit,
 }: {
   name: string;
+  username?: string | null | undefined;
+  isVerified?: boolean | undefined;
   initials: string;
   avatarUrl: string | null;
   coverUrl?: string | null | undefined;
@@ -151,6 +162,7 @@ export function SocialProfile({
     avatarUrl,
     coverUrl,
     authorName: name,
+    authorVerified: isVerified,
   });
   const openAlbum = albums.find((album) => album.id === albumId);
   const currentAvatarPhoto = albums.flatMap((album) => album.photos).find((photo) => photo.currentAvatar);
@@ -163,7 +175,7 @@ export function SocialProfile({
             <ArrowLeft className="h-6 w-6" aria-hidden />
           </button>
         ) : <span className="w-10" />}
-        <h2 className="min-w-0 flex-1 truncate text-center text-[17px] font-black">{name}</h2>
+        <h2 className="min-w-0 flex-1 truncate text-center text-[17px] font-black"><NameWithBadge name={name} isVerified={isVerified} /></h2>
         {onMenu ? (
           <button type="button" aria-label="Profile menu" onClick={onMenu} className="grid h-10 w-10 place-items-center">
             <MoreHorizontal className="h-6 w-6" aria-hidden />
@@ -188,7 +200,12 @@ export function SocialProfile({
             </button>
           )}
         </div>
-        <h3 className="mt-2 text-center text-[28px] leading-tight font-black">{name}</h3>
+        <h3 className="mt-2 text-center text-[28px] leading-tight font-black">
+          <NameWithBadge name={name} isVerified={isVerified} badgeClassName="h-6 w-6" />
+        </h3>
+        {username && (
+          <p className="mt-0.5 text-center text-[15px] font-bold text-black/60 dark:text-white/65">@{username}</p>
+        )}
         <p className="mt-1 text-center text-sm font-semibold text-black/70 dark:text-white/70">
           <strong className="text-black dark:text-white">{counts.friends}</strong> friends ·{" "}
           <strong className="text-black dark:text-white">{counts.followers}</strong> followers ·{" "}
@@ -241,7 +258,8 @@ export function SocialProfile({
                     <span className="relative mx-auto grid h-16 w-16 place-items-center overflow-hidden rounded-full bg-[#fff3ec] font-black text-[#7b1e2b]">
                       {friend.avatarUrl ? <img src={friend.avatarUrl} alt="" className="absolute inset-0 h-full w-full object-cover" /> : friend.initials}
                     </span>
-                    <span className="mt-1 block truncate text-[13px] font-extrabold">{friend.name}</span>
+                    <span className="mt-1 block truncate text-[13px] font-extrabold"><NameWithBadge name={friend.name} isVerified={friend.isVerified} badgeClassName="h-3.5 w-3.5" /></span>
+                    {friend.username && <span className="block truncate text-[11px] font-bold text-black/55 dark:text-white/60">@{friend.username}</span>}
                   </button>
                 ))}
               </div>
@@ -304,7 +322,10 @@ export function SocialProfile({
                 <span className="relative grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full bg-[#fff3ec] font-black text-[#7b1e2b]">
                   {friend.avatarUrl ? <img src={friend.avatarUrl} alt="" className="absolute inset-0 h-full w-full object-cover" /> : friend.initials}
                 </span>
-                <span className="truncate font-extrabold">{friend.name}</span>
+                <span className="min-w-0">
+                  <span className="block truncate font-extrabold"><NameWithBadge name={friend.name} isVerified={friend.isVerified} /></span>
+                  {friend.username && <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">@{friend.username}</span>}
+                </span>
               </button>
             )) : <p className="font-bold text-black/55 dark:text-white/55">No friends to show.</p>}
           </div>
@@ -315,6 +336,7 @@ export function SocialProfile({
         <PictureViewer
           src={selectedPhoto.url}
           authorName={selectedPhoto.authorName}
+          authorVerified={selectedPhoto.authorVerified}
           caption={selectedPhoto.caption}
           likeCount={selectedPhoto.likeCount}
           liked={selectedPhoto.liked}

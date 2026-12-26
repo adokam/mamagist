@@ -21,6 +21,7 @@ const api = vi.hoisted(() => ({
       .join("")
       .toUpperCase(),
   ),
+  checkUsernameAvailability: vi.fn(async (username: string) => username === "maryamsule" ? "taken" : "available"),
   joinCircle: vi.fn(async () => undefined),
   joinCommunity: vi.fn(async () => undefined),
   leaveCircle: vi.fn(async () => undefined),
@@ -34,6 +35,8 @@ const api = vi.hoisted(() => ({
   loadPublicProfile: vi.fn(async () => ({
     id: "blessing",
     display_name: "Blessing E.",
+    username: "blessinge",
+    is_verified: false,
     avatar_url: "https://example.com/blessing.jpg",
     bio: "Hello mothers, I love sharing simple food ideas.",
     location: "Abuja",
@@ -63,24 +66,30 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("./communityApi", () => api);
 
-import { RealCommunityPage } from "./RealCommunityPage";
+import { CommunityConsent, RealCommunityPage } from "./RealCommunityPage";
 import type { CommunityData } from "./communityApi";
 
 const blessing = {
   id: "blessing",
   name: "Blessing E.",
+  username: "blessinge",
+  isVerified: false,
   avatarUrl: "https://example.com/blessing.jpg",
   initials: "BE",
 };
 const grace = {
   id: "grace",
   name: "Grace Ade",
+  username: "graceade",
+  isVerified: false,
   avatarUrl: null,
   initials: "GA",
 };
 const me = {
   id: "me",
   name: "Daniel Ameh",
+  username: "danielameh",
+  isVerified: false,
   avatarUrl: null,
   initials: "DA",
 };
@@ -90,6 +99,10 @@ const data: CommunityData = {
   me: {
     id: "me",
     display_name: "Daniel Ameh",
+    username: "danielameh",
+    is_verified: false,
+    username_changed_at: "2026-12-26T00:00:00Z",
+    username_ready: true,
     avatar_url: null,
     bio: null,
     location: null,
@@ -160,7 +173,10 @@ describe("RealCommunityPage", () => {
     expect(screen.getByRole("button", { name: /Add friend/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Message/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Unfollow/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Report/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Report$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Report impersonation" })).toBeTruthy();
+    expect(screen.getByText("@blessinge")).toBeTruthy();
+    expect(screen.queryByLabelText("Verified official account")).toBeNull();
     expect(screen.getByRole("button", { name: /Block/ })).toBeTruthy();
     expect(screen.getAllByAltText("Blessing E. profile picture")).toHaveLength(1);
     expect(screen.getByText("Grace Ade")).toBeTruthy();
@@ -379,5 +395,81 @@ describe("RealCommunityPage photo albums and save photo", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Uploads album, 2 photos" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Open Blessing E. photo" })[0]);
     expect(screen.getByRole("dialog", { name: "Blessing E. post picture viewer" })).toBeTruthy();
+  });
+});
+
+
+describe("CommunityConsent username joining", () => {
+  it("existing joined mother finishes username and keeps picture bio and location", async () => {
+    const onJoined = vi.fn(async () => undefined);
+    render(
+      <CommunityConsent
+        userId="me"
+        me={{
+          id: "me",
+          display_name: "Daniel Ameh",
+          username: null,
+          is_verified: false,
+          username_ready: true,
+          avatar_url: "https://example.com/me.jpg",
+          cover_url: null,
+          bio: "Mother",
+          location: "Abuja",
+          community_consent_at: "2026-12-25T00:00:00Z",
+        }}
+        onJoined={onJoined}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Finish your Community profile" })).toBeTruthy();
+    expect(screen.getByText(/Your posts, friends, chats, profile picture, bio and location will stay/)).toBeTruthy();
+    expect((screen.getByLabelText("Username") as HTMLInputElement).value).toBe("danielameh");
+    expect(screen.getByText("Your current picture will stay.")).toBeTruthy();
+    const save = screen.getByRole("button", { name: "Save and continue" }) as HTMLButtonElement;
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    await waitFor(() => expect(api.joinCommunity).toHaveBeenCalledWith("me", {
+      displayName: "Daniel Ameh",
+      username: "danielameh",
+      avatarUrl: "https://example.com/me.jpg",
+      bio: "Mother",
+      location: "Abuja",
+    }));
+    expect(onJoined).toHaveBeenCalled();
+  });
+
+  it("new mother must agree, can skip picture bio and location, and sees taken and reserved errors", async () => {
+    render(
+      <CommunityConsent
+        userId="new"
+        me={{
+          id: "new",
+          display_name: null,
+          username: null,
+          is_verified: false,
+          username_ready: true,
+          avatar_url: null,
+          cover_url: null,
+          bio: null,
+          location: null,
+          community_consent_at: null,
+        }}
+        onJoined={vi.fn(async () => undefined)}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Name other mothers will see"), {
+      target: { value: "Maryam Sule" },
+    });
+    expect((screen.getByLabelText("Username") as HTMLInputElement).value).toBe("maryamsule");
+    expect(await screen.findByText("That username is already taken.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "mamagist" } });
+    expect(await screen.findByText("That username is reserved for Mamagist.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "mamaqueen" } });
+    fireEvent.click(screen.getByRole("button", { name: "Skip picture" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip bio" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip location" }));
+    const join = screen.getByRole("button", { name: "Join Community" }) as HTMLButtonElement;
+    expect(join.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox"));
+    await waitFor(() => expect(join.disabled).toBe(false));
   });
 });

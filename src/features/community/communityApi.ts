@@ -12,6 +12,8 @@ const db = supabase as unknown as SupabaseClient;
 export type PublicProfile = {
   id: string;
   display_name: string | null;
+  username?: string | null | undefined;
+  is_verified?: boolean | undefined;
   avatar_url: string | null;
   cover_url?: string | null;
   bio: string | null;
@@ -22,9 +24,24 @@ export type PublicProfile = {
 // social_my_community_profile, never through the public profile view.
 export type OwnPublicProfile = PublicProfile & {
   community_consent_at: string | null;
+  username_changed_at?: string | null | undefined;
+  // False only before the username migration is live, when the old own
+  // profile RPC does not return a username field at all. Existing joined
+  // mothers are not locked out during that short deploy gap.
+  username_ready?: boolean | undefined;
 };
 
-export type Person = { id: string; name: string; avatarUrl: string | null; initials: string; bio?: string | null; location?: string | null; coverUrl?: string | null };
+export type Person = {
+  id: string;
+  name: string;
+  username?: string | null | undefined;
+  isVerified?: boolean | undefined;
+  avatarUrl: string | null;
+  initials: string;
+  bio?: string | null;
+  location?: string | null;
+  coverUrl?: string | null;
+};
 export type CommunityPost = {
   id: string;
   userId: string;
@@ -147,7 +164,7 @@ export type CommunityLoad =
 
 export const communityQueryKey = (userId: string) => ["community", userId] as const;
 
-const COMMUNITY_CACHE_KEY = "mamagist-community-public-cache-v1";
+const COMMUNITY_CACHE_KEY = "mamagist-community-public-cache-v2";
 
 /**
  * Session cache for instant Community return. Only data already public to
@@ -159,7 +176,7 @@ export function cacheCommunityForSession(userId: string, load: CommunityLoad): v
   if (typeof window === "undefined" || load.mode !== "real") return;
   const safe: CommunityData = {
     ...load,
-    me: { ...load.me, community_consent_at: "cached" },
+    me: { ...load.me, community_consent_at: "cached", username_changed_at: null },
     posts: load.posts.map((post) => ({ ...post, savedByMe: false })),
     friendships: load.friendships.filter((item) => item.status === "accepted"),
     conversations: [],
@@ -211,6 +228,8 @@ export function personFromProfile(row: Row | undefined, fallbackId = ""): Person
   return {
     id: text(row?.id) || fallbackId,
     name,
+    username: nullableText(row?.username),
+    isVerified: row?.is_verified === true,
     avatarUrl: nullableText(row?.avatar_url),
     initials: initialsFor(name),
     bio: nullableText(row?.bio),
@@ -266,6 +285,8 @@ function publicProfileFromRow(row: Row): PublicProfile {
   return {
     id: text(row.id),
     display_name: nullableText(row.display_name),
+    username: nullableText(row.username),
+    is_verified: row.is_verified === true,
     avatar_url: nullableText(row.avatar_url),
     cover_url: nullableText(row.cover_url),
     bio: nullableText(row.bio),
@@ -277,6 +298,8 @@ function ownProfileFromRow(row: Row): OwnPublicProfile {
   return {
     ...publicProfileFromRow(row),
     community_consent_at: nullableText(row.community_consent_at),
+    username_changed_at: nullableText(row.username_changed_at),
+    username_ready: Object.prototype.hasOwnProperty.call(row, "username"),
   };
 }
 
@@ -289,13 +312,22 @@ function ownProfileFromRow(row: Row): OwnPublicProfile {
 export async function loadPublicProfile(userId: string): Promise<PublicProfile | null> {
   const view = await db
     .from("social_public_profiles")
-     .select("id, display_name, avatar_url, cover_url, bio, location")
+    .select("id, display_name, username, is_verified, avatar_url, cover_url, bio, location")
     .eq("id", userId)
     .maybeSingle();
   if (!view.error) {
     return view.data ? publicProfileFromRow(view.data as Row) : null;
   }
   if (!isMissingBackendError(view.error)) throw view.error;
+  const oldView = await db
+    .from("social_public_profiles")
+    .select("id, display_name, avatar_url, cover_url, bio, location")
+    .eq("id", userId)
+    .maybeSingle();
+  if (!oldView.error) {
+    return oldView.data ? publicProfileFromRow(oldView.data as Row) : null;
+  }
+  if (!isMissingBackendError(oldView.error)) throw oldView.error;
   const { data, error } = await db
     .from("profiles")
     .select("id, display_name, avatar_url, cover_url, bio, location")
@@ -325,10 +357,11 @@ export async function loadOwnPublicProfile(userId: string): Promise<OwnPublicPro
 
 export async function savePublicProfile(
   userId: string,
-  values: Partial<Omit<PublicProfile, "id">>,
+  values: Partial<Omit<PublicProfile, "id" | "is_verified">>,
 ): Promise<void> {
   const current =
     values.display_name === undefined ||
+    values.username === undefined ||
     values.avatar_url === undefined ||
     values.cover_url === undefined ||
     values.bio === undefined ||
@@ -337,11 +370,32 @@ export async function savePublicProfile(
       : null;
   const merged = {
     display_name: values.display_name === undefined ? current?.display_name ?? null : values.display_name,
+    username: values.username === undefined ? current?.username ?? null : values.username,
     avatar_url: values.avatar_url === undefined ? current?.avatar_url ?? null : values.avatar_url,
     cover_url: values.cover_url === undefined ? current?.cover_url ?? null : values.cover_url,
     bio: values.bio === undefined ? current?.bio ?? null : values.bio,
     location: values.location === undefined ? current?.location ?? null : values.location,
   };
+
+  // Only an explicit username save uses the new RPC. Picture, cover and
+  // other old saves keep the old RPC, so an existing joined mother is not
+  // blocked from changing her picture before she finishes her username.
+  if (values.username !== undefined) {
+    const rpc = await db.rpc("social_save_my_public_profile_v3", {
+      p_display_name: merged.display_name,
+      p_username: merged.username,
+      p_avatar_url: merged.avatar_url,
+      p_cover_url: merged.cover_url,
+      p_bio: merged.bio,
+      p_location: merged.location,
+    });
+    if (!rpc.error) return;
+    if (isMissingBackendError(rpc.error)) {
+      throw new Error("Username needs the new Community database update first.");
+    }
+    throw rpc.error;
+  }
+
   const rpc = await db.rpc("social_save_my_public_profile_v2", {
     p_display_name: merged.display_name,
     p_avatar_url: merged.avatar_url,
@@ -362,34 +416,71 @@ export async function savePublicProfile(
   });
   if (!oldRpc.error) return;
   if (!isMissingBackendError(oldRpc.error)) throw oldRpc.error;
-  const { cover_url: _cover, ...legacyValues } = values;
-  const { error } = await db.from("profiles").upsert({ id: userId, ...legacyValues });
-  if (error) throw error;
+  throw new Error("Community profile saving is not ready yet. Please try again later.");
 }
 
-export async function joinCommunity(userId: string, displayName: string): Promise<void> {
-  const name = displayName.trim() || "Mamagist mother";
-  const rpc = await db.rpc("social_join_community", { p_display_name: name });
+export type JoinCommunityValues = {
+  displayName: string;
+  username: string;
+  avatarUrl: string | null;
+  bio: string | null;
+  location: string | null;
+};
+
+export async function joinCommunity(
+  userId: string,
+  values: JoinCommunityValues,
+): Promise<void> {
+  const rpc = await db.rpc("social_join_community_v2", {
+    p_display_name: values.displayName.trim(),
+    p_username: values.username,
+    p_avatar_url: values.avatarUrl,
+    p_bio: values.bio,
+    p_location: values.location,
+  });
   if (!rpc.error) return;
   if (!isMissingBackendError(rpc.error)) throw rpc.error;
-  const { error } = await db.from("profiles").upsert({
-    id: userId,
-    display_name: name,
-    community_consent_at: new Date().toISOString(),
+
+  // Short deploy gap only, before the username SQL is live. Keep the old
+  // joining path working and save picture, bio and location through the old
+  // profile RPC. Username is not saved here. The new frontend asks her to
+  // finish it as soon as the database update is live.
+  const oldRpc = await db.rpc("social_join_community", {
+    p_display_name: values.displayName.trim(),
   });
-  if (error) throw error;
+  if (oldRpc.error) throw oldRpc.error;
+  await savePublicProfile(userId, {
+    display_name: values.displayName.trim(),
+    avatar_url: values.avatarUrl,
+    bio: values.bio,
+    location: values.location,
+  });
+  throw new Error(
+    "You have joined Community. Username saving needs the new database update, so please finish it when the app asks.",
+  );
+}
+
+export async function checkUsernameAvailability(
+  username: string,
+): Promise<"available" | "taken" | "reserved" | "invalid" | "unknown"> {
+  const rpc = await db.rpc("social_username_available", { p_username: username });
+  if (rpc.error) return "unknown";
+  const result = typeof rpc.data === "string" ? rpc.data : "";
+  return result === "available" || result === "taken" || result === "reserved" || result === "invalid"
+    ? result
+    : "unknown";
 }
 
 async function loadPeopleRows(): Promise<Row[]> {
   try {
     return await rows("social_public_profiles", (q) =>
-      q.select("id, display_name, avatar_url, cover_url, bio, location").limit(200),
+      q.select("id, display_name, username, is_verified, avatar_url, cover_url, bio, location").limit(200),
     );
   } catch (error) {
     if (!isMissingBackendError(error)) throw error;
     try {
       return await rows("social_public_profiles", (q) =>
-        q.select("id, display_name, avatar_url, bio, location").limit(200),
+        q.select("id, display_name, avatar_url, cover_url, bio, location").limit(200),
       );
     } catch (viewError) {
       if (!isMissingBackendError(viewError)) throw viewError;
@@ -447,10 +538,16 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       bio: null,
       location: null,
       cover_url: null,
+      username: null,
+      is_verified: false,
+      username_changed_at: null,
+      username_ready: false,
       community_consent_at: null,
     };
   }
-  if (!me.community_consent_at) return { mode: "consent", me };
+  if (!me.community_consent_at || (me.username_ready && !me.username)) {
+    return { mode: "consent", me };
+  }
 
   try {
     const [
@@ -850,6 +947,8 @@ export async function loadCommunityReports(): Promise<CommunityReport[]> {
     const personFor = (prefix: string): Person => ({
       id: text(row[`${prefix}_id`]),
       name: text(row[`${prefix}_name`]) || "Mamagist mother",
+      username: nullableText(row[`${prefix}_username`]),
+      isVerified: row[`${prefix}_is_verified`] === true,
       avatarUrl: nullableText(row[`${prefix}_avatar_url`]),
       initials: initialsFor(text(row[`${prefix}_name`]) || "Mamagist mother"),
     });

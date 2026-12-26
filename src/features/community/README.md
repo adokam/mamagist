@@ -130,3 +130,34 @@ Timestamps read Just now under one minute, then 1m to 59m, 1h to 23h, 1d to 6d, 
 ## Sticky header
 
 The Mamagist title row and Home, Friends, Circles, Chat and Notifications tab row stay fixed at the top while Community content scrolls under them, in real Community and the demo fallback. Composer, stories and posts are not sticky.
+
+## Community username, joining and verified badge (2026-12-26)
+
+- Display names may repeat. Username is unique, lowercase, 3 to 20
+  characters, starts with a letter and may contain letters, numbers, dot and
+  underscore. Nicknames may be used. Joining Community requires display name,
+  username and agreement to Community rules and privacy. Profile picture, bio
+  and location are requested with Skip. Username may be changed once every
+  30 days. Existing joined mothers without a username finish it before using
+  Community, keeping posts, friends, chats, picture, bio and location.
+- Username shows under the name on profiles, in people search, people you may
+  know and friend requests. It does not show on every post or comment.
+  Verified official accounts show a wine badge beside the name in posts,
+  comments, replies, stories, chat, profiles, people lists and notifications.
+  Normal mothers have no badge.
+- Reserved usernames and display names for Mamagist, Debby, admin and support
+  cannot be taken by normal mothers. Impersonation can be reported from post,
+  profile and comment menus. Pregnancy week, due date, stage, state and first
+  baby status stay private and are not Community joining fields.
+- Migration `20261226190000_social_username_badge_joining.sql` adds
+  `username_changed_at` and `is_verified`, normalizes existing usernames,
+  clears only invalid, reserved or duplicate usernames for completion, adds
+  the lower-case unique index and format check, recreates the public profile
+  view with username and badge only, and adds join, save, availability and
+  admin assignment RPCs. Old join and save RPCs remain for the deploy gap and
+  cannot set username or badge. Direct `profiles` writes stay closed.
+- Later official assignment is admin only. After the real Mamagist and Debby
+  accounts exist, Daniel signs in as admin and calls
+  `social_admin_assign_official_identity(account_id, display_name, username, true)`
+  for each account, or uses service role in Supabase. Normal mothers cannot
+  call it successfully and cannot set their own badge.

@@ -35,6 +35,7 @@ import {
   addComment,
   answerFriendRequest,
   blockUser,
+  checkUsernameAvailability,
   createCircle,
   createPost,
   createStory,
@@ -72,6 +73,14 @@ import {
   type PublicProfile,
 } from "./communityApi";
 import { CommentSheet } from "./CommentThread";
+import { NameWithBadge, VerifiedBadge } from "./Identity";
+import { UsernameField, type UsernameAvailability } from "./UsernameField";
+import {
+  normalizeUsername,
+  suggestUsername,
+  validateDisplayName,
+  validateUsername,
+} from "./username";
 import { FacebookTimestamp, POST_LIST_CLASS, POST_SECTION_CLASS } from "./timestamp";
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
 import { CoverPictureButton, ProfilePictureButton } from "./ProfilePictureEditor";
@@ -121,54 +130,290 @@ export function CommunityConsent({
   me: OwnPublicProfile;
   onJoined: () => Promise<void>;
 }) {
+  const completing = Boolean(me.community_consent_at);
   const [name, setName] = useState(me.display_name ?? "");
+  const [username, setUsername] = useState(
+    me.username ?? (me.display_name ? suggestUsername(me.display_name) : ""),
+  );
+  const [usernameTouched, setUsernameTouched] = useState(Boolean(me.username));
+  const [usernameStatus, setUsernameStatus] = useState<
+    "idle" | "checking" | UsernameAvailability
+  >("idle");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(me.avatar_url);
+  const [pictureFile, setPictureFile] = useState<File>();
+  const [picturePreview, setPicturePreview] = useState("");
+  const [pictureSkipped, setPictureSkipped] = useState(false);
+  const [bio, setBio] = useState(me.bio ?? "");
+  const [location, setLocation] = useState(me.location ?? "");
+  const [bioSkipped, setBioSkipped] = useState(false);
+  const [locationSkipped, setLocationSkipped] = useState(false);
+  const [agreed, setAgreed] = useState(completing);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const pictureInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!pictureFile) {
+      setPicturePreview("");
+      return;
+    }
+    const url = URL.createObjectURL(pictureFile);
+    setPicturePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [pictureFile]);
+
+  const nameError = name ? validateDisplayName(name) : null;
+  const usernameError = username ? validateUsername(username) : null;
+  const canJoin =
+    agreed &&
+    !busy &&
+    !nameError &&
+    Boolean(name.trim()) &&
+    !usernameError &&
+    Boolean(username) &&
+    usernameStatus !== "checking" &&
+    usernameStatus !== "taken" &&
+    usernameStatus !== "reserved" &&
+    usernameStatus !== "invalid";
+
   return (
-    <main className="min-h-screen bg-white px-4 pt-8 text-black dark:bg-black dark:text-white">
-      <Heart className="h-8 w-8 text-[#7b1e2b]" aria-hidden />
-      <h1 className="mt-3 text-3xl font-black">Join Mamagist Community</h1>
+    <main className="min-h-screen bg-white px-4 pt-8 pb-10 text-black dark:bg-black dark:text-white">
+      <LogoMark className="h-11 w-11" />
+      <h1 className="mt-3 text-3xl font-black">
+        {completing ? "Finish your Community profile" : "Join Mamagist Community"}
+      </h1>
+      {completing && (
+        <p className="mt-2 text-[15px] leading-relaxed text-black/70 dark:text-white/75">
+          Choose your username to continue. Your posts, friends, chats, profile picture, bio and
+          location will stay as they are unless you change them here.
+        </p>
+      )}
       <div className="mt-4 rounded-3xl bg-[#fff3ec] p-4 text-[15px] leading-relaxed dark:bg-[#2b1116]">
         <p className="font-bold">Community is public to signed-in mothers who join.</p>
         <p className="mt-2">
-          Your name, profile picture, cover photo, posts, life events you choose to share,
-          profile and cover picture update posts, stories, comments and any bio or location you
-          choose to add can be seen by other joined mothers. Community pictures can be opened by anyone
-          who has the picture link.
+          Your name, username, verified badge if Mamagist gives you one, profile picture, cover
+          photo, posts, life events you choose to share, profile and cover picture update posts,
+          stories, comments and any bio or location you choose to add can be seen by other joined
+          mothers. Community pictures can be opened by anyone who has the picture link.
         </p>
         <p className="mt-2">
           Your pregnancy week, stage, dates, state from your private details, Debby chats and
           health information are not shown in Community.
         </p>
       </div>
-      <label className="mt-5 block">
-        <span className="text-sm font-extrabold">Name other mothers will see</span>
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="Your real name"
-          className="mt-2 h-12 w-full rounded-2xl border border-black/15 px-4 text-base outline-none dark:border-white/20 dark:bg-[#111111]"
+
+      <div className="mt-6 space-y-5">
+        <div>
+          <label htmlFor="community-display-name" className="text-sm font-extrabold">
+            Name other mothers will see
+          </label>
+          <input
+            id="community-display-name"
+            value={name}
+            onChange={(event) => {
+              const nextName = event.target.value;
+              setName(nextName);
+              if (!usernameTouched) setUsername(suggestUsername(nextName));
+            }}
+            placeholder="Your real name"
+            className="mt-2 h-12 w-full rounded-2xl border border-black/15 px-4 text-base outline-none focus:border-[#7b1e2b] dark:border-white/20 dark:bg-[#111111]"
+          />
+          <p className="mt-1.5 text-sm text-black/60 dark:text-white/65">
+            Other mothers can have the same name. Your username is yours alone.
+          </p>
+          {nameError && <p role="alert" className="mt-1.5 text-sm font-bold text-[#7b1e2b]">{nameError}</p>}
+        </div>
+
+        <UsernameField
+          id="community-username"
+          value={username}
+          currentUsername={me.username}
+          checkAvailability={checkUsernameAvailability}
+          onStatusChange={setUsernameStatus}
+          onChange={(value) => {
+            setUsernameTouched(true);
+            setUsername(normalizeUsername(value));
+          }}
+          helper="We suggested one from your name. You can use your nickname instead."
         />
-      </label>
-      {error && <p className="mt-3 font-bold text-[#7b1e2b]">{error}</p>}
+
+        <section aria-labelledby="community-picture-heading" className="rounded-3xl border border-black/10 p-4 dark:border-white/15">
+          <h2 id="community-picture-heading" className="text-sm font-extrabold">Profile picture</h2>
+          <div className="mt-3 flex items-center gap-4">
+            <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-[#7b1e2b] bg-[#fff3ec] text-lg font-black text-[#7b1e2b]">
+              {picturePreview || avatarUrl ? (
+                <img src={picturePreview || avatarUrl || ""} alt="" className="h-full w-full object-cover" />
+              ) : (
+                initialsFor(name || "Mamagist mother")
+              )}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm leading-relaxed text-black/65 dark:text-white/70">
+                {avatarUrl && !pictureFile
+                  ? "Your current picture will stay."
+                  : pictureFile
+                    ? "This picture will be added when you join."
+                    : "Add a picture so mothers can know you."}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => pictureInput.current?.click()}
+                  className="h-11 rounded-full bg-[#7b1e2b] px-4 text-sm font-extrabold text-white"
+                >
+                  {avatarUrl || pictureFile ? "Change picture" : "Add picture"}
+                </button>
+                {!avatarUrl && !pictureFile && !pictureSkipped && (
+                  <button
+                    type="button"
+                    onClick={() => setPictureSkipped(true)}
+                    className="h-11 rounded-full border border-black/15 px-4 text-sm font-extrabold dark:border-white/20"
+                  >
+                    Skip picture
+                  </button>
+                )}
+                {(avatarUrl || pictureFile) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAvatarUrl(null);
+                      setPictureFile(undefined);
+                      setPictureSkipped(true);
+                    }}
+                    className="h-11 rounded-full border border-black/15 px-4 text-sm font-extrabold dark:border-white/20"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              {pictureSkipped && !avatarUrl && !pictureFile && (
+                <p className="mt-2 text-sm font-bold text-black/60 dark:text-white/65">
+                  No problem. You can add a picture later.
+                </p>
+              )}
+            </div>
+          </div>
+          <input
+            ref={pictureInput}
+            type="file"
+            accept="image/*"
+            aria-label="Choose profile picture"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              setPictureFile(file);
+              setPictureSkipped(false);
+            }}
+          />
+        </section>
+
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor="community-bio" className="text-sm font-extrabold">
+              Short bio <span className="font-bold text-black/55 dark:text-white/60">(optional)</span>
+            </label>
+            {!bioSkipped && (
+              <button
+                type="button"
+                onClick={() => { setBio(""); setBioSkipped(true); }}
+                className="text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffb59d]"
+              >
+                Skip bio
+              </button>
+            )}
+          </div>
+          <textarea
+            id="community-bio"
+            value={bio}
+            maxLength={160}
+            onChange={(event) => { setBio(event.target.value); setBioSkipped(false); }}
+            placeholder="A short line about you"
+            className="mt-2 min-h-20 w-full rounded-2xl border border-black/15 px-4 py-3 text-base outline-none focus:border-[#7b1e2b] dark:border-white/20 dark:bg-[#111111]"
+          />
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor="community-location" className="text-sm font-extrabold">
+              Location <span className="font-bold text-black/55 dark:text-white/60">(optional)</span>
+            </label>
+            {!locationSkipped && (
+              <button
+                type="button"
+                onClick={() => { setLocation(""); setLocationSkipped(true); }}
+                className="text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffb59d]"
+              >
+                Skip location
+              </button>
+            )}
+          </div>
+          <input
+            id="community-location"
+            value={location}
+            maxLength={80}
+            onChange={(event) => { setLocation(event.target.value); setLocationSkipped(false); }}
+            placeholder="For example, Abuja"
+            className="mt-2 h-12 w-full rounded-2xl border border-black/15 px-4 text-base outline-none focus:border-[#7b1e2b] dark:border-white/20 dark:bg-[#111111]"
+          />
+        </div>
+
+        <label className="flex cursor-pointer items-start gap-3 rounded-3xl bg-[#fff3ec] p-4 dark:bg-[#2b1116]">
+          <input
+            type="checkbox"
+            checked={agreed}
+            onChange={(event) => setAgreed(event.target.checked)}
+            className="mt-1 h-5 w-5 accent-[#7b1e2b]"
+          />
+          <span className="text-[15px] leading-relaxed">
+            I agree to the Community rules and privacy notice above. I will not pretend to be
+            Mamagist, Debby or another mother.
+          </span>
+        </label>
+      </div>
+
+      {error && <p role="alert" className="mt-4 font-bold text-[#7b1e2b]">{error}</p>}
       <button
         type="button"
-        disabled={busy || !name.trim()}
+        disabled={!canJoin}
         onClick={async () => {
           setBusy(true);
           setError("");
           try {
-            await joinCommunity(userId, name);
+            await joinCommunity(userId, {
+              displayName: name.trim(),
+              username: normalizeUsername(username),
+              avatarUrl,
+              bio: bio.trim() || null,
+              location: location.trim() || null,
+            });
+            if (pictureFile) {
+              try {
+                const uploadedUrl = await uploadCommunityPicture(userId, pictureFile, "avatar");
+                await savePublicProfile(userId, { avatar_url: uploadedUrl });
+              } catch {
+                setError(
+                  "You have joined Community, but your picture did not upload. You can add it later from Profile.",
+                );
+                await onJoined();
+                return;
+              }
+            }
             await onJoined();
-          } catch {
-            setError("Could not join yet. Please try again.");
+          } catch (joinError) {
+            setError(
+              joinError instanceof Error && joinError.message
+                ? joinError.message
+                : "Could not join yet. Please try again.",
+            );
           } finally {
             setBusy(false);
           }
         }}
         className="mt-5 h-12 w-full rounded-full bg-[#7b1e2b] font-extrabold text-white disabled:opacity-40"
       >
-        {busy ? "Joining..." : "I agree, join Community"}
+        {busy ? "Saving..." : completing ? "Save and continue" : "Join Community"}
       </button>
     </main>
   );
@@ -207,6 +452,7 @@ export function RealCommunityPage({
   const [circleName, setCircleName] = useState("");
   const [circleDescription, setCircleDescription] = useState("");
   const [circleFile, setCircleFile] = useState<File>();
+  const [peopleSearch, setPeopleSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const postInput = useRef<HTMLInputElement>(null);
   const storyInput = useRef<HTMLInputElement>(null);
@@ -214,6 +460,8 @@ export function RealCommunityPage({
   const me: Person = {
     id: userId,
     name: data.me.display_name || "Mamagist mother",
+    username: data.me.username,
+    isVerified: data.me.is_verified,
     avatarUrl: data.me.avatar_url,
     initials: initialsFor(data.me.display_name || "Mamagist mother"),
   };
@@ -261,6 +509,7 @@ export function RealCommunityPage({
   const storyItems: StoryViewerItem[] = [...ownStories, ...otherStories].map((story) => ({
     id: story.id,
     authorName: story.author.name,
+    authorVerified: story.author.isVerified,
     imageUrl: story.imageUrl,
     avatarUrl: story.author.avatarUrl,
     initials: story.author.initials,
@@ -441,7 +690,7 @@ export function RealCommunityPage({
             <Avatar person={post.author} />
             <span className="min-w-0">
               <span className="block truncate text-[15px] font-extrabold">
-                {post.author.name}
+                <NameWithBadge name={post.author.name} isVerified={post.author.isVerified} />
                 {post.kind === "profile_picture" && <span className="font-semibold"> updated profile picture</span>}
                 {post.kind === "cover_photo" && <span className="font-semibold"> updated cover photo</span>}
                 {post.kind === "life_event" && post.lifeEvent && <span className="font-semibold"> · Life event: {post.lifeEvent}</span>}
@@ -533,6 +782,17 @@ export function RealCommunityPage({
                         "Report sent. Thank you.",
                       );
                     }
+                    setMenuPostId(undefined);
+                  }}
+                />
+                <MenuButton
+                  icon={<Flag className="h-5 w-5" />}
+                  label="Report impersonation"
+                  onClick={() => {
+                    void act(
+                      () => reportContent(userId, { postId: post.id, reportedUserId: post.userId, reason: "Impersonation" }),
+                      "Impersonation report sent. Thank you.",
+                    );
                     setMenuPostId(undefined);
                   }}
                 />
@@ -716,7 +976,9 @@ export function RealCommunityPage({
       {selectedPerson && (
         <>
         <SocialProfile
-          name={selectedPerson.name}
+          name={selectedPerson.id === userId ? selectedPerson.name : selectedProfile?.display_name || selectedPerson.name}
+          username={selectedPerson.id === userId ? data.me.username : selectedProfile === undefined ? selectedPerson.username : selectedProfile?.username}
+          isVerified={selectedPerson.id === userId ? data.me.is_verified : selectedProfile === undefined ? selectedPerson.isVerified : selectedProfile?.is_verified}
           initials={selectedPerson.initials}
           avatarUrl={selectedProfile?.avatar_url ?? selectedPerson.avatarUrl}
           coverUrl={selectedProfile?.cover_url ?? selectedPerson.coverUrl}
@@ -908,6 +1170,18 @@ export function RealCommunityPage({
               <button
                 type="button"
                 onClick={() => {
+                  void act(
+                    () => reportContent(userId, { reportedUserId: selectedPerson.id, reason: "Impersonation" }),
+                    "Impersonation report sent. Thank you.",
+                  );
+                }}
+                className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
+              >
+                <Flag className="h-5 w-5" aria-hidden /> Report impersonation
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   if (
                     window.confirm(
                       `Block ${selectedPerson.name}? You will not see each other in Community.`,
@@ -948,6 +1222,10 @@ export function RealCommunityPage({
                       const reason = window.prompt(`Why are you reporting ${selectedPerson.name}?`);
                       setProfileMenuOpen(false);
                       if (reason?.trim()) void act(() => reportContent(userId, { reportedUserId: selectedPerson.id, reason }), "Report sent. Thank you.");
+                    }} />
+                    <MenuButton icon={<Flag className="h-5 w-5" />} label="Report impersonation" onClick={() => {
+                      setProfileMenuOpen(false);
+                      void act(() => reportContent(userId, { reportedUserId: selectedPerson.id, reason: "Impersonation" }), "Impersonation report sent. Thank you.");
                     }} />
                     <MenuButton icon={<Ban className="h-5 w-5" />} label={`Block ${selectedPerson.name}`} danger onClick={() => {
                       setProfileMenuOpen(false);
@@ -1029,7 +1307,7 @@ export function RealCommunityPage({
                     >
                       <img src={story.imageUrl} alt={`${story.author.name} story`} className="absolute inset-0 h-full w-full object-cover" />
                       <span className="absolute top-2 left-2"><Avatar person={story.author} size="h-9 w-9 text-[10px]" /></span>
-                      <span className="absolute right-2 bottom-2 left-2 truncate text-sm font-extrabold">{story.author.name}</span>
+                      <span className="absolute right-2 bottom-2 left-2 truncate text-sm font-extrabold"><NameWithBadge name={story.author.name} isVerified={story.author.isVerified} /></span>
                     </button>
                   ))}
                 </div>
@@ -1062,7 +1340,37 @@ export function RealCommunityPage({
 
       {!selectedPerson && tab === "friends" && (
         <section aria-label="Friends" className="px-4 pt-4">
-          <h2 className="text-2xl font-black">Friend Requests</h2>
+          <h2 className="text-2xl font-black">Friends</h2>
+          <label className="mt-4 block">
+            <span className="sr-only">Search mothers by name or username</span>
+            <input
+              value={peopleSearch}
+              onChange={(event) => setPeopleSearch(event.target.value)}
+              placeholder="Search name or @username"
+              className="h-12 w-full rounded-full border border-black/10 bg-[#fff3ec] px-4 text-base outline-none focus:border-[#7b1e2b] dark:border-white/15 dark:bg-[#1c1c1e]"
+            />
+          </label>
+          {peopleSearch.trim() && (
+            <>
+              <h3 className="mt-6 text-[22px] font-black">Search results</h3>
+              <div className="mt-3 space-y-3">
+                {data.allPeople
+                  .filter((person) => person.id !== userId)
+                  .filter((person) => {
+                    const query = peopleSearch.trim().replace(/^@/, "").toLowerCase();
+                    return person.name.toLowerCase().includes(query) || (person.username ?? "").toLowerCase().includes(query);
+                  })
+                  .map((person) => (
+                    <PersonRow key={person.id} person={person} onOpen={openProfile} />
+                  ))}
+                {!data.allPeople.some((person) => {
+                  const query = peopleSearch.trim().replace(/^@/, "").toLowerCase();
+                  return person.id !== userId && (person.name.toLowerCase().includes(query) || (person.username ?? "").toLowerCase().includes(query));
+                }) && <p className="font-bold text-black/55 dark:text-white/55">No mother found.</p>}
+              </div>
+            </>
+          )}
+          <h3 className="mt-6 text-[22px] font-black">Friend Requests</h3>
           <div className="mt-4 space-y-2.5">
             {incoming.length ? incoming.map((item) => (
               <PersonRow key={item.id} person={item.person} note="sent you a friend request" onOpen={openProfile}>
@@ -1177,7 +1485,7 @@ export function RealCommunityPage({
                   onClick={() => showConversation(conversation.id)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <span className="block truncate font-extrabold">{conversation.person.name}</span>
+                  <span className="block truncate font-extrabold"><NameWithBadge name={conversation.person.name} isVerified={conversation.person.isVerified} /></span>
                   <span className="block truncate text-[13px] text-black/55 dark:text-white/55">{conversation.messages.at(-1)?.body ?? "Say hello"}</span>
                 </button>
                 <FacebookTimestamp iso={conversation.updatedAt} label="Last message" className="text-xs font-bold text-[#7b1e2b]" />
@@ -1209,7 +1517,7 @@ export function RealCommunityPage({
               className="flex min-w-0 items-center gap-2.5 text-left"
             >
               <Avatar person={openConversation.person} />
-              <span className="truncate font-black">{openConversation.person.name}</span>
+              <span className="truncate font-black"><NameWithBadge name={openConversation.person.name} isVerified={openConversation.person.isVerified} /></span>
             </button>
           </div>
           <div className="mt-4 space-y-2.5">
@@ -1258,10 +1566,10 @@ export function RealCommunityPage({
                 <p className="min-w-0 flex-1 text-[15px]">
                   {item.actor ? (
                     <button type="button" onClick={() => openProfile(item.actor!)} className="font-extrabold">
-                      {item.actor.name}
+                      <NameWithBadge name={item.actor.name} isVerified={item.actor.isVerified} />
                     </button>
                   ) : (
-                    <strong>Mamagist</strong>
+                    <strong>Mamagist <VerifiedBadge /></strong>
                   )}{" "}
                   {item.body}
                 </p>
@@ -1274,6 +1582,7 @@ export function RealCommunityPage({
       {composerOpen && (
         <FullCreatePostPage
           name={me.name}
+          isVerified={me.isVerified}
           avatar={<Avatar person={me} />}
           busy={busy}
           initialLifeEvent={composerLifeEvent}
@@ -1302,6 +1611,7 @@ export function RealCommunityPage({
         <PictureViewer
           src={viewerPost.imageUrl}
           authorName={viewerPost.author.name}
+          authorVerified={viewerPost.author.isVerified}
           caption={viewerPost.body}
           likeCount={viewerPost.likeCount}
           liked={viewerPost.likedByMe}
@@ -1340,6 +1650,9 @@ export function RealCommunityPage({
             const reason = window.prompt("Why are you reporting this comment?");
             if (reason?.trim()) void act(() => reportContent(userId, { commentId: comment.id, reportedUserId: comment.userId, reason }), "Report sent. Thank you.");
           }}
+          onReportImpersonation={(comment: CommunityComment) => {
+            void act(() => reportContent(userId, { commentId: comment.id, reportedUserId: comment.userId, reason: "Impersonation" }), "Impersonation report sent. Thank you.");
+          }}
           onBlock={(comment: CommunityComment) => {
             if (window.confirm(`Block ${comment.author.name}? You will not see each other in Community.`)) {
               void act(() => blockUser(userId, comment.userId), `${comment.author.name} is blocked.`).then((ok) => { if (ok) setCommentPostId(undefined); });
@@ -1351,8 +1664,9 @@ export function RealCommunityPage({
       {shareTarget && (
         <ShareSheet
           authorName={shareTarget.author.name}
+          authorVerified={shareTarget.author.isVerified}
           circles={data.circles.filter((circle) => circle.joined).map((circle) => ({ id: circle.id, name: circle.name }))}
-          friends={friends.map((item) => ({ id: item.person.id, name: item.person.name, avatar: <Avatar person={item.person} size="h-10 w-10 text-xs" /> }))}
+          friends={friends.map((item) => ({ id: item.person.id, name: item.person.name, username: item.person.username, isVerified: item.person.isVerified, avatar: <Avatar person={item.person} size="h-10 w-10 text-xs" /> }))}
           busy={busy}
           onClose={() => setSharePostId(undefined)}
           onShare={(choice) => void sharePost(shareTarget, choice)}
@@ -1383,7 +1697,12 @@ function PersonRow({
       >
         <Avatar person={person} size="h-12 w-12 text-sm" />
         <span className="min-w-0">
-          <span className="block truncate text-[15px] font-extrabold">{person.name}</span>
+          <span className="block truncate text-[15px] font-extrabold">
+            <NameWithBadge name={person.name} isVerified={person.isVerified} />
+          </span>
+          {person.username && (
+            <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">@{person.username}</span>
+          )}
           {note && (
             <span className="block text-xs text-black/55 dark:text-white/55">{note}</span>
           )}

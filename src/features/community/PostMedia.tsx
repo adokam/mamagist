@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 
+import { NameWithBadge } from "./Identity";
 import { FacebookTimestamp } from "./timestamp";
 
 type BackEntry = {
@@ -99,6 +100,7 @@ export function useCommunityBackClose(open: boolean, onClose: () => void) {
 export type StoryViewerItem = {
   id: string;
   authorName: string;
+  authorVerified?: boolean | undefined;
   imageUrl?: string | null | undefined;
   avatarUrl?: string | null | undefined;
   initials?: string | undefined;
@@ -203,7 +205,7 @@ export function StoryViewer({
             )}
           </span>
           <span className="min-w-0">
-            <span className="block truncate font-extrabold">{story.own ? "Your Story" : story.authorName}</span>
+            <span className="block truncate font-extrabold">{story.own ? "Your Story" : <NameWithBadge name={story.authorName} isVerified={story.authorVerified} />}</span>
             {story.createdAt ? (
               <FacebookTimestamp iso={story.createdAt} label="Story posted" className="block text-xs font-bold text-white/70" />
             ) : (
@@ -337,6 +339,7 @@ export async function savePhotoToPhone(src: string, authorName = "mamagist"): Pr
 export function PictureViewer({
   src,
   authorName,
+  authorVerified,
   caption,
   likeCount,
   liked,
@@ -348,6 +351,7 @@ export function PictureViewer({
 }: {
   src: string;
   authorName: string;
+  authorVerified?: boolean | undefined;
   caption?: string;
   likeCount?: number;
   liked?: boolean;
@@ -464,7 +468,7 @@ export function PictureViewer({
       style={{ transform: dragY ? `translateY(${dragY}px)` : undefined }}
     >
       <div className="flex items-center gap-3 px-4 py-3">
-        <p className="min-w-0 flex-1 truncate font-extrabold">{authorName}</p>
+        <p className="min-w-0 flex-1 truncate font-extrabold"><NameWithBadge name={authorName} isVerified={authorVerified} /></p>
         <button
           type="button"
           aria-label="Picture options"
@@ -586,6 +590,7 @@ export type ShareChoice =
 
 export function ShareSheet({
   authorName,
+  authorVerified,
   circles,
   friends,
   busy,
@@ -593,8 +598,9 @@ export function ShareSheet({
   onShare,
 }: {
   authorName: string;
+  authorVerified?: boolean | undefined;
   circles: { id: string; name: string }[];
-  friends: { id: string; name: string; avatar?: ReactNode }[];
+  friends: { id: string; name: string; username?: string | null | undefined; isVerified?: boolean | undefined; avatar?: ReactNode }[];
   busy?: boolean;
   onClose: () => void;
   onShare: (choice: ShareChoice) => void;
@@ -607,7 +613,12 @@ export function ShareSheet({
       <section className="relative max-h-[82vh] w-full overflow-y-auto rounded-t-3xl bg-white px-4 pt-3 pb-6 text-black dark:bg-[#171717] dark:text-white">
         <div className="mx-auto h-1.5 w-12 rounded-full bg-black/20 dark:bg-white/25" />
         <div className="mt-3 flex items-center gap-3">
-          <h2 className="min-w-0 flex-1 text-xl font-black">Share post</h2>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-xl font-black">Share post</h2>
+            <p className="truncate text-sm font-bold text-black/55 dark:text-white/60">
+              By <NameWithBadge name={authorName} isVerified={authorVerified} />
+            </p>
+          </div>
           <button type="button" aria-label="Close share options" onClick={onClose} className="grid h-10 w-10 place-items-center">
             <X className="h-6 w-6" aria-hidden />
           </button>
@@ -643,7 +654,12 @@ export function ShareSheet({
               <ShareButton
                 key={friend.id}
                 icon={friend.avatar ?? <Send className="h-6 w-6" />}
-                label={friend.name}
+                label={(
+                  <span className="min-w-0">
+                    <span className="block truncate"><NameWithBadge name={friend.name} isVerified={friend.isVerified} /></span>
+                    {friend.username && <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">@{friend.username}</span>}
+                  </span>
+                )}
                 ariaLabel={`Send post to ${friend.name}`}
                 disabled={busy}
                 onClick={() => onShare({ kind: "friend", id: friend.id, name: friend.name })}
@@ -665,7 +681,7 @@ function ShareButton({
   onClick,
 }: {
   icon: ReactNode;
-  label: string;
+  label: ReactNode;
   ariaLabel?: string;
   disabled?: boolean;
   onClick: () => void;

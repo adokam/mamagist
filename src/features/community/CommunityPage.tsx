@@ -48,7 +48,16 @@ import {
   type CommunityLoad,
   type Person,
 } from "./communityApi";
+import { NameWithBadge } from "./Identity";
 import { SocialProfile } from "./SocialProfile";
+import { UsernameField, type UsernameAvailability } from "./UsernameField";
+import {
+  isReservedUsername,
+  normalizeUsername,
+  suggestUsername,
+  validateDisplayName,
+  validateUsername,
+} from "./username";
 import { FacebookTimestamp, POST_LIST_CLASS, POST_SECTION_CLASS } from "./timestamp";
 import {
   PictureViewer,
@@ -68,6 +77,8 @@ type PictureKind = "post" | "story" | "circle";
 type Post = {
   id: number;
   name: string;
+  username?: string;
+  isVerified?: boolean;
   createdAt: string;
   initials: string;
   text: string;
@@ -80,8 +91,29 @@ const WINE = "#7b1e2b";
 
 const INITIAL_POSTS: Post[] = [
   {
+    id: 4,
+    name: "Mamagist",
+    username: "mamagist",
+    isVerified: true,
+    createdAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
+    initials: "M",
+    text: "Welcome to Mamagist Community. This is where mothers support each other. Demo post only.",
+    likes: 42,
+  },
+  {
+    id: 5,
+    name: "Debby",
+    username: "debby",
+    isVerified: true,
+    createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    initials: "D",
+    text: "I am Debby, your Mamagist guide. Ask me in Ask Debby when you need help. Demo post only.",
+    likes: 35,
+  },
+  {
     id: 1,
     name: "Chiamaka O.",
+    username: "chiamakao",
     createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
     initials: "CO",
     text: "Any tips for soothing a fussy newborn at night? We are in the thick of it!",
@@ -90,6 +122,7 @@ const INITIAL_POSTS: Post[] = [
   {
     id: 2,
     name: "Aisha Bello",
+    username: "aishabello",
     createdAt: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(),
     initials: "AB",
     text: "My check-up went well today. How are you all feeling?",
@@ -98,6 +131,7 @@ const INITIAL_POSTS: Post[] = [
   {
     id: 3,
     name: "Blessing E.",
+    username: "blessinge",
     createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
     initials: "BE",
     text: "What is your go-to food idea for toddlers? I need fresh inspiration.",
@@ -106,29 +140,31 @@ const INITIAL_POSTS: Post[] = [
 ];
 
 const REQUESTS = [
-  { id: 1, name: "Nneka James", initials: "NJ" },
-  { id: 2, name: "Funke Ade", initials: "FA" },
+  { id: 1, name: "Nneka James", username: "nnekajames", initials: "NJ" },
+  { id: 2, name: "Funke Ade", username: "funkeade", initials: "FA" },
 ];
 
-// Name and photo only here. Week, stage and place belong on a mother's
-// profile, only if she chooses to put them there herself.
+// Name, username and photo only here. Week, stage and place belong on a
+// mother's profile, only if she chooses to put them there herself.
 const PEOPLE = [
-  { id: 3, name: "Mariam Sule", initials: "MS" },
-  { id: 4, name: "Grace Ade", initials: "GA" },
-  { id: 5, name: "Zainab Musa", initials: "ZM" },
-  { id: 6, name: "Adaeze Okafor", initials: "AO" },
-  { id: 7, name: "Halima Yusuf", initials: "HY" },
+  { id: 3, name: "Mariam Sule", username: "mariamsule", initials: "MS" },
+  { id: 4, name: "Grace Ade", username: "graceade", initials: "GA" },
+  { id: 5, name: "Zainab Musa", username: "zainabmusa", initials: "ZM" },
+  { id: 6, name: "Adaeze Okafor", username: "adaezeokafor", initials: "AO" },
+  { id: 7, name: "Halima Yusuf", username: "halimayusuf", initials: "HY" },
 ];
 
 const STORIES = [
-  { name: "Chiamaka", initials: "CO", tone: "from-[#ffe7d9] via-[#f4b183] to-[#7b1e2b]" },
-  { name: "Aisha", initials: "AB", tone: "from-[#ffd3c0] via-[#e8a07d] to-[#7b1e2b]" },
-  { name: "Blessing", initials: "BE", tone: "from-[#fff3ec] via-[#f0a868] to-[#7b1e2b]" },
-  { name: "Nneka", initials: "NJ", tone: "from-[#ffe7d9] via-[#d97b6c] to-[#7b1e2b]" },
-  { name: "Funke", initials: "FA", tone: "from-[#ffd3c0] via-[#c96f5a] to-[#5c1420]" },
-  { name: "Mariam", initials: "MS", tone: "from-[#fff3ec] via-[#e8a07d] to-[#7b1e2b]" },
-  { name: "Grace", initials: "GA", tone: "from-[#ffe7d9] via-[#f4b183] to-[#5c1420]" },
-  { name: "Zainab", initials: "ZM", tone: "from-[#ffd3c0] via-[#d97b6c] to-[#7b1e2b]" },
+  { name: "Mamagist", initials: "M", isVerified: true, tone: "from-[#7b1e2b] via-[#a33a47] to-[#ffd3c0]" },
+  { name: "Debby", initials: "D", isVerified: true, tone: "from-[#5c1420] via-[#7b1e2b] to-[#f4b183]" },
+  { name: "Chiamaka", initials: "CO", isVerified: false, tone: "from-[#ffe7d9] via-[#f4b183] to-[#7b1e2b]" },
+  { name: "Aisha", isVerified: false, initials: "AB", tone: "from-[#ffd3c0] via-[#e8a07d] to-[#7b1e2b]" },
+  { name: "Blessing", isVerified: false, initials: "BE", tone: "from-[#fff3ec] via-[#f0a868] to-[#7b1e2b]" },
+  { name: "Nneka", isVerified: false, initials: "NJ", tone: "from-[#ffe7d9] via-[#d97b6c] to-[#7b1e2b]" },
+  { name: "Funke", isVerified: false, initials: "FA", tone: "from-[#ffd3c0] via-[#c96f5a] to-[#5c1420]" },
+  { name: "Mariam", isVerified: false, initials: "MS", tone: "from-[#fff3ec] via-[#e8a07d] to-[#7b1e2b]" },
+  { name: "Grace", isVerified: false, initials: "GA", tone: "from-[#ffe7d9] via-[#f4b183] to-[#5c1420]" },
+  { name: "Zainab", isVerified: false, initials: "ZM", tone: "from-[#ffd3c0] via-[#d97b6c] to-[#7b1e2b]" },
 ];
 
 const CIRCLES = [
@@ -156,10 +192,27 @@ const CIRCLES = [
 ];
 
 const CHATS = [
-  { name: "Chiamaka O.", text: "How is baby kicking today?", createdAt: new Date(Date.now() - 2 * 60 * 1000).toISOString(), initials: "CO" },
-  { name: "Aisha Bello", text: "I packed my hospital bag already.", createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), initials: "AB" },
-  { name: "Blessing E.", text: "Thank you for checking on me.", createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(), initials: "BE" },
+  { name: "Mamagist", username: "mamagist", isVerified: true, text: "Welcome to Mamagist Community.", createdAt: new Date(Date.now() - 60 * 1000).toISOString(), initials: "M" },
+  { name: "Debby", username: "debby", isVerified: true, text: "Ask me in Ask Debby when you need help.", createdAt: new Date(Date.now() - 90 * 1000).toISOString(), initials: "D" },
+  { name: "Chiamaka O.", username: "chiamakao", isVerified: false, text: "How is baby kicking today?", createdAt: new Date(Date.now() - 2 * 60 * 1000).toISOString(), initials: "CO" },
+  { name: "Aisha Bello", username: "aishabello", isVerified: false, text: "I packed my hospital bag already.", createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), initials: "AB" },
+  { name: "Blessing E.", username: "blessinge", isVerified: false, text: "Thank you for checking on me.", createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(), initials: "BE" },
 ];
+
+const DEMO_IDENTITIES: Record<string, { username: string; isVerified?: boolean }> = {
+  Mamagist: { username: "mamagist", isVerified: true },
+  Debby: { username: "debby", isVerified: true },
+  "Chiamaka O.": { username: "chiamakao" },
+  "Aisha Bello": { username: "aishabello" },
+  "Blessing E.": { username: "blessinge" },
+  "Nneka James": { username: "nnekajames" },
+  "Funke Ade": { username: "funkeade" },
+  "Mariam Sule": { username: "mariamsule" },
+  "Grace Ade": { username: "graceade" },
+  "Zainab Musa": { username: "zainabmusa" },
+  "Adaeze Okafor": { username: "adaezeokafor" },
+  "Halima Yusuf": { username: "halimayusuf" },
+};
 
 function Avatar({
   initials,
@@ -186,7 +239,15 @@ function Avatar({
 }
 
 function demoPerson(name: string, initials: string): Person {
-  return { id: `demo-${name}`, name, avatarUrl: null, initials };
+  const identity = DEMO_IDENTITIES[name];
+  return {
+    id: `demo-${name}`,
+    name,
+    username: identity?.username ?? null,
+    isVerified: identity?.isVerified ?? false,
+    avatarUrl: null,
+    initials,
+  };
 }
 
 function demoComment(
@@ -212,6 +273,8 @@ function demoComment(
 }
 
 const INITIAL_DEMO_COMMENTS: Record<number, CommunityComment[]> = {
+  4: [demoComment("demo-c6", 4, "Debby", "D", "Welcome, mothers. We are glad you are here.", null, { love: 8 })],
+  5: [demoComment("demo-c7", 5, "Mamagist", "M", "Debby is here to guide you, day and night.", null, { like: 6 })],
   1: [
     demoComment("demo-c1", 1, "Aisha Bello", "AB", "Try a calm feed and burp before sleep. You are doing well.", null, { like: 4, love: 2 }),
     demoComment("demo-c2", 1, "Blessing E.", "BE", "Aisha Bello thank you, this helped us too.", "demo-c1", { like: 1 }),
@@ -224,6 +287,16 @@ const INITIAL_DEMO_COMMENTS: Record<number, CommunityComment[]> = {
 function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("home");
+  const [joinedDemo, setJoinedDemo] = useState(false);
+  const [demoName, setDemoName] = useState("");
+  const [demoUsername, setDemoUsername] = useState("");
+  const [demoUsernameTouched, setDemoUsernameTouched] = useState(false);
+  const [demoUsernameStatus, setDemoUsernameStatus] = useState<"idle" | "checking" | UsernameAvailability>("idle");
+  const [demoBio, setDemoBio] = useState("");
+  const [demoLocation, setDemoLocation] = useState("");
+  const [demoAgreed, setDemoAgreed] = useState(false);
+  const [demoPictureSkipped, setDemoPictureSkipped] = useState(false);
+  const [peopleSearch, setPeopleSearch] = useState("");
   const [notice, setNotice] = useState("Demo preview. Sample mothers only, not real posts yet.");
   const [posts, setPosts] = useState(INITIAL_POSTS);
   const [liked, setLiked] = useState<Record<number, boolean>>({});
@@ -250,7 +323,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerLifeEvent, setComposerLifeEvent] = useState(false);
   const [composerFile, setComposerFile] = useState<File>();
-  const [profilePicture] = useState<string>();
+  const [profilePicture, setProfilePicture] = useState<string>();
   const [storyPicture, setStoryPicture] = useState<string>();
   const [circlePictures, setCirclePictures] = useState<Record<string, string>>({});
   const pictureUrls = useRef(new Set<string>());
@@ -283,6 +356,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
     ...STORIES.map((story, index) => ({
       id: `demo-story-${story.name}`,
       authorName: fullDemoName(story.name),
+      authorVerified: story.isVerified,
       initials: story.initials,
       caption: "Demo story. Sample mother only.",
       createdAt: new Date(Date.now() - (index + 1) * 60 * 60 * 1000).toISOString(),
@@ -335,8 +409,9 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
 
   function openDemoProfile(name: string) {
     const fullName = fullDemoName(name);
-    if (fullName === "You") {
-      void navigate({ to: "/profile" });
+    if (fullName === "You" || (demoName && fullName === demoName)) {
+      setSelectedDemoName(demoName || fullName);
+      setMenuPostId(undefined);
       return;
     }
     setSelectedDemoName(fullName);
@@ -372,9 +447,10 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
     setPosts((old) => [
       {
         id: Date.now(),
-        name: "You",
+        name: demoName || "You",
+        username: demoUsername,
         createdAt: new Date().toISOString(),
-        initials: "M",
+        initials: demoInitials(demoName || "You"),
         text: draft.text.trim(),
         likes: 0,
         imageUrl,
@@ -390,7 +466,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
   async function shareDemoPost(post: Post, choice: ShareChoice) {
     setMenuPostId(undefined);
     if (choice.kind === "feed") {
-      setPosts((old) => [{ ...post, id: Date.now(), name: "You", initials: "M", createdAt: new Date().toISOString(), text: `Shared from ${post.name}\n\n${post.text}`, likes: 0 }, ...old]);
+      setPosts((old) => [{ ...post, id: Date.now(), name: demoName || "You", username: demoUsername, isVerified: false, initials: demoInitials(demoName || "You"), createdAt: new Date().toISOString(), text: `Shared from ${post.name}\n\n${post.text}`, likes: 0 }, ...old]);
       demo("Post shared to your demo feed.");
     } else if (choice.kind === "circle") {
       demo(`Post shared to ${choice.name} in this demo.`);
@@ -432,6 +508,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           <Avatar initials={person.initials} size="h-12 w-12 text-sm" />
           <span className="min-w-0">
             <span className="block truncate text-[15px] font-extrabold">{person.name}</span>
+            <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">@{person.username}</span>
             {!compact && (
               <span className="block text-xs text-black/55 dark:text-white/55">
                 sent you a friend request
@@ -463,6 +540,134 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         </div>
       </div>
     ));
+  }
+
+
+  if (!joinedDemo) {
+    const nameError = demoName ? validateDisplayName(demoName) : null;
+    const usernameError = demoUsername ? validateUsername(demoUsername) : null;
+    const canJoinDemo =
+      demoAgreed &&
+      Boolean(demoName.trim()) &&
+      !nameError &&
+      Boolean(demoUsername) &&
+      !usernameError &&
+      demoUsernameStatus !== "checking" &&
+      demoUsernameStatus !== "taken" &&
+      demoUsernameStatus !== "reserved" &&
+      demoUsernameStatus !== "invalid";
+    return (
+      <main className="min-h-screen bg-white px-4 pt-8 pb-10 text-black dark:bg-black dark:text-white">
+        <LogoMark className="h-11 w-11" />
+        <h1 className="mt-3 text-3xl font-black">Join Mamagist Community</h1>
+        <p className="mt-2 font-bold text-[#7b1e2b]">Demo preview. Nothing is saved or uploaded.</p>
+        <div className="mt-4 rounded-3xl bg-[#fff3ec] p-4 text-[15px] leading-relaxed dark:bg-[#2b1116]">
+          <p className="font-bold">Community is public to signed-in mothers who join.</p>
+          <p className="mt-2">
+            Your name, username, profile picture and any bio or location you add can be seen by
+            other joined mothers. Your pregnancy week, dates, Debby chats and health information
+            stay private.
+          </p>
+        </div>
+        <div className="mt-6 space-y-5">
+          <div>
+            <label htmlFor="demo-community-name" className="text-sm font-extrabold">Name other mothers will see</label>
+            <input
+              id="demo-community-name"
+              value={demoName}
+              onChange={(event) => {
+                setDemoName(event.target.value);
+                if (!demoUsernameTouched) setDemoUsername(suggestUsername(event.target.value));
+              }}
+              placeholder="Your real name"
+              className="mt-2 h-12 w-full rounded-2xl border border-black/15 px-4 text-base outline-none focus:border-[#7b1e2b] dark:border-white/20 dark:bg-[#111111]"
+            />
+            {nameError && <p role="alert" className="mt-1.5 text-sm font-bold text-[#7b1e2b]">{nameError}</p>}
+          </div>
+          <UsernameField
+            id="demo-community-username"
+            value={demoUsername}
+            onStatusChange={setDemoUsernameStatus}
+            onChange={(value) => { setDemoUsernameTouched(true); setDemoUsername(normalizeUsername(value)); }}
+            checkAvailability={async (username) => {
+              if (isReservedUsername(username)) return "reserved";
+              return Object.values(DEMO_IDENTITIES).some((item) => item.username === username)
+                ? "taken"
+                : "available";
+            }}
+            helper="We suggested one from your name. You can use your nickname instead."
+          />
+          <section aria-labelledby="demo-picture-heading" className="rounded-3xl border border-black/10 p-4 dark:border-white/15">
+            <h2 id="demo-picture-heading" className="text-sm font-extrabold">Profile picture</h2>
+            <div className="mt-3 flex items-center gap-4">
+              <Avatar initials={demoInitials(demoName || "Mamagist mother")} imageUrl={profilePicture} size="h-20 w-20 text-lg" />
+              <div>
+                <div className="flex flex-wrap gap-2">
+                  <label className="flex h-11 cursor-pointer items-center rounded-full bg-[#7b1e2b] px-4 text-sm font-extrabold text-white">
+                    {profilePicture ? "Change picture" : "Add picture"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      aria-label="Choose demo profile picture"
+                      className="hidden"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (!file) return;
+                        const url = URL.createObjectURL(file);
+                        pictureUrls.current.add(url);
+                        setProfilePicture(url);
+                        setDemoPictureSkipped(false);
+                      }}
+                    />
+                  </label>
+                  {!profilePicture && !demoPictureSkipped && (
+                    <button type="button" onClick={() => setDemoPictureSkipped(true)} className="h-11 rounded-full border border-black/15 px-4 text-sm font-extrabold dark:border-white/20">
+                      Skip picture
+                    </button>
+                  )}
+                </div>
+                {demoPictureSkipped && !profilePicture && (
+                  <p className="mt-2 text-sm font-bold text-black/60 dark:text-white/65">No problem. You can add a picture later.</p>
+                )}
+              </div>
+            </div>
+          </section>
+          <div>
+            <div className="flex items-center justify-between">
+              <label htmlFor="demo-community-bio" className="text-sm font-extrabold">Short bio (optional)</label>
+              <button type="button" onClick={() => setDemoBio("")} className="text-sm font-extrabold text-[#7b1e2b]">Skip bio</button>
+            </div>
+            <textarea id="demo-community-bio" value={demoBio} onChange={(event) => setDemoBio(event.target.value)} className="mt-2 min-h-20 w-full rounded-2xl border border-black/15 px-4 py-3 text-base outline-none dark:border-white/20 dark:bg-[#111111]" />
+          </div>
+          <div>
+            <div className="flex items-center justify-between">
+              <label htmlFor="demo-community-location" className="text-sm font-extrabold">Location (optional)</label>
+              <button type="button" onClick={() => setDemoLocation("")} className="text-sm font-extrabold text-[#7b1e2b]">Skip location</button>
+            </div>
+            <input id="demo-community-location" value={demoLocation} onChange={(event) => setDemoLocation(event.target.value)} placeholder="For example, Abuja" className="mt-2 h-12 w-full rounded-2xl border border-black/15 px-4 text-base outline-none dark:border-white/20 dark:bg-[#111111]" />
+          </div>
+          <label className="flex cursor-pointer items-start gap-3 rounded-3xl bg-[#fff3ec] p-4 dark:bg-[#2b1116]">
+            <input type="checkbox" checked={demoAgreed} onChange={(event) => setDemoAgreed(event.target.checked)} className="mt-1 h-5 w-5 accent-[#7b1e2b]" />
+            <span className="text-[15px] leading-relaxed">
+              I agree to the Community rules and privacy notice above. I will not pretend to be
+              Mamagist, Debby or another mother.
+            </span>
+          </label>
+          <button
+            type="button"
+            disabled={!canJoinDemo}
+            onClick={() => {
+              setJoinedDemo(true);
+              demo(`Welcome, ${demoName.trim()}. Demo Community only, nothing was saved.`);
+            }}
+            className="h-12 w-full rounded-full bg-[#7b1e2b] font-extrabold text-white disabled:opacity-40"
+          >
+            Join Community
+          </button>
+        </div>
+      </main>
+    );
   }
 
   return (
@@ -545,16 +750,19 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
       {selectedDemoName && (
         <SocialProfile
           name={selectedDemoName}
+          username={selectedDemoName === demoName ? demoUsername : DEMO_IDENTITIES[selectedDemoName]?.username}
+          isVerified={DEMO_IDENTITIES[selectedDemoName]?.isVerified}
           initials={demoInitials(selectedDemoName)}
-          avatarUrl={null}
-          bio="Demo profile. Bio and location will show only if she adds them herself."
+          avatarUrl={selectedDemoName === demoName ? profilePicture ?? null : null}
+          bio={selectedDemoName === demoName ? demoBio || null : "Demo profile. Bio and location will show only if she adds them herself."}
+          location={selectedDemoName === demoName ? demoLocation || null : null}
           counts={{
             friends: 4,
             followers: followingNames[selectedDemoName] ? 1 : 0,
             following: 0,
             posts: posts.filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id]).length,
           }}
-          friends={[...REQUESTS, ...PEOPLE].filter((person) => person.name !== selectedDemoName).slice(0, 4).map((person) => ({ id: String(person.id), name: person.name, avatarUrl: null, initials: person.initials }))}
+          friends={[...REQUESTS, ...PEOPLE].filter((person) => person.name !== selectedDemoName).slice(0, 4).map((person) => ({ id: String(person.id), name: person.name, username: person.username, avatarUrl: null, initials: person.initials }))}
           photos={posts.filter((post) => post.name === selectedDemoName && post.imageUrl).map((post) => post.imageUrl!)}
           onBack={() => setSelectedDemoName(undefined)}
           onMenu={() => demo("Profile menu will open here in the real Community.")}
@@ -625,6 +833,13 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
               </button>
               <button
                 type="button"
+                onClick={() => demo(`Impersonation report sent for ${selectedDemoName} in demo.`)}
+                className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
+              >
+                <Flag className="h-5 w-5" aria-hidden /> Report impersonation
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   setBlockedNames((old) => ({ ...old, [selectedDemoName]: true }));
                   setSelectedDemoName(undefined);
@@ -651,9 +866,9 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         <section aria-label="Community feed">
           <div className="px-4 pt-4">
             <ComposerBar
-              avatar={<Avatar initials="M" imageUrl={profilePicture} />}
+              avatar={<Avatar initials={demoInitials(demoName || "Mamagist mother")} imageUrl={profilePicture} />}
               label="Share with mothers..."
-              onAvatar={() => void navigate({ to: "/profile" })}
+              onAvatar={() => openDemoProfile(demoName)}
               onOpen={() => { setComposerFile(undefined); setComposerLifeEvent(false); setComposerOpen(true); }}
               onPhoto={() => postInput.current?.click()}
               onStory={() => storyInput.current?.click()}
@@ -672,7 +887,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                   className="absolute inset-0 text-left"
                 >
                   <span className="absolute inset-x-0 top-0 grid h-[104px] place-items-center">
-                    <Avatar initials="M" imageUrl={profilePicture} size="h-14 w-14 text-lg" />
+                    <Avatar initials={demoInitials(demoName || "Mamagist mother")} imageUrl={profilePicture} size="h-14 w-14 text-lg" />
                   </span>
                   <span className="absolute inset-x-0 bottom-0 bg-[#fff8f2]/95 px-1 pt-4 pb-2 text-center text-[13px] font-extrabold text-black">
                     Create Story
@@ -713,7 +928,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                   <span className="absolute right-2 bottom-2 left-2">
                     <span className="block text-[11px] font-bold text-white/90">Demo story</span>
                     <span className="block truncate text-sm leading-tight font-extrabold">
-                      {story.name}
+                      <NameWithBadge name={story.name} isVerified={story.isVerified} />
                     </span>
                   </span>
                 </button>
@@ -745,11 +960,11 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                     >
                       <Avatar
                         initials={post.initials}
-                        imageUrl={post.name === "You" ? profilePicture : undefined}
+                        imageUrl={post.name === demoName ? profilePicture : undefined}
                       />
                       <span className="min-w-0">
                         <span className="block truncate text-[15px] font-extrabold">
-                          {post.name}
+                          <NameWithBadge name={post.name} isVerified={post.isVerified} />
                         </span>
                         <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
                           <FacebookTimestamp iso={post.createdAt} /> · Demo{post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""} <Globe2 className="h-3.5 w-3.5" aria-hidden />
@@ -771,13 +986,14 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                       <button type="button" onClick={() => { setSaved((old) => ({ ...old, [post.id]: !old[post.id] })); setMenuPostId(undefined); demo(saved[post.id] ? "Removed from Saved." : "Saved in this demo. Find Saved posts on your Profile."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Bookmark className="h-5 w-5" aria-hidden />{saved[post.id] ? "Remove from Saved" : "Save post"}</button>
                       {post.imageUrl && <button type="button" onClick={() => { setMenuPostId(undefined); void savePhotoToPhone(post.imageUrl!, post.name).then(() => demo("Photo saved to your phone.")); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Download className="h-5 w-5" aria-hidden />Save photo to phone</button>}
                       <button type="button" aria-label="Share post" onClick={() => { setMenuPostId(undefined); setSharePostId(post.id); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Share2 className="h-5 w-5" aria-hidden />Share</button>
-                      {post.name !== "You" && <>
+                      {post.name !== demoName && <>
                         <button type="button" onClick={() => { setHiddenPosts((old) => ({ ...old, [post.id]: !old[post.id] })); setMenuPostId(undefined); demo(hiddenPosts[post.id] ? "Post is back in your demo feed." : "Post hidden from your demo feed."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold">{hiddenPosts[post.id] ? <Eye className="h-5 w-5" aria-hidden /> : <EyeOff className="h-5 w-5" aria-hidden />}{hiddenPosts[post.id] ? "Unhide this post" : "Hide this post"}</button>
                         <button type="button" onClick={() => { setFollowingNames((old) => ({ ...old, [post.name]: !old[post.name] })); setMenuPostId(undefined); demo(followingNames[post.name] ? `You unfollowed ${post.name} in demo.` : `You now follow ${post.name} in demo.`); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold">{followingNames[post.name] ? <UserMinus className="h-5 w-5" aria-hidden /> : <UserCheck className="h-5 w-5" aria-hidden />}{followingNames[post.name] ? `Unfollow ${post.name}` : `Follow ${post.name}`}</button>
                         <button type="button" onClick={() => { setMenuPostId(undefined); demo("Report sent in this demo."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Flag className="h-5 w-5" aria-hidden />Report</button>
+                        <button type="button" onClick={() => { setMenuPostId(undefined); demo("Impersonation report sent in this demo."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Flag className="h-5 w-5" aria-hidden />Report impersonation</button>
                         <button type="button" onClick={() => { setBlockedNames((old) => ({ ...old, [post.name]: true })); setMenuPostId(undefined); demo(`${post.name} blocked in this demo.`); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Ban className="h-5 w-5" aria-hidden />Block {post.name}</button>
                       </>}
-                      {post.name === "You" && <>
+                      {post.name === demoName && <>
                         <button type="button" onClick={() => { setEditingPostId(post.id); setEditDraft(post.text); setMenuPostId(undefined); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Pencil className="h-5 w-5" aria-hidden />Edit post</button>
                         <button type="button" onClick={() => { setPosts((old) => old.filter((item) => item.id !== post.id)); setMenuPostId(undefined); demo("Demo post deleted."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold text-[#7b1e2b]"><Trash2 className="h-5 w-5" aria-hidden />Delete post</button>
                       </>}
@@ -877,7 +1093,37 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
 
       {!selectedDemoName && tab === "friends" && (
         <section aria-label="Friends" className="px-4 pt-4">
-          <h2 className="text-2xl leading-none font-black">Friend Requests</h2>
+          <h2 className="text-2xl leading-none font-black">Friends</h2>
+          <label className="mt-4 block">
+            <span className="sr-only">Search mothers by name or username</span>
+            <input value={peopleSearch} onChange={(event) => setPeopleSearch(event.target.value)} placeholder="Search name or @username" className="h-12 w-full rounded-full border border-black/10 bg-[#fff3ec] px-4 text-base outline-none focus:border-[#7b1e2b] dark:border-white/15 dark:bg-[#1c1c1e]" />
+          </label>
+          {peopleSearch.trim() && (
+            <>
+              <h3 className="mt-6 text-[22px] font-black">Search results</h3>
+              <div className="mt-3 space-y-3">
+                {[
+                  ...INITIAL_POSTS.filter((post) => post.isVerified).map((post) => ({ id: post.id, name: post.name, username: post.username ?? "", initials: post.initials, isVerified: true })),
+                  ...REQUESTS.map((person) => ({ ...person, isVerified: false })),
+                  ...PEOPLE.map((person) => ({ ...person, isVerified: false })),
+                ]
+                  .filter((person) => {
+                    const query = peopleSearch.trim().replace(/^@/, "").toLowerCase();
+                    return person.name.toLowerCase().includes(query) || person.username.toLowerCase().includes(query);
+                  })
+                  .map((person) => (
+                    <button key={`${person.name}-${person.username}`} type="button" aria-label={`Open ${person.name} profile`} onClick={() => openDemoProfile(person.name)} className="flex w-full items-center gap-2.5 rounded-2xl border border-black/10 bg-white p-2.5 text-left dark:border-white/15 dark:bg-[#111111]">
+                      <Avatar initials={person.initials} size="h-12 w-12 text-sm" />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[15px] font-extrabold"><NameWithBadge name={person.name} isVerified={person.isVerified} /></span>
+                        <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">@{person.username}</span>
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            </>
+          )}
+          <h3 className="mt-6 text-[22px] font-black">Friend Requests</h3>
           <p className="mt-1.5 text-sm text-black/60 dark:text-white/65">
             Demo requests. No real mother can see this yet.
           </p>
@@ -897,7 +1143,10 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                   className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                 >
                   <Avatar initials={person.initials} size="h-12 w-12 text-sm" />
-                  <span className="truncate text-[15px] font-extrabold">{person.name}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px] font-extrabold">{person.name}</span>
+                    <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">@{person.username}</span>
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -1008,7 +1257,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                   onClick={() => setOpenChat(chat.name)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <span className="block truncate text-[15px] font-extrabold">{chat.name}</span>
+                  <span className="block truncate text-[15px] font-extrabold"><NameWithBadge name={chat.name} isVerified={chat.isVerified} /></span>
                   <span className="block truncate text-[13px] text-black/55 dark:text-white/55">
                     {chatMessages[chat.name]?.at(-1) ?? chat.text}
                   </span>
@@ -1042,7 +1291,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                 size="h-10 w-10 text-xs"
               />
               <span className="min-w-0">
-                <span className="block truncate text-base font-black">{openChat}</span>
+                <span className="block truncate text-base font-black"><NameWithBadge name={openChat} isVerified={CHATS.find((chat) => chat.name === openChat)?.isVerified} /></span>
                 <span className="block text-xs text-black/55 dark:text-white/55">
                   Demo conversation
                 </span>
@@ -1103,15 +1352,30 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
       {!selectedDemoName && tab === "notifications" && (
         <section aria-label="Notifications" className="px-4 pt-4">
           <h2 className="text-2xl leading-none font-black">Notifications</h2>
-          <p className="mt-3 rounded-2xl border border-black/10 p-3 font-bold text-black/55 dark:border-white/15 dark:text-white/55">
-            No demo notifications yet. Real notifications will show here.
-          </p>
+          <div className="mt-4 space-y-2.5">
+            {[
+              { name: "Mamagist", isVerified: true, initials: "M", body: "welcomed you to Community. Demo only." },
+              { name: "Debby", isVerified: true, initials: "D", body: "is ready in Ask Debby. Demo only." },
+              { name: "Aisha Bello", isVerified: false, initials: "AB", body: "liked your post. Demo only." },
+            ].map((item) => (
+              <div key={item.name} className="flex items-center gap-3 rounded-2xl border border-black/10 p-3 dark:border-white/15">
+                <button type="button" aria-label={`Open ${item.name} profile`} onClick={() => openDemoProfile(item.name)}>
+                  <Avatar initials={item.initials} />
+                </button>
+                <p className="min-w-0 flex-1 text-[15px]">
+                  <button type="button" onClick={() => openDemoProfile(item.name)} className="font-extrabold">
+                    <NameWithBadge name={item.name} isVerified={item.isVerified} />
+                  </button>{" "}{item.body}
+                </p>
+              </div>
+            ))}
+          </div>
         </section>
       )}
       {composerOpen && (
         <FullCreatePostPage
-          name="You"
-          avatar={<Avatar initials="M" imageUrl={profilePicture} />}
+          name={demoName}
+          avatar={<Avatar initials={demoInitials(demoName || "Mamagist mother")} imageUrl={profilePicture} />}
           initialLifeEvent={composerLifeEvent}
           initialFile={composerFile}
           onClose={() => { setComposerOpen(false); setComposerFile(undefined); }}
@@ -1137,11 +1401,12 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         <PictureViewer
           src={viewerPost.imageUrl}
           authorName={viewerPost.name}
+          authorVerified={viewerPost.isVerified}
           caption={viewerPost.text}
           likeCount={viewerPost.likes + (liked[viewerPost.id] ? 1 : 0)}
           liked={Boolean(liked[viewerPost.id])}
           commentCount={(demoComments[viewerPost.id] ?? []).length}
-          actions={viewerPost.name === "You" ? [{
+          actions={viewerPost.name === demoName ? [{
             label: "Delete",
             danger: true,
             onClick: () => {
@@ -1164,7 +1429,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
             likedByMe: Boolean(liked[commentPost.id]),
             comments: demoComments[commentPost.id] ?? [],
           }}
-          me={{ id: "demo-You", name: "You", avatarUrl: profilePicture ?? null, initials: "M" }}
+          me={{ id: "demo-you", name: demoName, username: demoUsername, avatarUrl: profilePicture ?? null, initials: demoInitials(demoName || "Mamagist mother") }}
           onClose={() => setCommentPostId(undefined)}
           onLikePost={() => setLiked((old) => ({ ...old, [commentPost.id]: !old[commentPost.id] }))}
           onSharePost={() => { setCommentPostId(undefined); setSharePostId(commentPost.id); }}
@@ -1176,11 +1441,11 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                 {
                   id: `demo-${Date.now()}`,
                   postId: String(commentPost.id),
-                  userId: "demo-You",
+                  userId: "demo-you",
                   parentCommentId,
                   body,
                   createdAt: new Date().toISOString(),
-                  author: { id: "demo-You", name: "You", avatarUrl: profilePicture ?? null, initials: "M" },
+                  author: { id: "demo-you", name: demoName, username: demoUsername, avatarUrl: profilePicture ?? null, initials: demoInitials(demoName || "Mamagist mother") },
                   reactionCounts: {},
                   myReaction: null,
                 },
@@ -1212,6 +1477,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
             return true;
           }}
           onReport={() => demo("Report sent in this demo.")}
+          onReportImpersonation={() => demo("Impersonation report sent in this demo.")}
           onBlock={(comment) => {
             setBlockedNames((old) => ({ ...old, [comment.author.name]: true }));
             setCommentPostId(undefined);
@@ -1223,8 +1489,9 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
       {shareTarget && (
         <ShareSheet
           authorName={shareTarget.name}
+          authorVerified={shareTarget.isVerified}
           circles={CIRCLES.map((circle) => ({ id: circle.id, name: circle.name }))}
-          friends={CHATS.map((chat) => ({ id: chat.name, name: chat.name, avatar: <Avatar initials={chat.initials} size="h-10 w-10 text-xs" /> }))}
+          friends={CHATS.map((chat) => ({ id: chat.name, name: chat.name, username: chat.username, isVerified: chat.isVerified, avatar: <Avatar initials={chat.initials} size="h-10 w-10 text-xs" /> }))}
           onClose={() => setSharePostId(undefined)}
           onShare={(choice) => void shareDemoPost(shareTarget, choice)}
         />

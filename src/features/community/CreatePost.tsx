@@ -1,6 +1,7 @@
 import { ArrowLeft, Flag, Globe2, Image as ImageIcon, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { NameWithBadge } from "./Identity";
 import { useCommunityBackClose } from "./PostMedia";
 
 export const LIFE_EVENT_CHOICES = [
@@ -62,6 +63,7 @@ export function ComposerBar({
 
 export function FullCreatePostPage({
   name,
+  isVerified,
   avatar,
   busy = false,
   initialLifeEvent = false,
@@ -70,6 +72,7 @@ export function FullCreatePostPage({
   onPublish,
 }: {
   name: string;
+  isVerified?: boolean | undefined;
   avatar: ReactNode;
   busy?: boolean;
   initialLifeEvent?: boolean;
@@ -118,7 +121,7 @@ export function FullCreatePostPage({
         <div className="flex items-center gap-3 px-4 pt-4">
           {avatar}
           <div className="min-w-0">
-            <p className="truncate font-black">{name}</p>
+            <p className="truncate font-black"><NameWithBadge name={name} isVerified={isVerified} /></p>
             <p className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-black/5 px-2 py-0.5 text-xs font-bold dark:bg-white/10">
               <Globe2 className="h-3.5 w-3.5" aria-hidden /> Joined mothers
             </p>

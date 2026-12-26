@@ -55,9 +55,14 @@ vi.mock("@/features/community/communityApi", () => ({
       .join("")
       .toUpperCase(),
   isMissingBackendError: () => false,
+  checkUsernameAvailability: vi.fn(async () => "available"),
   loadOwnPublicProfile: vi.fn(async () => ({
     id: "me",
     display_name: "Daniel Ameh",
+    username: "danielameh",
+    is_verified: false,
+    username_changed_at: new Date().toISOString(),
+    username_ready: true,
     avatar_url: "https://example.com/me.jpg",
     cover_url: "https://example.com/cover.jpg",
     bio: "Mother",
@@ -69,6 +74,9 @@ vi.mock("@/features/community/communityApi", () => ({
     me: {
       id: "me",
       display_name: "Daniel Ameh",
+      username: "danielameh",
+      is_verified: false,
+      username_ready: true,
       avatar_url: "https://example.com/me.jpg",
       bio: "Mother",
       location: "Abuja",
@@ -82,7 +90,7 @@ vi.mock("@/features/community/communityApi", () => ({
         body: "My public post",
         imageUrl: "https://example.com/post.jpg",
         createdAt: new Date().toISOString(),
-        author: { id: "me", name: "Daniel Ameh", avatarUrl: null, initials: "DA" },
+        author: { id: "me", name: "Daniel Ameh", username: "danielameh", isVerified: false, avatarUrl: null, initials: "DA" },
         likeCount: 0,
         likedByMe: false,
         savedByMe: false,
@@ -95,7 +103,7 @@ vi.mock("@/features/community/communityApi", () => ({
         userId: "me",
         imageUrl: "https://example.com/story.jpg",
         caption: "",
-        author: { id: "me", name: "Daniel Ameh", avatarUrl: null, initials: "DA" },
+        author: { id: "me", name: "Daniel Ameh", username: "danielameh", isVerified: false, avatarUrl: null, initials: "DA" },
       },
     ],
     people: [],
@@ -103,8 +111,8 @@ vi.mock("@/features/community/communityApi", () => ({
     circles: [],
     conversations: [],
     allPeople: [
-      { id: "me", name: "Daniel Ameh", avatarUrl: null, initials: "DA" },
-      { id: "grace", name: "Grace Ade", avatarUrl: null, initials: "GA" },
+      { id: "me", name: "Daniel Ameh", username: "danielameh", isVerified: false, avatarUrl: null, initials: "DA" },
+      { id: "grace", name: "Grace Ade", username: "graceade", isVerified: false, avatarUrl: null, initials: "GA" },
     ],
     publicFriendships: [{ requesterId: "me", addresseeId: "grace" }],
     followingIds: ["grace"],
@@ -152,6 +160,8 @@ describe("ProfilePage public preview", () => {
     renderProfile();
     expect((await screen.findAllByRole("heading", { name: "Daniel Ameh" })).length).toBeGreaterThan(0);
     expect(screen.getByText("Mother").className).toContain("text-center");
+    expect(screen.getByText("@danielameh")).toBeTruthy();
+    expect(screen.queryByLabelText("Verified official account")).toBeNull();
     expect(screen.getAllByRole("heading", { name: "Daniel Ameh" }).some((heading) => heading.className.includes("text-center"))).toBe(true);
     expect(screen.getByText("Mother").parentElement?.className).toContain("text-center");
     expect(screen.getByRole("button", { name: "Update cover photo" }).className).toContain("h-10");
@@ -253,5 +263,18 @@ describe("ProfilePage public preview", () => {
     window.history.back();
     await waitFor(() => expect(screen.queryByText("This content on your profile is public to joined mothers.")).toBeNull());
     expect(screen.getByRole("button", { name: "Profile menu" })).toBeTruthy();
+  });
+});
+
+
+describe("ProfilePage username edit", () => {
+  it("shows username locked for 30 days with next change date", async () => {
+    renderProfile();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
+    const username = await screen.findByLabelText("Username") as HTMLInputElement;
+    expect(username.value).toBe("danielameh");
+    expect(username.disabled).toBe(true);
+    expect(screen.getByText(/Username can be changed once every 30 days/)).toBeTruthy();
+    expect(screen.getByText(/Your username is locked until/)).toBeTruthy();
   });
 });

@@ -60,6 +60,7 @@ import {
   initialsFor,
   isMissingBackendError,
   cacheCommunityForSession,
+  checkUsernameAvailability,
   communityQueryKey,
   loadCommunity,
   loadCommunityAdminStatus,
@@ -77,7 +78,17 @@ import { PictureViewer, PostImage, savePhotoToPhone, useCommunityBackClose } fro
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "@/features/community/CreatePost";
 import { CoverPictureButton, ProfilePictureButton } from "@/features/community/ProfilePictureEditor";
 import { buildPhotoAlbums, SocialProfile, type CommunityPhoto } from "@/features/community/SocialProfile";
+import { NameWithBadge } from "@/features/community/Identity";
 import { FacebookTimestamp, POST_SECTION_CLASS } from "@/features/community/timestamp";
+import { UsernameField, type UsernameAvailability } from "@/features/community/UsernameField";
+import {
+  formatUsernameChangeDate,
+  normalizeUsername,
+  suggestUsername,
+  usernameChangeLocked,
+  validateDisplayName,
+  validateUsername,
+} from "@/features/community/username";
 import { AdminPanel } from "./AdminPanel";
 
 import { LIFE_STAGES, detailsUpdate } from "./details";
@@ -242,6 +253,7 @@ export function ProfilePage() {
     avatarUrl: publicData?.avatar_url,
     coverUrl: publicData?.cover_url,
     authorName: profileName,
+    authorVerified: publicData?.is_verified,
     own: true,
   });
   const previewPhotoAlbums = buildPhotoAlbums({
@@ -250,6 +262,7 @@ export function ProfilePage() {
     avatarUrl: publicData?.avatar_url,
     coverUrl: publicData?.cover_url,
     authorName: profileName,
+    authorVerified: publicData?.is_verified,
     own: false,
   });
   const counts = {
@@ -355,7 +368,7 @@ export function ProfilePage() {
           {avatar}
           <div className="min-w-0 flex-1">
             <p className="truncate text-[15px] font-extrabold">
-              {profileName}
+              <NameWithBadge name={profileName} isVerified={publicData?.is_verified} />
               {post.kind === "profile_picture" && <span className="font-semibold"> updated profile picture</span>}
               {post.kind === "cover_photo" && <span className="font-semibold"> updated cover photo</span>}
               {post.kind === "life_event" && post.lifeEvent && <span className="font-semibold"> · Life event: {post.lifeEvent}</span>}
@@ -407,6 +420,7 @@ export function ProfilePage() {
               id: `post-${post.id}`,
               url: post.imageUrl!,
               authorName: profileName,
+              authorVerified: publicData?.is_verified,
               caption: post.body,
               kind: post.kind === "profile_picture" ? "profile" : post.kind === "cover_photo" ? "cover" : "upload",
               postId: post.id,
@@ -432,6 +446,8 @@ export function ProfilePage() {
       <main>
         <SocialProfile
           name={profileName}
+          username={publicData.username}
+          isVerified={publicData.is_verified}
           initials={initialsFor(profileName)}
           avatarUrl={publicData.avatar_url}
           coverUrl={publicData.cover_url}
@@ -456,6 +472,7 @@ export function ProfilePage() {
           <PictureViewer
             src={viewerPhoto.url}
             authorName={viewerPhoto.authorName}
+            authorVerified={viewerPhoto.authorVerified}
             caption={viewerPhoto.caption}
             likeCount={viewerPhoto.likeCount}
             liked={viewerPhoto.liked}
@@ -533,6 +550,8 @@ export function ProfilePage() {
       {notice && <p role="status" className="mx-4 mt-3 rounded-full bg-[#fff3ec] px-3 py-2 text-center text-sm font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{notice}</p>}
       <SocialProfile
         name={profileName}
+        username={publicData?.username}
+        isVerified={publicData?.is_verified}
         initials={initialsFor(profileName)}
         avatarUrl={publicData?.avatar_url ?? null}
         coverUrl={publicData?.cover_url}
@@ -602,6 +621,7 @@ export function ProfilePage() {
             <div className="mt-3 divide-y divide-black/10 dark:divide-white/15">
               <ProfileMenuRow icon={<Eye className="h-5 w-5" aria-hidden />} label="View as public" onClick={() => {
                 if (!publicData?.community_consent_at) { setNotice("Join Community first. Until then, other mothers cannot see a public profile for you."); setView("profile"); return; }
+                if (publicData.username_ready && !publicData.username) { setNotice("Finish your username in Community first, then View as public will show it."); setView("profile"); return; }
                 setView("preview");
               }} />
               <ProfileMenuRow icon={<Bookmark className="h-5 w-5" aria-hidden />} label="Saved posts" onClick={() => void navigate({ to: "/community", search: { view: "saved" } })} />
@@ -631,6 +651,7 @@ export function ProfilePage() {
         <PictureViewer
           src={viewerPhoto.url}
           authorName={viewerPhoto.authorName}
+          authorVerified={viewerPhoto.authorVerified}
           caption={viewerPhoto.caption}
           likeCount={viewerPhoto.likeCount}
           liked={viewerPhoto.liked}
@@ -646,6 +667,7 @@ export function ProfilePage() {
       {composerOpen && (
         <FullCreatePostPage
           name={profileName}
+          isVerified={publicData?.is_verified}
           avatar={avatar}
           busy={busy}
           initialLifeEvent={composerLifeEvent}
@@ -887,24 +909,46 @@ function EditPublicProfile({
   onSaved: () => Promise<void>;
 }) {
   const [name, setName] = useState(profile?.display_name ?? fallbackName);
+  const [username, setUsername] = useState(
+    profile?.username ?? (profile?.community_consent_at ? suggestUsername(profile.display_name ?? fallbackName) : ""),
+  );
+  const [usernameStatus, setUsernameStatus] = useState<"idle" | "checking" | UsernameAvailability>("idle");
   const [bio, setBio] = useState(profile?.bio ?? "");
   const [location, setLocation] = useState(profile?.location ?? "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   useCommunityBackClose(true, onClose);
 
+  const joined = Boolean(profile?.community_consent_at);
+  const usernameReady = profile?.username_ready !== false;
+  const locked = Boolean(profile?.username && usernameChangeLocked(profile.username_changed_at));
+  const nextChange = formatUsernameChangeDate(profile?.username_changed_at);
+  const nameError = name ? validateDisplayName(name) : null;
+  const usernameError = username ? validateUsername(username) : joined ? "Choose a username." : null;
+  const usernameBlocked =
+    usernameStatus === "checking" ||
+    usernameStatus === "taken" ||
+    usernameStatus === "reserved" ||
+    usernameStatus === "invalid";
+
   async function save() {
     if (backendMissing) { setMessage("Community database is not ready yet."); return; }
+    if (nameError) { setMessage(nameError); return; }
+    if (usernameReady && usernameError) { setMessage(usernameError); return; }
+    if (usernameBlocked) { setMessage("Please choose an available username."); return; }
     setSaving(true); setMessage("");
     try {
       await savePublicProfile(userId, {
         display_name: name.trim() || fallbackName || "Mamagist mother",
+        ...(usernameReady && (joined || username)
+          ? { username: normalizeUsername(username) || null }
+          : {}),
         bio: bio.trim() || null,
         location: location.trim() || null,
       });
       await onSaved();
-    } catch {
-      setMessage("Could not save. Please try again.");
+    } catch (error) {
+      setMessage(error instanceof Error && error.message ? error.message : "Could not save. Please try again.");
     } finally { setSaving(false); }
   }
 
@@ -915,11 +959,35 @@ function EditPublicProfile({
           <button type="button" aria-label="Back from edit profile" onClick={onClose} className="grid h-11 w-11 place-items-center"><ArrowLeft className="h-6 w-6" aria-hidden /></button>
           <h2 className="text-xl font-black">Edit profile</h2>
         </div>
-        <p className="mt-2 text-sm font-bold text-black/60 dark:text-white/60">Name, profile picture, cover photo, bio and location show in Community. Bio and location show only if you add them.</p>
+        <p className="mt-2 text-sm font-bold text-black/60 dark:text-white/60">Name, username, profile picture, cover photo, bio and location show in Community. Bio and location show only if you add them.</p>
         <div className="mt-5 space-y-4">
           <FormField id="communityName" label="Name other mothers will see">
             <TextInput id="communityName" value={name} onChange={(e) => setName(e.target.value)} />
           </FormField>
+          {nameError && <p role="alert" className="text-sm font-bold text-[#7b1e2b]">{nameError}</p>}
+          <UsernameField
+            id="communityUsername"
+            value={username}
+            currentUsername={profile?.username}
+            checkAvailability={checkUsernameAvailability}
+            onStatusChange={setUsernameStatus}
+            onChange={(value) => setUsername(normalizeUsername(value))}
+            disabled={!usernameReady || locked}
+            helper={
+              !usernameReady
+                ? "Username will be ready after the Community database update."
+                : locked && nextChange
+                  ? `Username can be changed once every 30 days. Next change is ${nextChange}.`
+                  : joined
+                    ? "Username can be changed once every 30 days."
+                    : "You can choose it now or when you join Community."
+            }
+          />
+          {locked && nextChange && (
+            <p className="text-sm font-bold text-black/60 dark:text-white/65">
+              Your username is locked until {nextChange}.
+            </p>
+          )}
           <FormField id="communityBio" label="Bio (optional)">
             <TextInput id="communityBio" value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Tell mothers a little about you" />
           </FormField>
@@ -927,7 +995,7 @@ function EditPublicProfile({
             <TextInput id="communityLocation" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Only if you want people to see it" />
           </FormField>
           {message && <p role="alert" className="font-bold text-[#7b1e2b]">{message}</p>}
-          <PrimaryButton type="button" disabled={saving} onClick={() => void save()}>{saving ? "Saving..." : "Save profile"}</PrimaryButton>
+          <PrimaryButton type="button" disabled={saving || Boolean(nameError) || (usernameReady && Boolean(usernameError)) || usernameBlocked} onClick={() => void save()}>{saving ? "Saving..." : "Save profile"}</PrimaryButton>
           <OutlineButton type="button" disabled={saving} onClick={onClose}>Cancel</OutlineButton>
         </div>
       </div>

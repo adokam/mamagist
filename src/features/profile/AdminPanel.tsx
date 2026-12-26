@@ -10,6 +10,7 @@ import {
   type CommunityReport,
 } from "@/features/community/communityApi";
 import { FacebookTimestamp } from "@/features/community/timestamp";
+import { NameWithBadge } from "@/features/community/Identity";
 
 export function AdminPanel() {
   const [counts, setCounts] = useState<CommunityAdminCounts>();
@@ -136,11 +137,11 @@ export function AdminPanel() {
                 <strong>Reason:</strong> {report.reason}
               </p>
               <p className="mt-2 text-sm text-foreground">
-                <strong>Reporter:</strong> {report.reporter.name}
+                <strong>Reporter:</strong> <NameWithBadge name={report.reporter.name} isVerified={report.reporter.isVerified} />{report.reporter.username ? ` @${report.reporter.username}` : ""}
               </p>
               {report.reportedUser && (
                 <p className="mt-1 text-sm text-foreground">
-                  <strong>Reported:</strong> {report.reportedUser.name}
+                  <strong>Reported:</strong> <NameWithBadge name={report.reportedUser.name} isVerified={report.reportedUser.isVerified} />{report.reportedUser.username ? ` @${report.reportedUser.username}` : ""}
                   {report.reportedUserBlocked ? " · blocked from Community" : ""}
                 </p>
               )}
