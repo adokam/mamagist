@@ -44,10 +44,10 @@ import {
   type ShareChoice,
   type StoryViewerItem,
 } from "./PostMedia";
-import { CommunityConsent, RealCommunityPage } from "./RealCommunityPage";
+import { CommunityConsent, RealCommunityPage, type CommunityInitialView } from "./RealCommunityPage";
 
 type Tab = "home" | "friends" | "circles" | "chat" | "profile";
-type PictureKind = "profile" | "post" | "story" | "circle";
+type PictureKind = "post" | "story" | "circle";
 
 type Post = {
   id: number;
@@ -168,14 +168,14 @@ function Avatar({
   );
 }
 
-function DemoCommunityPage() {
+function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("home");
   const [notice, setNotice] = useState("Demo preview. Sample mothers only, not real posts yet.");
   const [posts, setPosts] = useState(INITIAL_POSTS);
   const [liked, setLiked] = useState<Record<number, boolean>>({});
   const [saved, setSaved] = useState<Record<number, boolean>>({});
-  const [showSaved, setShowSaved] = useState(false);
+  const [showSaved, setShowSaved] = useState(initialView === "saved");
   const [menuPostId, setMenuPostId] = useState<number>();
   const [viewerPostId, setViewerPostId] = useState<number>();
   const [storyIndex, setStoryIndex] = useState<number>();
@@ -194,12 +194,11 @@ function DemoCommunityPage() {
   const [chatMessages, setChatMessages] = useState<Record<string, string[]>>({});
   const [composerOpen, setComposerOpen] = useState(false);
   const [postText, setPostText] = useState("");
-  const [profilePicture, setProfilePicture] = useState<string>();
+  const [profilePicture] = useState<string>();
   const [postPicture, setPostPicture] = useState<string>();
   const [storyPicture, setStoryPicture] = useState<string>();
   const [circlePictures, setCirclePictures] = useState<Record<string, string>>({});
   const pictureUrls = useRef(new Set<string>());
-  const profileInput = useRef<HTMLInputElement>(null);
   const postInput = useRef<HTMLInputElement>(null);
   const storyInput = useRef<HTMLInputElement>(null);
   const circleInput = useRef<HTMLInputElement>(null);
@@ -236,11 +235,11 @@ function DemoCommunityPage() {
   useCommunityBackClose(Boolean(selectedDemoName), () => setSelectedDemoName(undefined));
   useCommunityBackClose(Boolean(openChat), () => setOpenChat(undefined));
   const tabs = [
-    { id: "home" as Tab, label: "Home", Icon: House },
-    { id: "friends" as Tab, label: "Friends", Icon: Users },
-    { id: "circles" as Tab, label: "Circles", Icon: UsersRound },
-    { id: "chat" as Tab, label: "Chat", Icon: MessageCircle },
-    { id: "profile" as Tab, label: "Profile", Icon: User },
+    { id: "home" as Tab, label: "Home", Icon: House, badge: 0 },
+    { id: "friends" as Tab, label: "Friends", Icon: Users, badge: requests.length },
+    { id: "circles" as Tab, label: "Circles", Icon: UsersRound, badge: 0 },
+    { id: "chat" as Tab, label: "Chat", Icon: MessageCircle, badge: CHATS.length },
+    { id: "profile" as Tab, label: "Profile", Icon: User, badge: 0 },
   ];
 
   function demo(message: string) {
@@ -297,7 +296,6 @@ function DemoCommunityPage() {
     }
     const url = URL.createObjectURL(file);
     pictureUrls.current.add(url);
-    if (kind === "profile") setProfilePicture(url);
     if (kind === "post") {
       setPostPicture(url);
       setComposerOpen(true);
@@ -410,14 +408,6 @@ function DemoCommunityPage() {
   return (
     <main className="min-h-screen bg-white text-black dark:bg-black dark:text-white">
       <input
-        ref={profileInput}
-        type="file"
-        accept="image/*"
-        aria-label="Profile picture file"
-        className="hidden"
-        onChange={(event) => pickPicture("profile", event)}
-      />
-      <input
         ref={postInput}
         type="file"
         accept="image/*"
@@ -450,17 +440,6 @@ function DemoCommunityPage() {
           </h1>
           <button
             type="button"
-            aria-label="Saved posts"
-            onClick={() => {
-              setTab("home");
-              setSelectedDemoName(undefined); setShowSaved((old) => !old);
-            }}
-            className="grid h-10 w-10 place-items-center text-[#7b1e2b]"
-          >
-            <Bookmark className="h-6 w-6" fill={showSaved ? WINE : "none"} aria-hidden />
-          </button>
-          <button
-            type="button"
             aria-label="Notifications"
             onClick={() => demo("Notifications will come with the real community. This is a demo.")}
             className="grid h-10 w-10 place-items-center text-[#7b1e2b]"
@@ -473,17 +452,17 @@ function DemoCommunityPage() {
           aria-label="Community"
           className="mt-2 grid grid-cols-5 border-b border-black/10 dark:border-white/15"
         >
-          {tabs.map(({ id, label, Icon }) => (
+          {tabs.map(({ id, label, Icon, badge }) => (
             <button
               key={id}
               type="button"
-              aria-label={label}
+              aria-label={badge ? `${label}, ${badge} unread` : label}
               aria-current={tab === id ? "page" : undefined}
               onClick={() => {
                 if (id === "profile") void navigate({ to: "/profile" });
                 else { setSelectedDemoName(undefined); setTab(id); setShowSaved(false); }
               }}
-              className={`flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] ${
+              className={`relative flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] ${
                 tab === id
                   ? "border-[#7b1e2b] text-[#7b1e2b]"
                   : "border-transparent text-black dark:text-white"
@@ -495,6 +474,7 @@ function DemoCommunityPage() {
                 fill={id === "home" && tab === id ? WINE : "none"}
                 aria-hidden
               />
+              {badge > 0 && <span className="absolute top-0.5 right-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[10px] leading-none font-black text-white">{badge}</span>}
               <span className="text-[10px] leading-none font-bold">{label}</span>
             </button>
           ))}
@@ -674,8 +654,8 @@ function DemoCommunityPage() {
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                aria-label="Choose your profile picture"
-                onClick={() => profileInput.current?.click()}
+                aria-label="Open your profile"
+                onClick={() => void navigate({ to: "/profile" })}
               >
                 <Avatar initials="M" imageUrl={profilePicture} />
               </button>
@@ -756,28 +736,20 @@ function DemoCommunityPage() {
               <div className="relative h-40 w-[104px] shrink-0 snap-start overflow-hidden rounded-2xl bg-gradient-to-b from-[#ffd3c0] via-[#ffe7d9] to-[#fff8f2] text-left text-black dark:from-[#4a1720] dark:via-[#2b1116] dark:to-[#171717] dark:text-white">
                 <button
                   type="button"
-                  aria-label={storyPicture ? "Open your story" : "Create Story"}
-                  onClick={() => (storyPicture ? setStoryIndex(0) : storyInput.current?.click())}
+                  aria-label="Create Story"
+                  onClick={() => storyInput.current?.click()}
                   className="absolute inset-0 text-left"
                 >
-                  {storyPicture ? (
-                    <img
-                      src={storyPicture}
-                      alt="Your chosen story picture preview"
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
-                  ) : (
-                    <span className="absolute inset-x-0 top-0 grid h-[104px] place-items-center">
-                      <Avatar initials="M" imageUrl={profilePicture} size="h-14 w-14 text-lg" />
-                    </span>
-                  )}
+                  <span className="absolute inset-x-0 top-0 grid h-[104px] place-items-center">
+                    <Avatar initials="M" imageUrl={profilePicture} size="h-14 w-14 text-lg" />
+                  </span>
                   <span className="absolute inset-x-0 bottom-0 bg-[#fff8f2]/95 px-1 pt-4 pb-2 text-center text-[13px] font-extrabold text-black">
-                    {storyPicture ? "Your Story" : "Create Story"}
+                    Create Story
                   </span>
                 </button>
                 <button
                   type="button"
-                  aria-label="Add to your story"
+                  aria-label="Add a story"
                   onClick={() => storyInput.current?.click()}
                   className="absolute top-[88px] left-1/2 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full bg-[#7b1e2b] text-white ring-4 ring-white dark:ring-black"
                 >
@@ -785,6 +757,17 @@ function DemoCommunityPage() {
                 </button>
               </div>
 
+              {storyPicture && (
+                <div className="relative h-40 w-[104px] shrink-0 snap-start overflow-hidden rounded-2xl bg-black text-left text-white">
+                  <button type="button" aria-label="Open your story" onClick={() => setStoryIndex(0)} className="absolute inset-0 text-left">
+                    <img src={storyPicture} alt="Your chosen story picture preview" className="absolute inset-0 h-full w-full object-cover" />
+                    <span className="absolute right-2 bottom-2 left-2 truncate text-sm font-extrabold">Your Story</span>
+                  </button>
+                  <button type="button" aria-label="Add another story" onClick={() => storyInput.current?.click()} className="absolute right-2 bottom-9 grid h-8 w-8 place-items-center rounded-full bg-[#7b1e2b] text-white ring-2 ring-white">
+                    <Plus className="h-5 w-5" aria-hidden />
+                  </button>
+                </div>
+              )}
               {STORIES.map((story) => (
                 <button
                   key={story.name}
@@ -860,7 +843,7 @@ function DemoCommunityPage() {
                   </div>
                   {menuPostId === post.id && (
                     <div className="absolute top-12 right-4 z-20 w-56 overflow-hidden rounded-2xl border border-black/10 bg-white shadow-xl dark:border-white/15 dark:bg-[#171717]">
-                      <button type="button" onClick={() => { setSaved((old) => ({ ...old, [post.id]: !old[post.id] })); setMenuPostId(undefined); demo(saved[post.id] ? "Removed from Saved." : "Saved in this demo. Open the bookmark to see it."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Bookmark className="h-5 w-5" aria-hidden />{saved[post.id] ? "Remove from Saved" : "Save post"}</button>
+                      <button type="button" onClick={() => { setSaved((old) => ({ ...old, [post.id]: !old[post.id] })); setMenuPostId(undefined); demo(saved[post.id] ? "Removed from Saved." : "Saved in this demo. Find Saved posts on your Profile."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Bookmark className="h-5 w-5" aria-hidden />{saved[post.id] ? "Remove from Saved" : "Save post"}</button>
                       <button type="button" aria-label="Share post" onClick={() => { setMenuPostId(undefined); setSharePostId(post.id); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Share2 className="h-5 w-5" aria-hidden />Share</button>
                       {post.name !== "You" && <>
                         <button type="button" onClick={() => { setHiddenPosts((old) => ({ ...old, [post.id]: !old[post.id] })); setMenuPostId(undefined); demo(hiddenPosts[post.id] ? "Post is back in your demo feed." : "Post hidden from your demo feed."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold">{hiddenPosts[post.id] ? <Eye className="h-5 w-5" aria-hidden /> : <EyeOff className="h-5 w-5" aria-hidden />}{hiddenPosts[post.id] ? "Unhide this post" : "Hide this post"}</button>
@@ -1235,6 +1218,10 @@ function DemoCommunityPage() {
 
 export function CommunityPage() {
   const { user, loading } = useAuth();
+  const [initialView] = useState<CommunityInitialView | undefined>(() => {
+    const view = new URLSearchParams(window.location.search).get("view");
+    return view === "saved" || view === "reports" ? view : undefined;
+  });
   const [state, setState] = useState<CommunityLoad>();
   const reload = useCallback(async () => {
     if (!user) {
@@ -1259,7 +1246,7 @@ export function CommunityPage() {
     return <CommunityConsent userId={user.id} me={state.me} onJoined={reload} />;
   }
   if (state.mode === "real" && user) {
-    return <RealCommunityPage userId={user.id} data={state} reload={reload} />;
+    return <RealCommunityPage userId={user.id} data={state} reload={reload} initialView={initialView} />;
   }
-  return <DemoCommunityPage />;
+  return <DemoCommunityPage initialView={initialView} />;
 }

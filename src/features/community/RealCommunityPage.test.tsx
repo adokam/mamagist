@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
+  actOnCommunityReport: vi.fn(async () => undefined),
   addComment: vi.fn(async () => undefined),
   answerFriendRequest: vi.fn(async () => undefined),
   blockUser: vi.fn(async () => undefined),
@@ -22,6 +23,13 @@ const api = vi.hoisted(() => ({
   joinCircle: vi.fn(async () => undefined),
   joinCommunity: vi.fn(async () => undefined),
   leaveCircle: vi.fn(async () => undefined),
+  loadCommunityReports: vi.fn(async () => [{
+    id: "report-1", reason: "Bad words", status: "open", createdAt: new Date().toISOString(),
+    reporter: { id: "grace", name: "Grace Ade", avatarUrl: null, initials: "GA" },
+    reportedUser: { id: "blessing", name: "Blessing E.", avatarUrl: null, initials: "BE" },
+    postId: "post-blessing", postBody: "Fresh food ideas for little ones.", postImageUrl: null,
+    commentId: null, commentBody: null, contentHidden: false, reportedUserBlocked: false, resolutionNote: null,
+  }]),
   loadPublicProfile: vi.fn(async () => ({
     id: "blessing",
     display_name: "Blessing E.",
@@ -30,6 +38,7 @@ const api = vi.hoisted(() => ({
     location: "Abuja",
     community_consent_at: "2026-12-25T00:00:00Z",
   })),
+  markConversationRead: vi.fn(async () => undefined),
   markNotificationsRead: vi.fn(async () => undefined),
   removeFriendship: vi.fn(async () => undefined),
   reportContent: vi.fn(async () => undefined),
@@ -136,6 +145,7 @@ const data: CommunityData = {
   followingIds: ["blessing"],
   hiddenPostIds: [],
   notifications: [],
+  isAdmin: false,
 };
 
 describe("RealCommunityPage", () => {
@@ -156,11 +166,46 @@ describe("RealCommunityPage", () => {
     expect(api.sendFriendRequest).toHaveBeenCalledWith("me", "blessing");
   });
 
-  it("tap own Community picture opens picture update", () => {
+  it("composer avatar opens own public profile and header has no banner or saved bookmark", async () => {
     render(<RealCommunityPage userId="me" data={data} reload={vi.fn(async () => undefined)} />);
-    fireEvent.click(screen.getByRole("button", { name: "Update your Community profile picture" }));
-    expect(screen.getByRole("dialog", { name: "Update profile picture" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Choose picture/ })).toBeTruthy();
+    expect(screen.queryByText(/Real community/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Saved posts" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Create Story" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open your story" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add another story" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open your public profile" }));
+    expect(await screen.findByRole("heading", { name: "Daniel Ameh" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Edit profile/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Saved posts/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Photos" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Friends" })).toBeTruthy();
+    expect(screen.getByText("My first post.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Add friend/ })).toBeNull();
+  });
+
+  it("shows red count badges for requests unread chats and notifications", () => {
+    const badgeData: CommunityData = {
+      ...data,
+      friendships: [...data.friendships, { id: "request-1", requesterId: "blessing", addresseeId: "me", status: "pending", person: blessing }],
+      conversations: [{ id: "chat-1", person: grace, messages: [], updatedAt: new Date().toISOString(), unreadCount: 3 }],
+      notifications: [{ id: "note-1", kind: "post_like", body: "liked your post", actor: blessing, readAt: null, createdAt: new Date().toISOString() }],
+    };
+    render(<RealCommunityPage userId="me" data={badgeData} reload={vi.fn(async () => undefined)} />);
+    expect(screen.getByRole("button", { name: "Friends, 1 friend requests" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Chat, 3 unread chats" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Notifications, 1 unread" })).toBeTruthy();
+    expect(screen.getByLabelText("1 friend requests").className).toContain("bg-red-600");
+    expect(screen.getByLabelText("3 unread chats").className).toContain("bg-red-600");
+    expect(screen.getByLabelText("1 unread notifications").className).toContain("bg-red-600");
+  });
+
+  it("admin can open reports and hide reported content", async () => {
+    render(<RealCommunityPage userId="me" data={{ ...data, isAdmin: true }} reload={vi.fn(async () => undefined)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Community reports" }));
+    expect(await screen.findByText(/Bad words/)).toBeTruthy();
+    expect(screen.getByText(/Reporter:/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Hide content/ }));
+    expect(api.actOnCommunityReport).toHaveBeenCalledWith("report-1", "hide_content");
   });
 
   it("three dot menu hides unfollows and edits own post", async () => {

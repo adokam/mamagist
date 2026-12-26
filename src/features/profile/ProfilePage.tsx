@@ -48,6 +48,7 @@ import {
   initialsFor,
   isMissingBackendError,
   loadCommunity,
+  loadCommunityAdminStatus,
   loadOwnPublicProfile,
   savePublicProfile,
   type CommunityData,
@@ -105,6 +106,15 @@ export function ProfilePage() {
           state: null,
         }
       );
+    },
+  });
+
+  const communityAdmin = useQuery({
+    queryKey: ["community-admin", userId],
+    enabled: Boolean(userId),
+    queryFn: async () => {
+      try { return await loadCommunityAdminStatus(); }
+      catch { return false; }
     },
   });
 
@@ -281,6 +291,7 @@ export function ProfilePage() {
           <LineCard>
             <Link
               to="/community"
+              search={{ view: "saved" }}
               className="flex items-center gap-3 border-b border-line py-3 first:pt-0 last:border-b-0 last:pb-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface text-foreground">
@@ -289,6 +300,19 @@ export function ProfilePage() {
               <span className="min-w-0 flex-1 text-base font-bold text-foreground">Saved posts</span>
               <ChevronRight className="h-6 w-6 shrink-0 text-foreground" aria-hidden />
             </Link>
+            {communityAdmin.data && (
+              <Link
+                to="/community"
+                search={{ view: "reports" }}
+                className="flex items-center gap-3 border-b border-line py-3 last:border-b-0 last:pb-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface text-foreground">
+                  <ShieldCheck className="h-5 w-5" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1 text-base font-bold text-foreground">Community reports</span>
+                <ChevronRight className="h-6 w-6 shrink-0 text-foreground" aria-hidden />
+              </Link>
+            )}
             <LinkRow
               to="/settings"
               icon={<Settings className="h-5 w-5" aria-hidden />}

@@ -43,7 +43,7 @@ describe("CommunityPage demo fallback", () => {
   it("shows mock friend requests and people you may know", async () => {
     render(<CommunityPage />);
     await screen.findByRole("heading", { name: "Mamagist" });
-    fireEvent.click(screen.getByRole("button", { name: "Friends" }));
+    fireEvent.click(screen.getByRole("button", { name: "Friends, 2 unread" }));
     expect(screen.getByRole("heading", { name: "Friend Requests" })).toBeTruthy();
     expect(screen.getByText("Nneka James")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "People you may know" })).toBeTruthy();
@@ -82,10 +82,7 @@ describe("CommunityPage demo fallback", () => {
     expect(screen.getByAltText("Your chosen story picture preview")).toBeTruthy();
     expect(screen.getByText("Your Story")).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Profile picture file"), {
-      target: { files: [file] },
-    });
-    expect(screen.getByText(/nothing was uploaded/)).toBeTruthy();
+    expect(screen.queryByLabelText("Profile picture file")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Circles" }));
     fireEvent.click(screen.getByRole("button", { name: "Choose Mother Support circle picture" }));
@@ -102,7 +99,7 @@ describe("CommunityPage tabs", () => {
     await screen.findByRole("heading", { name: "Mamagist" });
     fireEvent.click(screen.getByRole("button", { name: "Circles" }));
     expect(screen.getByRole("heading", { name: "Circles" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chat, 3 unread" }));
     fireEvent.click(screen.getByRole("button", { name: "Open chat with Chiamaka O." }));
     expect(screen.getByLabelText("Conversation with Chiamaka O.")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Message Chiamaka O."), {
@@ -128,8 +125,8 @@ describe("CommunityPage tabs", () => {
     expect(screen.getByRole("button", { name: "Report" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Block Chiamaka O." })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save post" }));
-    fireEvent.click(screen.getByRole("button", { name: "Saved posts" }));
-    expect(screen.getByRole("heading", { name: "Saved posts" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Saved posts" })).toBeNull();
+    expect(screen.getByText(/Find Saved posts on your Profile/)).toBeTruthy();
     expect(screen.getByText(/Any tips for soothing/)).toBeTruthy();
     expect(screen.queryByText(/Mom of|First-time mom/)).toBeNull();
   });

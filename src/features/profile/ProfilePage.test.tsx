@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to, ...props }: { children: ReactNode; to: string }) => (
+  Link: ({ children, to, search: _search, ...props }: { children: ReactNode; to: string; search?: unknown }) => (
     <a href={to} {...props}>
       {children}
     </a>
@@ -109,7 +109,9 @@ vi.mock("@/features/community/communityApi", () => ({
     followingIds: [],
     hiddenPostIds: [],
     notifications: [],
+    isAdmin: false,
   })),
+  loadCommunityAdminStatus: vi.fn(async () => false),
   savePublicProfile: vi.fn(async () => undefined),
   uploadCommunityPicture: vi.fn(async () => "https://example.com/upload.jpg"),
   deleteCommunityPicture: vi.fn(async () => undefined),

@@ -80,6 +80,7 @@ export type CommunityConversation = {
   person: Person;
   messages: CommunityMessage[];
   updatedAt: string;
+  unreadCount: number;
 };
 export type CommunityNotification = {
   id: string;
@@ -103,6 +104,24 @@ export type CommunityData = {
   followingIds: string[];
   hiddenPostIds: string[];
   notifications: CommunityNotification[];
+  isAdmin: boolean;
+};
+
+export type CommunityReport = {
+  id: string;
+  reason: string;
+  status: string;
+  createdAt: string;
+  reporter: Person;
+  reportedUser: Person | null;
+  postId: string | null;
+  postBody: string | null;
+  postImageUrl: string | null;
+  commentId: string | null;
+  commentBody: string | null;
+  contentHidden: boolean;
+  reportedUserBlocked: boolean;
+  resolutionNote: string | null;
 };
 export type CommunityLoad =
   | CommunityData
@@ -358,7 +377,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
         q.select("*").order("updated_at", { ascending: false }).limit(50),
       ),
       rows("social_conversation_members", (q) =>
-        q.select("conversation_id, user_id").limit(500),
+        q.select("conversation_id, user_id, last_read_at").limit(500),
       ),
       rows("social_messages", (q) =>
         q.select("*").order("created_at", { ascending: true }).limit(1000),
@@ -439,20 +458,30 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
         (member) => text(member.conversation_id) === id && text(member.user_id) !== userId,
       );
       if (!other || blocked.has(text(other.user_id))) return [];
+      const mine = conversationMemberRows.find(
+        (member) => text(member.conversation_id) === id && text(member.user_id) === userId,
+      );
+      const lastReadAt = nullableText(mine?.last_read_at);
+      const messages = messageRows
+        .filter((message) => text(message.conversation_id) === id)
+        .map((message) => ({
+          id: text(message.id),
+          conversationId: id,
+          senderId: text(message.sender_id),
+          body: text(message.body),
+          createdAt: text(message.created_at),
+        }));
       return [
         {
           id,
           person: person(text(other.user_id)),
           updatedAt: text(row.updated_at),
-          messages: messageRows
-            .filter((message) => text(message.conversation_id) === id)
-            .map((message) => ({
-              id: text(message.id),
-              conversationId: id,
-              senderId: text(message.sender_id),
-              body: text(message.body),
-              createdAt: text(message.created_at),
-            })),
+          messages,
+          unreadCount: messages.filter(
+            (message) =>
+              message.senderId !== userId &&
+              (!lastReadAt || message.createdAt > lastReadAt),
+          ).length,
         },
       ];
     });
@@ -494,6 +523,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
         .filter((row) => text(row.follower_id) === userId)
         .map((row) => text(row.following_id)),
       hiddenPostIds,
+      isAdmin: await loadCommunityAdminStatus(),
       notifications: notificationRows.map((row) => ({
         id: text(row.id),
         kind: text(row.kind),
@@ -596,3 +626,65 @@ export const unhidePost = (userId: string, postId: string) =>
   must(db.from("social_hidden_posts").delete().eq("user_id", userId).eq("post_id", postId));
 export const editPost = (postId: string, body: string) =>
   must(db.from("social_posts").update({ body: body.trim() }).eq("id", postId));
+
+
+export async function loadCommunityAdminStatus(): Promise<boolean> {
+  const { data, error } = await db.rpc("social_is_community_admin");
+  if (error) {
+    if (isMissingBackendError(error)) return false;
+    throw error;
+  }
+  return data === true;
+}
+
+export async function loadCommunityReports(): Promise<CommunityReport[]> {
+  const { data, error } = await db.rpc("social_admin_reports");
+  if (error) throw error;
+  return (Array.isArray(data) ? data : []).map((raw) => {
+    const row = raw as Row;
+    const personFor = (prefix: string): Person => ({
+      id: text(row[`${prefix}_id`]),
+      name: text(row[`${prefix}_name`]) || "Mamagist mother",
+      avatarUrl: nullableText(row[`${prefix}_avatar_url`]),
+      initials: initialsFor(text(row[`${prefix}_name`]) || "Mamagist mother"),
+    });
+    return {
+      id: text(row.id),
+      reason: text(row.reason),
+      status: text(row.status),
+      createdAt: text(row.created_at),
+      reporter: personFor("reporter"),
+      reportedUser: row.reported_user_id ? personFor("reported_user") : null,
+      postId: nullableText(row.post_id),
+      postBody: nullableText(row.post_body),
+      postImageUrl: nullableText(row.post_image_url),
+      commentId: nullableText(row.comment_id),
+      commentBody: nullableText(row.comment_body),
+      contentHidden: row.content_hidden === true,
+      reportedUserBlocked: row.reported_user_blocked === true,
+      resolutionNote: nullableText(row.resolution_note),
+    };
+  });
+}
+
+export const actOnCommunityReport = (
+  reportId: string,
+  action: "resolve" | "dismiss" | "hide_content" | "block_user",
+  note = "",
+) =>
+  must(
+    db.rpc("social_admin_act_report", {
+      p_report_id: reportId,
+      p_action: action,
+      p_note: note.trim() || null,
+    }),
+  );
+
+export const markConversationRead = (userId: string, conversationId: string) =>
+  must(
+    db
+      .from("social_conversation_members")
+      .update({ last_read_at: new Date().toISOString() })
+      .eq("conversation_id", conversationId)
+      .eq("user_id", userId),
+  );

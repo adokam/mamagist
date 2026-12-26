@@ -56,3 +56,21 @@ describe("public profile privacy migration", () => {
     expect(sql).not.toMatch(/grant select on public\.private_profiles to authenticated;\s*create policy[^;]*using \(true\)/);
   });
 });
+
+
+describe("notifications and admin reports migration", () => {
+  it("creates circle and report answer notifications and keeps reports admin only", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261225190000_social_notifications_admin_reports.sql",
+      "utf8",
+    );
+    for (const kind of ["friend_request", "friend_accepted", "post_like", "post_comment", "message", "follow", "circle_post", "report_answer"]) {
+      expect(sql).toContain(`'${kind}'`);
+    }
+    expect(sql).toContain("create trigger social_posts_notify");
+    expect(sql).toContain("role = 'admin'");
+    expect(sql).toContain("raise exception 'Admin only'");
+    expect(sql).toContain('create policy "Admin can read community reports"');
+    expect(sql).not.toMatch(/social_reports[\s\S]*for select to authenticated\s*using \(true\)/);
+  });
+});

@@ -17,7 +17,7 @@ shown.
 
 Real features wired in the frontend: feed posts with picture upload, stories,
 likes, comments, save post, hide or unhide, follow or unfollow, report,
-block, edit or delete own post, saved posts from the bookmark, friend requests,
+block, edit or delete own post, saved posts from Profile, friend requests,
 people you may know, friends, circles, friend chat and notifications. Tapping a
 mother name or photo opens her public profile with Add friend, Message, Follow
 or Unfollow, Report, Block, photos, friends and posts. Bio and location show
@@ -63,10 +63,26 @@ with name, picture, bio, location, posts, photos and friends only, plus a
 clear Back to my profile exit. Phone back also closes the preview.
 
 Profile picture update is direct: tap the picture or camera badge on the
-main Profile, in the profile card, or beside the Community composer. Choose
+main Profile or in the profile card only. Choose
 a picture, adjust the square crop with zoom and move controls, then Use this
 picture. It uploads to community-media, saves avatar_url through the own
 profile RPC, reloads Community or Profile, and removes the old own storage
 file when possible. Remove picture clears avatar_url and deletes the own
 storage file when possible. No migration is needed because the existing
 bucket, delete policy and public profile RPC cover it.
+
+
+Community header has no Real community banner and no saved bookmark. Saved
+posts open from Profile. Red badges show friend requests, unread chats and
+unread notifications. Create Story is first, Your Story is next when posted,
+and plus adds another story. Composer avatar opens her own public profile.
+Profile picture camera update stays on main Profile only.
+
+Notifications migration:
+`supabase/migrations/20261225190000_social_notifications_admin_reports.sql`.
+Run it once after the social and public profile privacy migrations. Kinds are
+friend_request, friend_accepted, post_like, post_comment, message, follow,
+circle_post and report_answer. There is no mention system. Reports are admin
+only through `public.user_roles` role `admin`: list, resolve, dismiss, hide
+reported post or comment, and block reported user from Community. Normal
+mothers cannot read reports.

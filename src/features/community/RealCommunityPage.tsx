@@ -18,6 +18,7 @@ import {
   Plus,
   Send,
   Share2,
+  ShieldCheck,
   Trash2,
   User,
   UserCheck,
@@ -27,9 +28,10 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
-import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
 import {
+  actOnCommunityReport,
   addComment,
   answerFriendRequest,
   blockUser,
@@ -43,7 +45,9 @@ import {
   joinCircle,
   joinCommunity,
   leaveCircle,
+  loadCommunityReports,
   loadPublicProfile,
+  markConversationRead,
   markNotificationsRead,
   removeFriendship,
   reportContent,
@@ -59,6 +63,7 @@ import {
   uploadCommunityPicture,
   type CommunityData,
   type CommunityPost,
+  type CommunityReport,
   type CommunityStory,
   type OwnPublicProfile,
   type Person,
@@ -73,9 +78,19 @@ import {
   type ShareChoice,
   type StoryViewerItem,
 } from "./PostMedia";
-import { ProfilePictureButton } from "./ProfilePictureEditor";
 
-type Tab = "home" | "friends" | "circles" | "chat" | "saved" | "notifications";
+type Tab = "home" | "friends" | "circles" | "chat" | "saved" | "notifications" | "reports";
+
+export type CommunityInitialView = "saved" | "reports";
+
+function CountBadge({ count, label }: { count: number; label: string }) {
+  if (!count) return null;
+  return (
+    <span aria-label={`${count} ${label}`} className="absolute top-0.5 right-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[10px] leading-none font-black text-white">
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
 
 function Avatar({ person, size = "h-10 w-10 text-xs" }: { person: Person; size?: string }) {
   return (
@@ -163,14 +178,16 @@ export function RealCommunityPage({
   userId,
   data,
   reload,
+  initialView,
 }: {
   userId: string;
   data: CommunityData;
   reload: () => Promise<void>;
+  initialView?: CommunityInitialView;
 }) {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<Tab>("home");
-  const [notice, setNotice] = useState("Real community. Posts here can be seen by joined mothers.");
+  const [tab, setTab] = useState<Tab>(initialView === "saved" ? "saved" : initialView === "reports" && data.isAdmin ? "reports" : "home");
+  const [notice, setNotice] = useState("");
   const [composerOpen, setComposerOpen] = useState(false);
   const [postText, setPostText] = useState("");
   const [postFile, setPostFile] = useState<File>();
@@ -191,6 +208,8 @@ export function RealCommunityPage({
   const [circleName, setCircleName] = useState("");
   const [circleDescription, setCircleDescription] = useState("");
   const [circleFile, setCircleFile] = useState<File>();
+  const [reports, setReports] = useState<CommunityReport[]>();
+  const [reportsError, setReportsError] = useState("");
   const [busy, setBusy] = useState(false);
   const postInput = useRef<HTMLInputElement>(null);
   const storyInput = useRef<HTMLInputElement>(null);
@@ -201,7 +220,8 @@ export function RealCommunityPage({
     avatarUrl: data.me.avatar_url,
     initials: initialsFor(data.me.display_name || "Mamagist mother"),
   };
-  const unread = data.notifications.filter((item) => !item.readAt).length;
+  const unreadNotifications = data.notifications.filter((item) => !item.readAt).length;
+  const unreadChats = data.conversations.reduce((sum, item) => sum + item.unreadCount, 0);
   const incoming = data.friendships.filter(
     (item) => item.status === "pending" && item.addresseeId === userId,
   );
@@ -285,11 +305,20 @@ export function RealCommunityPage({
     }
   }
 
-  function openProfile(person: Person) {
-    if (person.id === userId) {
-      void navigate({ to: "/profile" });
-      return;
+  async function actOnReport(report: CommunityReport, action: "resolve" | "dismiss" | "hide_content" | "block_user") {
+    const labels = {
+      resolve: "Report resolved. The reporter has been answered.",
+      dismiss: "Report dismissed. The reporter has been answered.",
+      hide_content: "Content hidden. The reporter has been answered.",
+      block_user: "User blocked from Community. The reporter has been answered.",
+    };
+    const ok = await act(() => actOnCommunityReport(report.id, action), labels[action]);
+    if (ok) {
+      try { setReports(await loadCommunityReports()); } catch { setReportsError("Reports could not reload."); }
     }
+  }
+
+  function openProfile(person: Person) {
     setSelectedPersonId(person.id);
     setSelectedProfile(undefined);
     setMenuPostId(undefined);
@@ -302,6 +331,21 @@ export function RealCommunityPage({
     const index = storyItems.findIndex((item) => item.id === story.id);
     setStoryIndex(index >= 0 ? index : 0);
   }
+
+  function showConversation(id: string) {
+    showConversation(id);
+    void markConversationRead(userId, id).then(reload).catch(() => undefined);
+  }
+
+  useEffect(() => {
+    if (tab !== "reports" || !data.isAdmin) return;
+    let live = true;
+    setReportsError("");
+    void loadCommunityReports()
+      .then((items) => { if (live) setReports(items); })
+      .catch(() => { if (live) setReportsError("Reports could not load. Run the new Community SQL, then try again."); });
+    return () => { live = false; };
+  }, [tab, data.isAdmin]);
 
   function choosePostPicture(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -390,7 +434,7 @@ export function RealCommunityPage({
               onClick={() =>
                 void act(
                   () => setSavedPost(userId, post.id, !post.savedByMe),
-                  post.savedByMe ? "Removed from Saved." : "Saved. Open the bookmark to see it.",
+                  post.savedByMe ? "Removed from Saved." : "Saved. Find it in Saved posts on your Profile.",
                 ).then(() => setMenuPostId(undefined))
               }
             />
@@ -609,10 +653,10 @@ export function RealCommunityPage({
   }
 
   const tabs = [
-    { id: "home" as Tab, label: "Home", Icon: House },
-    { id: "friends" as Tab, label: "Friends", Icon: Users },
-    { id: "circles" as Tab, label: "Circles", Icon: UsersRound },
-    { id: "chat" as Tab, label: "Chat", Icon: MessageCircle },
+    { id: "home" as Tab, label: "Home", Icon: House, badge: 0, badgeLabel: "" },
+    { id: "friends" as Tab, label: "Friends", Icon: Users, badge: incoming.length, badgeLabel: "friend requests" },
+    { id: "circles" as Tab, label: "Circles", Icon: UsersRound, badge: 0, badgeLabel: "" },
+    { id: "chat" as Tab, label: "Chat", Icon: MessageCircle, badge: unreadChats, badgeLabel: "unread chats" },
   ];
 
   return (
@@ -647,12 +691,14 @@ export function RealCommunityPage({
         <header className="flex items-center gap-1">
           <Heart className="h-6 w-6 shrink-0 text-[#7b1e2b]" aria-hidden />
           <h1 className="min-w-0 flex-1 truncate text-2xl font-black">Mamagist</h1>
-          <button type="button" aria-label="Saved posts" onClick={() => { setSelectedPersonId(undefined); setTab("saved"); }} className="grid h-10 w-10 place-items-center text-[#7b1e2b]">
-            <Bookmark className="h-6 w-6" fill={tab === "saved" ? "#7b1e2b" : "none"} aria-hidden />
-          </button>
+          {data.isAdmin && (
+            <button type="button" aria-label="Community reports" onClick={() => { setSelectedPersonId(undefined); setTab("reports"); }} className="grid h-10 w-10 place-items-center text-[#7b1e2b]">
+              <ShieldCheck className="h-6 w-6" aria-hidden />
+            </button>
+          )}
           <button
             type="button"
-            aria-label="Notifications"
+            aria-label={unreadNotifications ? `Notifications, ${unreadNotifications} unread` : "Notifications"}
             onClick={() => {
               setSelectedPersonId(undefined); setTab("notifications");
               void markNotificationsRead(userId).then(reload).catch(() => undefined);
@@ -660,20 +706,21 @@ export function RealCommunityPage({
             className="relative grid h-10 w-10 place-items-center text-[#7b1e2b]"
           >
             <Bell className="h-6 w-6" aria-hidden />
-            {unread > 0 && <span className="absolute top-0 right-0 rounded-full bg-[#7b1e2b] px-1.5 text-[10px] font-black text-white">{unread}</span>}
+            <CountBadge count={unreadNotifications} label="unread notifications" />
           </button>
         </header>
         <nav aria-label="Community" className="mt-2 grid grid-cols-5 border-b border-black/10 dark:border-white/15">
-          {tabs.map(({ id, label, Icon }) => (
+          {tabs.map(({ id, label, Icon, badge, badgeLabel }) => (
             <button
               key={id}
               type="button"
-              aria-label={label}
+              aria-label={badge ? `${label}, ${badge} ${badgeLabel}` : label}
               aria-current={tab === id ? "page" : undefined}
               onClick={() => { setSelectedPersonId(undefined); setTab(id); }}
-              className={`flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] ${tab === id ? "border-[#7b1e2b] text-[#7b1e2b]" : "border-transparent"}`}
+              className={`relative flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] ${tab === id ? "border-[#7b1e2b] text-[#7b1e2b]" : "border-transparent"}`}
             >
               <Icon className="h-[22px] w-[22px]" fill={id === "home" && tab === id ? "#7b1e2b" : "none"} aria-hidden />
+              <CountBadge count={badge} label={badgeLabel} />
               <span className="text-[10px] font-bold">{label}</span>
             </button>
           ))}
@@ -687,9 +734,11 @@ export function RealCommunityPage({
             <span className="text-[10px] font-bold">Profile</span>
           </button>
         </nav>
-        <p role="status" className="mt-2 rounded-full bg-[#fff3ec] px-3 py-1.5 text-center text-xs font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
-          {notice}
-        </p>
+        {notice && (
+          <p role="status" className="mt-2 rounded-full bg-[#fff3ec] px-3 py-1.5 text-center text-xs font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
+            {notice}
+          </p>
+        )}
       </div>
 
       {selectedPerson && (
@@ -725,6 +774,16 @@ export function RealCommunityPage({
               )}
             </div>
 
+            {selectedPerson.id === userId ? (
+              <div className="mt-5 grid grid-cols-2 gap-2.5">
+                <button type="button" onClick={() => void navigate({ to: "/profile" })} className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white">
+                  <Pencil className="h-5 w-5" aria-hidden /> Edit profile
+                </button>
+                <button type="button" onClick={() => { setSelectedPersonId(undefined); setTab("saved"); }} className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#fff3ec] text-sm font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
+                  <Bookmark className="h-5 w-5" aria-hidden /> Saved posts
+                </button>
+              </div>
+            ) : (
             <div className="mt-5 grid grid-cols-2 gap-2.5">
               {!selectedRelationship && (
                 <button
@@ -812,7 +871,7 @@ export function RealCommunityPage({
                   }
                   void act(async () => {
                     const id = await startConversation(selectedPerson.id);
-                    setOpenConversationId(id);
+                    showConversation(id);
                     setSelectedPersonId(undefined);
                     setTab("chat");
                   }, `Chat with ${selectedPerson.name} is open.`);
@@ -881,6 +940,7 @@ export function RealCommunityPage({
                 <Ban className="h-5 w-5" aria-hidden /> Block
               </button>
             </div>
+            )}
 
             <h3 className="mt-7 text-[22px] font-black">Photos</h3>
             {selectedPhotos.length ? (
@@ -933,7 +993,9 @@ export function RealCommunityPage({
                 </button>
               )}
               <div className="flex items-center gap-3">
-                <ProfilePictureButton userId={userId} profile={data.me} initials={me.initials} onSaved={reload} size="h-10 w-10 text-xs" label="Update your Community profile picture" />
+                <button type="button" aria-label="Open your public profile" onClick={() => openProfile(me)}>
+                  <Avatar person={me} />
+                </button>
                 <button type="button" onClick={() => setComposerOpen(true)} className="h-10 min-w-0 flex-1 rounded-full bg-[#f7f0ed] px-4 text-left text-sm text-black/65 dark:bg-[#1c1c1e] dark:text-white/65">
                   Share with mothers...
                 </button>
@@ -976,30 +1038,46 @@ export function RealCommunityPage({
                   <div className="relative h-40 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-[#fff3ec] text-black dark:bg-[#2b1116] dark:text-white">
                     <button
                       type="button"
-                      aria-label={ownStories.length ? "Open your story" : "Create Story"}
-                      onClick={() =>
-                        ownStories[0] ? openStory(ownStories[0]) : storyInput.current?.click()
-                      }
+                      aria-label="Create Story"
+                      onClick={() => storyInput.current?.click()}
                       className="absolute inset-0 text-left"
                     >
-                      {ownStories[0] ? (
-                        <img src={ownStories[0].imageUrl} alt="Your story" className="absolute inset-0 h-full w-full object-cover" />
-                      ) : (
-                        <span className="absolute inset-x-0 top-0 grid h-[104px] place-items-center"><Avatar person={me} size="h-14 w-14 text-lg" /></span>
-                      )}
+                      <span className="absolute inset-x-0 top-0 grid h-[104px] place-items-center"><Avatar person={me} size="h-14 w-14 text-lg" /></span>
                       <span className="absolute inset-x-0 bottom-0 bg-white/95 px-1 pt-4 pb-2 text-center text-[13px] font-extrabold text-black">
-                        {ownStories.length ? "Your Story" : "Create Story"}
+                        Create Story
                       </span>
                     </button>
                     <button
                       type="button"
-                      aria-label="Add to your story"
+                      aria-label="Add a story"
                       onClick={() => storyInput.current?.click()}
                       className="absolute top-[88px] left-1/2 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full bg-[#7b1e2b] text-white ring-4 ring-white dark:ring-black"
                     >
                       <Plus className="h-5 w-5" aria-hidden />
                     </button>
                   </div>
+                  {ownStories[0] && (
+                    <div className="relative h-40 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-black text-white">
+                      <button
+                        type="button"
+                        aria-label="Open your story"
+                        onClick={() => openStory(ownStories[0])}
+                        className="absolute inset-0 text-left"
+                      >
+                        <img src={ownStories[0].imageUrl} alt="Your story" className="absolute inset-0 h-full w-full object-cover" />
+                        <span className="absolute top-2 left-2"><Avatar person={me} size="h-9 w-9 text-[10px]" /></span>
+                        <span className="absolute right-2 bottom-2 left-2 truncate text-sm font-extrabold">Your Story</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Add another story"
+                        onClick={() => storyInput.current?.click()}
+                        className="absolute right-2 bottom-9 grid h-8 w-8 place-items-center rounded-full bg-[#7b1e2b] text-white ring-2 ring-white"
+                      >
+                        <Plus className="h-5 w-5" aria-hidden />
+                      </button>
+                    </div>
+                  )}
                   {otherStories.map((story) => (
                     <button
                       key={story.id}
@@ -1070,7 +1148,7 @@ export function RealCommunityPage({
                   type="button"
                   onClick={() => void act(async () => {
                     const id = await startConversation(item.person.id);
-                    setOpenConversationId(id);
+                    showConversation(id);
                     setTab("chat");
                   }, `Chat with ${item.person.name} is open.`)}
                   className="h-10 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white"
@@ -1155,7 +1233,7 @@ export function RealCommunityPage({
                 <button
                   type="button"
                   aria-label={`Open chat with ${conversation.person.name}`}
-                  onClick={() => setOpenConversationId(conversation.id)}
+                  onClick={() => showConversation(conversation.id)}
                   className="min-w-0 flex-1 text-left"
                 >
                   <span className="block truncate font-extrabold">{conversation.person.name}</span>
@@ -1169,7 +1247,7 @@ export function RealCommunityPage({
           <div className="mt-3 space-y-3">
             {friends.map((item) => (
               <PersonRow key={item.id} person={item.person} onOpen={openProfile}>
-                <button type="button" onClick={() => void act(async () => setOpenConversationId(await startConversation(item.person.id)), "Chat is open.")} className="h-10 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white">Chat</button>
+                <button type="button" onClick={() => void act(async () => showConversation(await startConversation(item.person.id)), "Chat is open.")} className="h-10 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white">Chat</button>
               </PersonRow>
             ))}
           </div>
@@ -1218,8 +1296,54 @@ export function RealCommunityPage({
         </section>
       )}
 
+      {!selectedPerson && tab === "reports" && data.isAdmin && (
+        <section aria-label="Community reports" className="px-4 pt-4">
+          <h2 className="text-2xl font-black">Reports</h2>
+          <p className="mt-1 text-sm font-bold text-black/55 dark:text-white/55">Admin only. Normal mothers cannot see this list.</p>
+          {reportsError && <p className="mt-4 rounded-2xl bg-[#fff3ec] p-3 font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{reportsError}</p>}
+          {!reports && !reportsError && <p className="mt-4 font-bold text-black/55 dark:text-white/55">Loading reports...</p>}
+          {reports && reports.length === 0 && <p className="mt-4 font-bold text-black/55 dark:text-white/55">No reports yet.</p>}
+          <div className="mt-4 space-y-3">
+            {reports?.map((report) => (
+              <article key={report.id} className="rounded-2xl border border-black/10 p-3 dark:border-white/15">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-black">{report.postId ? "Post report" : report.commentId ? "Comment report" : "Profile report"}</h3>
+                    <p className="text-xs font-bold text-black/55 dark:text-white/55">{timeAgo(report.createdAt)} ago · {report.status}</p>
+                  </div>
+                  <span className="rounded-full bg-[#fff3ec] px-2.5 py-1 text-xs font-black text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{report.status}</span>
+                </div>
+                <p className="mt-3 text-[15px]"><strong>Reason:</strong> {report.reason}</p>
+                <p className="mt-2 text-sm"><strong>Reporter:</strong> {report.reporter.name}</p>
+                {report.reportedUser && <p className="mt-1 text-sm"><strong>Reported:</strong> {report.reportedUser.name}{report.reportedUserBlocked ? " · blocked from Community" : ""}</p>}
+                {(report.postBody || report.commentBody) && (
+                  <div className="mt-3 rounded-2xl bg-[#fff3ec] p-3 text-[15px] dark:bg-[#1c1c1e]">
+                    {report.postBody || report.commentBody}
+                    {report.contentHidden && <p className="mt-2 text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]">Content is hidden from other mothers.</p>}
+                  </div>
+                )}
+                {report.postImageUrl && <img src={report.postImageUrl} alt="Reported post picture" className="mt-3 max-h-80 w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]" />}
+                {report.resolutionNote && <p className="mt-2 text-sm"><strong>Admin note:</strong> {report.resolutionNote}</p>}
+                {report.status === "open" && (
+                  <div className="mt-4 grid grid-cols-2 gap-2">
+                    <button type="button" disabled={busy} onClick={() => void actOnReport(report, "resolve")} className="h-11 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white disabled:opacity-40">Resolve</button>
+                    <button type="button" disabled={busy} onClick={() => void actOnReport(report, "dismiss")} className="h-11 rounded-full bg-black/5 text-sm font-extrabold disabled:opacity-40 dark:bg-white/10">Dismiss</button>
+                    {(report.postId || report.commentId) && !report.contentHidden && (
+                      <button type="button" disabled={busy} onClick={() => void actOnReport(report, "hide_content")} className="flex h-11 items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] disabled:opacity-40 dark:text-[#ffd3c0]"><EyeOff className="h-5 w-5" aria-hidden /> Hide content</button>
+                    )}
+                    {report.reportedUser && !report.reportedUserBlocked && (
+                      <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Block ${report.reportedUser?.name} from Community?`)) void actOnReport(report, "block_user"); }} className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold text-[#7b1e2b] disabled:opacity-40 dark:bg-white/10"><Ban className="h-5 w-5" aria-hidden /> Block user</button>
+                    )}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
       {!selectedPerson && tab === "notifications" && (
-        <section aria-label="Notifications" className="px-4 pt-4">
+        <section aria-label={unreadNotifications ? `Notifications, ${unreadNotifications} unread` : "Notifications"} className="px-4 pt-4">
           <h2 className="text-2xl font-black">Notifications</h2>
           <div className="mt-4 space-y-2.5">
             {data.notifications.length ? data.notifications.map((item) => (
