@@ -70,14 +70,14 @@ export function AdminPanel() {
   }
 
   const countCards = counts
-    ? [
+    ? ([
         ["Total users", counts.totalUsers],
         ["Joined Community", counts.joinedCommunity],
         ["Posts", counts.posts],
         ["Stories live now", counts.stories],
         ["Comments", counts.comments],
         ["Reports waiting", counts.reportsWaiting],
-      ] as const
+      ] as const)
     : [];
 
   return (
@@ -89,12 +89,17 @@ export function AdminPanel() {
         </p>
 
         {notice && (
-          <p role="status" className="mt-3 rounded-2xl bg-surface p-3 text-sm font-bold text-foreground">
+          <p
+            role="status"
+            className="mt-3 rounded-2xl bg-surface p-3 text-sm font-bold text-foreground"
+          >
             {notice}
           </p>
         )}
         {error && (
-          <p className="mt-3 rounded-2xl bg-surface p-3 text-sm font-bold text-foreground">{error}</p>
+          <p className="mt-3 rounded-2xl bg-surface p-3 text-sm font-bold text-foreground">
+            {error}
+          </p>
         )}
         {!counts && !error && (
           <p className="mt-4 flex items-center gap-2 font-bold text-muted">
@@ -123,7 +128,13 @@ export function AdminPanel() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h4 className="font-black text-foreground">
-                    {report.postId ? "Post report" : report.commentId ? "Comment report" : "Profile report"}
+                    {report.circleId
+                      ? "Circle report"
+                      : report.postId
+                        ? "Post report"
+                        : report.commentId
+                          ? "Comment report"
+                          : "Profile report"}
                   </h4>
                   <p className="text-xs font-bold text-muted">
                     <FacebookTimestamp iso={report.createdAt} label="Reported" /> · {report.status}
@@ -137,11 +148,26 @@ export function AdminPanel() {
                 <strong>Reason:</strong> {report.reason}
               </p>
               <p className="mt-2 text-sm text-foreground">
-                <strong>Reporter:</strong> <NameWithBadge name={report.reporter.name} isVerified={report.reporter.isVerified} />{report.reporter.username ? ` @${report.reporter.username}` : ""}
+                <strong>Reporter:</strong>{" "}
+                <NameWithBadge
+                  name={report.reporter.name}
+                  isVerified={report.reporter.isVerified}
+                />
+                {report.reporter.username ? ` @${report.reporter.username}` : ""}
               </p>
+              {report.circleName && (
+                <p className="mt-1 text-sm text-foreground">
+                  <strong>Circle:</strong> {report.circleName}
+                </p>
+              )}
               {report.reportedUser && (
                 <p className="mt-1 text-sm text-foreground">
-                  <strong>Reported:</strong> <NameWithBadge name={report.reportedUser.name} isVerified={report.reportedUser.isVerified} />{report.reportedUser.username ? ` @${report.reportedUser.username}` : ""}
+                  <strong>Reported:</strong>{" "}
+                  <NameWithBadge
+                    name={report.reportedUser.name}
+                    isVerified={report.reportedUser.isVerified}
+                  />
+                  {report.reportedUser.username ? ` @${report.reportedUser.username}` : ""}
                   {report.reportedUserBlocked ? " · blocked from Community" : ""}
                 </p>
               )}
@@ -149,7 +175,9 @@ export function AdminPanel() {
                 <div className="mt-3 rounded-2xl bg-surface p-3 text-[15px] text-foreground">
                   {report.postBody || report.commentBody}
                   {report.contentHidden && (
-                    <p className="mt-2 text-sm font-extrabold">Content is hidden from other mothers.</p>
+                    <p className="mt-2 text-sm font-extrabold">
+                      Content is hidden from other mothers.
+                    </p>
                   )}
                 </div>
               )}

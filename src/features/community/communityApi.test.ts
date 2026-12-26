@@ -2,7 +2,16 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { cacheCommunityForSession, initialsFor, isMissingBackendError, personFromProfile, readCommunitySessionCache, sharedPostBody, sharedPostMessage, type CommunityData } from "./communityApi";
+import {
+  cacheCommunityForSession,
+  initialsFor,
+  isMissingBackendError,
+  personFromProfile,
+  readCommunitySessionCache,
+  sharedPostBody,
+  sharedPostMessage,
+  type CommunityData,
+} from "./communityApi";
 
 describe("communityApi helpers", () => {
   it("detects missing table and column errors for demo fallback", () => {
@@ -36,12 +45,15 @@ describe("communityApi helpers", () => {
   });
 
   it("keeps author name when sharing a post", () => {
-    const post = { body: "Hello mothers", imageUrl: "https://example.com/a.jpg", author: { id: "u1", name: "Grace Ade", avatarUrl: null, initials: "GA" } };
+    const post = {
+      body: "Hello mothers",
+      imageUrl: "https://example.com/a.jpg",
+      author: { id: "u1", name: "Grace Ade", avatarUrl: null, initials: "GA" },
+    };
     expect(sharedPostBody(post)).toBe("Shared from Grace Ade\n\nHello mothers");
     expect(sharedPostMessage(post)).toContain("https://example.com/a.jpg");
   });
 });
-
 
 describe("public profile privacy migration", () => {
   it("exposes only name picture bio and location to other mothers", () => {
@@ -60,10 +72,11 @@ describe("public profile privacy migration", () => {
     expect(view).not.toMatch(/due_date|first_baby|private_profiles|username|created_at|updated_at/);
     expect(sql).toContain("revoke all on public.profiles from authenticated");
     expect(sql).toContain("auth.uid() = id");
-    expect(sql).not.toMatch(/grant select on public\.private_profiles to authenticated;\s*create policy[^;]*using \(true\)/);
+    expect(sql).not.toMatch(
+      /grant select on public\.private_profiles to authenticated;\s*create policy[^;]*using \(true\)/,
+    );
   });
 });
-
 
 describe("notifications and admin reports migration", () => {
   it("creates circle and report answer notifications and keeps reports admin only", () => {
@@ -71,7 +84,16 @@ describe("notifications and admin reports migration", () => {
       "supabase/migrations/20261225190000_social_notifications_admin_reports.sql",
       "utf8",
     );
-    for (const kind of ["friend_request", "friend_accepted", "post_like", "post_comment", "message", "follow", "circle_post", "report_answer"]) {
+    for (const kind of [
+      "friend_request",
+      "friend_accepted",
+      "post_like",
+      "post_comment",
+      "message",
+      "follow",
+      "circle_post",
+      "report_answer",
+    ]) {
       expect(sql).toContain(`'${kind}'`);
     }
     expect(sql).toContain("create trigger social_posts_notify");
@@ -142,12 +164,70 @@ describe("community session cache", () => {
     const person = { id: "me", name: "Daniel Ameh", avatarUrl: null, initials: "DA" };
     const data: CommunityData = {
       mode: "real",
-      me: { id: "me", display_name: "Daniel Ameh", username: "danielameh", is_verified: false, avatar_url: null, cover_url: null, bio: "Mother", location: "Abuja", community_consent_at: "2026-12-25T00:00:00Z" },
-      posts: [{ id: "p1", userId: "me", circleId: null, body: "Hello", imageUrl: null, createdAt: "2026-12-26T00:00:00Z", author: person, likeCount: 0, likedByMe: false, savedByMe: true, comments: [] }],
-      stories: [], people: [], friendships: [{ id: "f1", requesterId: "grace", addresseeId: "me", status: "pending", person }],
-      circles: [], conversations: [{ id: "c1", person, messages: [{ id: "m1", conversationId: "c1", senderId: "grace", body: "private chat", createdAt: "2026-12-26T00:00:00Z" }], updatedAt: "2026-12-26T00:00:00Z", unreadCount: 1 }],
-      allPeople: [person], publicFriendships: [], followingIds: [], follows: [], hiddenPostIds: ["p1"],
-      notifications: [{ id: "n1", kind: "message", body: "private notice", actor: person, readAt: null, createdAt: "2026-12-26T00:00:00Z" }],
+      me: {
+        id: "me",
+        display_name: "Daniel Ameh",
+        username: "danielameh",
+        is_verified: false,
+        avatar_url: null,
+        cover_url: null,
+        bio: "Mother",
+        location: "Abuja",
+        community_consent_at: "2026-12-25T00:00:00Z",
+      },
+      posts: [
+        {
+          id: "p1",
+          userId: "me",
+          circleId: null,
+          body: "Hello",
+          imageUrl: null,
+          createdAt: "2026-12-26T00:00:00Z",
+          author: person,
+          likeCount: 0,
+          likedByMe: false,
+          savedByMe: true,
+          comments: [],
+        },
+      ],
+      stories: [],
+      people: [],
+      friendships: [
+        { id: "f1", requesterId: "grace", addresseeId: "me", status: "pending", person },
+      ],
+      circles: [],
+      conversations: [
+        {
+          id: "c1",
+          person,
+          messages: [
+            {
+              id: "m1",
+              conversationId: "c1",
+              senderId: "grace",
+              body: "private chat",
+              createdAt: "2026-12-26T00:00:00Z",
+            },
+          ],
+          updatedAt: "2026-12-26T00:00:00Z",
+          unreadCount: 1,
+        },
+      ],
+      allPeople: [person],
+      publicFriendships: [],
+      followingIds: [],
+      follows: [],
+      hiddenPostIds: ["p1"],
+      notifications: [
+        {
+          id: "n1",
+          kind: "message",
+          body: "private notice",
+          actor: person,
+          readAt: null,
+          createdAt: "2026-12-26T00:00:00Z",
+        },
+      ],
       isAdmin: true,
     };
     cacheCommunityForSession("me", data);
@@ -160,7 +240,9 @@ describe("community session cache", () => {
     expect(cached?.hiddenPostIds).toEqual([]);
     expect(cached?.isAdmin).toBe(false);
     expect(readCommunitySessionCache("other")).toBeUndefined();
-    expect(window.sessionStorage.getItem("mamagist-community-public-cache-v2")).not.toContain("private chat");
+    expect(window.sessionStorage.getItem("mamagist-community-public-cache-v2")).not.toContain(
+      "private chat",
+    );
   });
 });
 
@@ -218,6 +300,85 @@ describe("username badge joining migration", () => {
     expect(view).toContain("p.username");
     expect(view).toContain("p.is_verified");
     expect(view).toContain("security_barrier = true");
-    expect(view.slice(0, view.indexOf("from public.profiles"))).not.toMatch(/due_date|first_baby|private_profiles|community_consent_at|username_changed_at|email/);
+    expect(view.slice(0, view.indexOf("from public.profiles"))).not.toMatch(
+      /due_date|first_baby|private_profiles|community_consent_at|username_changed_at|email/,
+    );
+  });
+});
+
+describe("circles Facebook layout migration", () => {
+  it("adds pin seen mute and circle reports without deleting user data", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261226200000_social_circles_facebook_layout.sql",
+      "utf8",
+    );
+    expect(sql).toContain("add column if not exists last_seen_at timestamptz");
+    expect(sql).toContain("add column if not exists pinned_at timestamptz");
+    expect(sql).toContain("notifications_enabled boolean not null default true");
+    expect(sql).toContain("set last_seen_at = now()");
+    expect(sql).toContain(
+      "add column if not exists circle_id uuid references public.social_circles(id)",
+    );
+    expect(sql).toContain("social_reports_target_check");
+    expect(sql).not.toMatch(
+      /delete from public\.social_circles|delete from public\.social_posts|drop table|truncate/i,
+    );
+    expect(sql).not.toMatch(/private_profiles|due_date|first_baby|chat_messages/);
+  });
+
+  it("creates creator admin atomically and blocks reserved or duplicate names", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261226200000_social_circles_facebook_layout.sql",
+      "utf8",
+    );
+    expect(sql).toContain("create or replace function public.social_create_circle");
+    expect(sql).toContain("insert into public.social_circle_members");
+    expect(sql).toContain("values (created_id, me, 'admin', now(), true)");
+    expect(sql).toContain("That circle name is reserved for Mamagist.");
+    expect(sql).toContain("A circle with that name already exists");
+    for (const name of ["'mamagist'", "'debby'", "'admin'", "'support'"]) {
+      expect(sql).toContain(name);
+    }
+  });
+
+  it("keeps admin actions in RPCs and closes direct circle writes", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261226200000_social_circles_facebook_layout.sql",
+      "utf8",
+    );
+    for (const fn of [
+      "social_update_circle",
+      "social_mark_circle_seen",
+      "social_set_circle_pinned",
+      "social_set_circle_notifications",
+      "social_leave_circle",
+      "social_remove_circle_member",
+      "social_make_circle_admin",
+      "social_report_circle",
+      "social_hide_circle_post",
+    ]) {
+      expect(sql).toContain(`create or replace function public.${fn}`);
+      expect(sql).toContain(`revoke all on function public.${fn}`);
+    }
+    expect(sql).toContain("You are the only admin. Make another mother admin before you leave.");
+    expect(sql).toContain("Only Mamagist admin can remove another circle admin.");
+    expect(sql).toContain("grant select on public.social_circles to authenticated");
+    expect(sql).toContain("grant select, insert on public.social_circle_members to authenticated");
+    expect(sql).not.toContain("grant update on public.social_circle_members to authenticated");
+    expect(sql).not.toContain("grant delete on public.social_circle_members to authenticated");
+  });
+
+  it("mutes circle post notifications and returns circle reports to admin only", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261226200000_social_circles_facebook_layout.sql",
+      "utf8",
+    );
+    expect(sql).toContain("coalesce(m.notifications_enabled, true)");
+    expect(sql).toContain("'circle_post'");
+    expect(sql).toContain("drop function if exists public.social_admin_reports()");
+    expect(sql).toContain("circle_id uuid");
+    expect(sql).toContain("circle_name text");
+    expect(sql).toContain("raise exception 'Admin only'");
+    expect(sql).toContain("revoke all on function public.social_admin_reports() from anon");
   });
 });

@@ -1,6 +1,7 @@
 # Mamagist Architecture
 
 ## Folders
+
 - `src/features/auth` - Sign up, sign in, sign out, session handling.
   - `AuthProvider` / `useAuth`: restores the session on app load, listens for sign in and sign out, exposes `user`, `loading` and `signOut`.
   - `AuthGuards`: `RequireAuth` (used by the `_tabs` layout) and `GuestOnly` (used by /login and /signup), plus the loading screen shown while the session is checked.
@@ -25,7 +26,9 @@
 - `supabase/functions` - Edge functions (debby-chat, send-daily-reminders). Not created yet.
 
 ## Tables (row level security is on for every table)
+
 Every user_id / id that points to auth.users uses ON DELETE CASCADE: deleting an account deletes all her rows.
+
 - `profiles` - Any signed-in user can read. Only the owner can insert or update.
 - `private_profiles` - Only the owner can read, insert or update. Nobody else can read it. updated_at auto-updates. Holds `health_consent_at` (when she agreed to the use of her health information, set by the signup trigger) alongside `terms_accepted_at` and `privacy_accepted_at`.
 - `user_roles` - Owner can read her own role. Only the service role can insert, update or delete.
@@ -45,6 +48,7 @@ Migration `20261129120000` (not yet run — the user runs it in the Supabase SQL
 Storage bucket `avatars`: 1 MB limit, image extensions only, users can only write inside a folder named with their own user id. Currently private (see report).
 
 ## How to continue without Lovable
+
 1. Clone the GitHub repository and run `npm install`, then `npm run dev`.
 2. Copy `.env.example` to `.env` and fill in the Supabase URL and anon (publishable) key from Supabase > Project Settings > API.
 3. Apply database changes with the Supabase CLI: `supabase link --project-ref <ref>` then `supabase db push`. Add new changes as new files in `supabase/migrations`; never edit old ones.
@@ -53,11 +57,15 @@ Storage bucket `avatars`: 1 MB limit, image extensions only, users can only writ
 6. `src/integrations/supabase/types.ts` can be regenerated with `supabase gen types typescript --project-id <ref>`.
 
 ## Design tokens
+
 Defined in `src/config/theme.ts` as palettes and applied as CSS variables on `<html>` by `applyPalette()` (called from `src/features/settings/darkMode.ts` whenever light/dark mode changes); `src/styles.css` only maps those variables to Tailwind tokens. Use the Tailwind classes (`bg-background`, `bg-card`, `text-ink`, `bg-primary`, ...), never raw hex values in a screen. Tokens are named by job: background, surface, card, ink, muted, line, primary, primary-contrast, accent, alert, alert-border, primary-dark. There is no cream, peach or coral anywhere in the app.
+
 - Font: Nunito (Google Fonts), falling back to system fonts. Corner radius token `--radius` is 1.25rem.
 
 ## Switching the theme
+
 The app has four palettes in `src/config/theme.ts` — `wine` (active), `green`, `plum`, and `red` — each with a light and a dark version using the same token names. To switch the whole app to another color, change one word: the `ACTIVE_THEME` constant in `src/config/theme.ts`, e.g. `export const ACTIVE_THEME: ThemeName = "plum";`. No other file needs to change. The light and dark values of every palette pass WCAG contrast 4.5 to 1 for ink on background/card/surface, muted on background, primary-contrast on primary, and ink on accent/alert (checked with a contrast script; see the Wine Peach colour change).
+
 ## Pregnancy calculator
 
 Location: src/features/pregnancy-calculator
@@ -126,6 +134,7 @@ Location: src/features/daily-checklist. Route: /daily, with the bottom bar (Dail
 Location: src/features/ai-chat. Routes: /debby (a new empty chat) and /debby/:chatId (an open chat), signed in users only, with the bottom bar (Debby active).
 
 Multi-chat design (like Claude and ChatGPT, but Mamagist's own look):
+
 - Opening Debby from another screen — the bottom bar tab or Home's Ask Debby pill — reopens her most recent chat (latest updated_at) when one exists, so coming back to the app continues the conversation instead of landing in a blank new chat. With no chats yet, or when the latest chat lookup fails, it opens a new empty chat at /debby. The lookup reads only the id and updated_at of her own newest chats row (fetchLatestChatId in debbyChats.ts, useOpenDebby.ts) and runs before navigating, so there is no flash of the new chat greeting. Tapping Debby in the bottom bar while already on any /debby address does nothing (debbyEntryAction in debbyChats.ts). Starting fresh stays explicit: the New chat pill in the menu panel. Empty chats are never saved: a chat only exists after the first message gets its reply, and the debby-chat function creates it.
 - When the first message of a new chat gets its reply, the screen keeps the chat_id from the reply and changes the address to /debby/:chatId with a router replace (no history entry), so a refresh keeps the chat.
 - The hamburger button at the left of the header opens a side panel from the left (85% wide, max 340px, dim layer behind it; tapping the dim layer, choosing a chat or New chat closes it). Inside: a small Mamagist logo and name, then "Recents", then her chats newest first by updated_at, grouped Today, Yesterday, Earlier in her time zone (groupChats in chatGroups.ts, using her timezone from private_profiles). Each row is 48px tall: chat icon, title on one line with an ellipsis, three dot button on the right. The open chat's row has a soft surface background. 30 chats load first, with a "Load more" button (useDebbyChatList.ts). No chats: "No chats yet. Tell Debby how you feel to start one." At the bottom, always visible: her round avatar with her first initial on the left (opens /profile) and a New chat pill on the right (primary, plus icon). The panel uses theme tokens, so it looks right in light and dark mode.
@@ -150,12 +159,14 @@ Multi-chat design (like Claude and ChatGPT, but Mamagist's own look):
 - Layout: header at the top, only the messages scroll, the note and input sit above the bottom bar, sized with dynamic viewport units. When the phone keyboard opens, the screen follows the visible area so the input stays in view.
 
 ## PWA install
+
 - Icons: the official logo source is `public/icon.svg` (mother holding her baby inside a white heart outline on a wine rounded square, with small white dots; the same mark as `src/components/Logo.tsx`, used in the auth hero, install page, Debby header and menu and the Community header). Keep the shapes in `public/icon.svg` and `Logo.tsx` matching when either changes; `Logo.tsx` reads the primary token for the wine. Every build runs `scripts/build-icons.mjs` (see `package.json` "build") to make `public/icon-192.png`, `public/icon-512.png`, `public/icon-maskable-512.png`, `public/apple-touch-icon.png`, `public/favicon.png` and `public/favicon.ico` from that SVG on a full wine background with no green; the PNGs are gitignored and never uploaded by hand. The manifest is `public/manifest.webmanifest` (start URL /home, standalone, wine background, wine theme).
 - The service worker `public/sw.js` is registered by `initPwa` in `src/features/pwa/useInstallPrompt.ts`, started from `src/routes/__root.tsx`. A tiny head script captures `beforeinstallprompt` early, before app code loads. It caches only the app shell (offline page and icon) and same-origin static files. It never caches Supabase auth, debby-chat, chat messages, dates, names or health data. Failed page visits show `public/offline.html`. A new service worker waits instead of activating by itself; Profile, Settings, Home card and `/install` show Update app, and tapping it posts SKIP_WAITING and reloads once the new worker controls the page.
 - Profile and Settings have a real Install app button (`InstallAppButton.tsx`, state in `pwaState.ts`): one tap starts install directly where the browser prompt was captured, Update app shows when an update waits, Installed shows when already installed, and short steps on `/install` are only the fallback when the browser gives no prompt, like iPhone Share > Add to Home Screen. Home shows a small dismissible InstallCard with the same direct install or update action, hiding when installed or dismissed unless an update waits.
 - Offline content: only generic daily task titles and the weekly tip text are kept in localStorage (`src/features/pwa/offlineCache.ts`), so Daily and Home can show what was last loaded when there is no internet.
 
 ## Settings
+
 - `/settings` (SettingsPage, under the bottom bar). Rows: Dark mode, Daily reminders, Reminder time, Language, Clear what Debby remembers, Install app or Update app or Installed, Privacy policy, Terms of use, Log out, Delete my account (alert tokens, below Log out). Delete my account opens a dialog that needs the exact word DELETE, then calls the `delete-account` edge function with `{ confirm: "DELETE" }` (deployed by the user in Supabase). On `{ ok: true }` she is signed out, sent to /login, and shown "Your account and data have been deleted." On failure the dialog stays open with a friendly error. The service worker never caches this call: it is a POST to an edge function (public/sw.js skips non-GET requests and all /functions/ paths).
 - Dark mode (`src/features/settings/darkMode.ts`): saved on the device in localStorage as light, dark or system; system follows the phone setting and is the default. The `.dark` class on `<html>` switches the tokens in `src/styles.css`; `initTheme` runs once in `src/routes/__root.tsx`.
 - Reminders save `reminders_enabled` and `reminder_time` to her own private_profiles row only. The screen says "Reminders will start soon." — sending is built later.
@@ -163,16 +174,20 @@ Multi-chat design (like Claude and ChatGPT, but Mamagist's own look):
 - Clear what Debby remembers (debbyMemory.ts): opens a dialog ("Debby will forget the short notes she keeps about you. Your chats stay. She will still know your week and stage."). Clear updates her own chat_summaries row with an empty summary; having no row yet counts as success. A short confirmation shows on the Settings screen. Her chats are never touched by this.
 
 ## Profile
+
 - `/profile` (ProfilePage): a centered 84px round avatar in the primary color with her first initial in white, her name in bold at 24px, and a small chip with her stage (Pregnant, New mother, or Breastfeeding) in the accent color with ink text. Under it a surface card with her week, trimester and due date and an outline "Edit date" button to /pregnancy-date (pregnant with a date); other stages get a simple card that fits the stage. Then a white card with a line border called "Your details": each row has a small icon, a muted label at 13px and the value at 16px in bold — Stage, State, First baby, and Baby's birth date when it exists — with a thin divider between rows and "Not set" in muted text for an empty value. Under the card, the primary "Edit details" button opens a form for full name, stage, first baby, state and baby birth date; it saves to her own private_profiles row with the same rules as signup step 3 (`detailsUpdate` in `src/features/profile/details.ts`, birth date never in the future) and shows friendly errors. Then a Profile picture, bio and location card and a white card with rows that have an icon: Saved posts, Admin panel for an admin only, Settings, Install app or Update app or Installed as a direct button, Privacy policy, Terms of use. At the bottom, the outline Log out button (same sign out and go to /login as Settings). Profile picture upload is in that card after consent and migration. There is no separate community profile.
 
 ## Staying signed in
+
 - She stays signed in until she logs out herself. There is no inactivity auto sign out and no PIN. Manual Log out stays in Profile and Settings. The old `mamagist:last-activity` key is removed on app load.
 
 ## Forgot password
+
 - Login has a "Forgot password?" link to /forgot-password. She enters her email; Supabase sends a reset link to `<site>/reset-password` (built from `window.location.origin` at runtime, so no domain is hard-coded). The screen always shows the same message, whether or not the email has an account.
 - /reset-password reads the recovery session from the reset link, asks for a new password of at least 8 characters, saves it with Supabase, signs her out of the recovery session and sends her to /login. An expired or used link shows a friendly message with a link to ask for a new one. The redirect address `<site>/reset-password` must be allowlisted in Supabase Auth > URL Configuration > Redirect URLs.
 
 ## Community
+
 - `/community` loads the real social backend when `supabase/migrations/20261225170000_social_community.sql` has been applied. Before that, or if loading fails, it clearly falls back to the approved demo design so the app does not break.
 - Joining needs community consent. The consent screen says Community is public to signed-in joined mothers, community pictures can be opened by anyone with the link, and pregnancy week, stage, dates, private state, Debby chats and health information are not shown.
 - People you may know and friend requests show name and photo only. Real names only are used. No mother label, week label or stage label is shown in Community.
@@ -189,10 +204,10 @@ Multi-chat design (like Claude and ChatGPT, but Mamagist's own look):
 - Notification kinds are friend_request, friend_accepted, post_like, post_comment, message, follow, circle_post and report_answer. There is no mention system, so no mention notification exists. Migration `20261225190000_social_notifications_admin_reports.sql` adds circle post and report answer notifications, admin-hidden content, community suspension and admin-only report reading and actions. Reports are never exposed to normal mothers. Only `public.user_roles` role `admin` can open the hidden Admin panel in Profile, resolve or dismiss a report, hide reported post or comment content, or block the reported user from Community. There is no shield or Reports entry in Community. The reporter receives a report_answer notification. Migration `20261226120000_social_admin_panel_counts.sql` adds the admin-only `social_admin_counts` RPC for total users, joined Community, posts, live stories, comments and reports waiting. Counts only, with no private health data.
 
 ## Login and signup look
+
 - /login and /signup (step 1, and the "Check your email" screen) use a soft gradient made from the background and card tokens, a small Mamagist logo mark (a primary rounded square with a white heart, `src/features/auth/AuthIntro.tsx`) above the title, and the line "Your pregnancy guide, week by week." under the title. No photos, no external images, no new fonts. The signup steps and validation are unchanged.
 
 - Mother tools (`src/features/tools`, `/tools/$toolId`): Home Tools grid is stage based. Pregnant or no stage sees Kick Counter, Contraction Counter, Weight Tracker and Danger Signs. New mother or breastfeeding sees Feeding Tracker, Weight Tracker, Danger Signs and Daily Tasks. Entries are phone localStorage per user only, no migration, no sending, no logging. Danger checker sorts red hospital now, yellow clinic today, green watch, and says it does not diagnose. No clinic linking.
-
 
 ## Community profile, cover and life events (2026-12-26)
 
@@ -259,3 +274,40 @@ Multi-chat design (like Claude and ChatGPT, but Mamagist's own look):
   `social_admin_assign_official_identity(account_id, display_name, username, true)`
   for each account, or uses service role in Supabase. Normal mothers cannot
   call it successfully and cannot set their own badge.
+
+## Community Circles Facebook layout (2026-12-26)
+
+- Circles opens on Your Circles, with Posts and Discover beside it. Your
+  Circles lists joined circles only, pinned first, then new posts and recent
+  activity, then name. Posts shows posts from joined circles only. Discover
+  shows unjoined public circles only. Search filters the open subtab by
+  circle name and description. Home feed still shows main feed posts only;
+  joined-circle feed ranking is later research and was not changed here.
+- Inside a circle is a dedicated view with cover picture, public member
+  count, member faces, Invite, Posts, About, Photos and Members. Composer
+  opens the full Create post page already set to that circle. Phone back
+  returns to the Circles list and stays in Community. Circle posts reuse the
+  normal post card actions. Photos opens the existing picture viewer with
+  Save photo.
+- The circle three-dot menu is Manage your content, Pin or Unpin circle,
+  Share, Report circle, Manage notifications and Leave circle. Invite and
+  share to a friend use existing friend chat. No fake invite record is made.
+- Creating a public circle joins the creator at once as circle admin through
+  one RPC. Reserved Mamagist, Debby, Admin and Support names and duplicate
+  circle names are blocked for normal mothers. Seeded Mother Support, Daily
+  Help and Ask Mothers belong to Mamagist and are moderated by global admin.
+  Circle admin can edit her circle, remove a normal member, make another
+  member admin and hide a post inside her circle. A circle admin cannot
+  remove another admin. A sole admin of a mother-created circle must make
+  another admin before leaving.
+- Migration `20261226200000_social_circles_facebook_layout.sql` adds member
+  last seen, pin and notification choice, circle reports, atomic create and
+  admin RPCs, mute-aware circle post notifications and admin report circle
+  fields. Existing members start last seen at migration time so no false
+  huge new-post count appears. Direct circle and member writes are closed
+  where an RPC must check the actor, so a mother cannot make herself admin,
+  remove another mother, edit another circle or read reports. Frontend falls
+  back to old circle fields before the SQL is live and does not lock mothers
+  out of Community.
+- Demo fallback mirrors Your Circles, Posts, Discover, inside circle, menu
+  and create locally, clearly labelled demo.

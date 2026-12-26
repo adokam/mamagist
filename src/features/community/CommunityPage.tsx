@@ -38,6 +38,7 @@ import { LogoMark } from "@/components/Logo";
 import { useAuth } from "@/features/auth/AuthProvider";
 
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
+import { DemoCircles } from "./DemoCircles";
 import { CommentSheet } from "./CommentThread";
 import {
   cacheCommunityForSession,
@@ -69,7 +70,11 @@ import {
   type ShareChoice,
   type StoryViewerItem,
 } from "./PostMedia";
-import { CommunityConsent, RealCommunityPage, type CommunityInitialView } from "./RealCommunityPage";
+import {
+  CommunityConsent,
+  RealCommunityPage,
+  type CommunityInitialView,
+} from "./RealCommunityPage";
 
 type Tab = "home" | "friends" | "circles" | "chat" | "notifications";
 type PictureKind = "post" | "story" | "circle";
@@ -85,6 +90,7 @@ type Post = {
   likes: number;
   imageUrl?: string | undefined;
   lifeEvent?: string | null;
+  circleId?: string | null;
 };
 
 const WINE = "#7b1e2b";
@@ -137,6 +143,36 @@ const INITIAL_POSTS: Post[] = [
     text: "What is your go-to food idea for toddlers? I need fresh inspiration.",
     likes: 12,
   },
+  {
+    id: 101,
+    name: "Aisha Bello",
+    username: "aishabello",
+    createdAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
+    initials: "AB",
+    text: "Daily Help demo post. What helped your baby sleep better last night?",
+    likes: 9,
+    circleId: "daily-help",
+  },
+  {
+    id: 102,
+    name: "Chiamaka O.",
+    username: "chiamakao",
+    createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+    initials: "CO",
+    text: "Daily Help demo post. Small reminder to drink water and rest when you can.",
+    likes: 14,
+    circleId: "daily-help",
+  },
+  {
+    id: 103,
+    name: "Blessing E.",
+    username: "blessinge",
+    createdAt: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString(),
+    initials: "BE",
+    text: "Mother Support demo post. You are not alone today.",
+    likes: 11,
+    circleId: "mother-support",
+  },
 ];
 
 const REQUESTS = [
@@ -155,16 +191,66 @@ const PEOPLE = [
 ];
 
 const STORIES = [
-  { name: "Mamagist", initials: "M", isVerified: true, tone: "from-[#7b1e2b] via-[#a33a47] to-[#ffd3c0]" },
-  { name: "Debby", initials: "D", isVerified: true, tone: "from-[#5c1420] via-[#7b1e2b] to-[#f4b183]" },
-  { name: "Chiamaka", initials: "CO", isVerified: false, tone: "from-[#ffe7d9] via-[#f4b183] to-[#7b1e2b]" },
-  { name: "Aisha", isVerified: false, initials: "AB", tone: "from-[#ffd3c0] via-[#e8a07d] to-[#7b1e2b]" },
-  { name: "Blessing", isVerified: false, initials: "BE", tone: "from-[#fff3ec] via-[#f0a868] to-[#7b1e2b]" },
-  { name: "Nneka", isVerified: false, initials: "NJ", tone: "from-[#ffe7d9] via-[#d97b6c] to-[#7b1e2b]" },
-  { name: "Funke", isVerified: false, initials: "FA", tone: "from-[#ffd3c0] via-[#c96f5a] to-[#5c1420]" },
-  { name: "Mariam", isVerified: false, initials: "MS", tone: "from-[#fff3ec] via-[#e8a07d] to-[#7b1e2b]" },
-  { name: "Grace", isVerified: false, initials: "GA", tone: "from-[#ffe7d9] via-[#f4b183] to-[#5c1420]" },
-  { name: "Zainab", isVerified: false, initials: "ZM", tone: "from-[#ffd3c0] via-[#d97b6c] to-[#7b1e2b]" },
+  {
+    name: "Mamagist",
+    initials: "M",
+    isVerified: true,
+    tone: "from-[#7b1e2b] via-[#a33a47] to-[#ffd3c0]",
+  },
+  {
+    name: "Debby",
+    initials: "D",
+    isVerified: true,
+    tone: "from-[#5c1420] via-[#7b1e2b] to-[#f4b183]",
+  },
+  {
+    name: "Chiamaka",
+    initials: "CO",
+    isVerified: false,
+    tone: "from-[#ffe7d9] via-[#f4b183] to-[#7b1e2b]",
+  },
+  {
+    name: "Aisha",
+    isVerified: false,
+    initials: "AB",
+    tone: "from-[#ffd3c0] via-[#e8a07d] to-[#7b1e2b]",
+  },
+  {
+    name: "Blessing",
+    isVerified: false,
+    initials: "BE",
+    tone: "from-[#fff3ec] via-[#f0a868] to-[#7b1e2b]",
+  },
+  {
+    name: "Nneka",
+    isVerified: false,
+    initials: "NJ",
+    tone: "from-[#ffe7d9] via-[#d97b6c] to-[#7b1e2b]",
+  },
+  {
+    name: "Funke",
+    isVerified: false,
+    initials: "FA",
+    tone: "from-[#ffd3c0] via-[#c96f5a] to-[#5c1420]",
+  },
+  {
+    name: "Mariam",
+    isVerified: false,
+    initials: "MS",
+    tone: "from-[#fff3ec] via-[#e8a07d] to-[#7b1e2b]",
+  },
+  {
+    name: "Grace",
+    isVerified: false,
+    initials: "GA",
+    tone: "from-[#ffe7d9] via-[#f4b183] to-[#5c1420]",
+  },
+  {
+    name: "Zainab",
+    isVerified: false,
+    initials: "ZM",
+    tone: "from-[#ffd3c0] via-[#d97b6c] to-[#7b1e2b]",
+  },
 ];
 
 const CIRCLES = [
@@ -192,11 +278,46 @@ const CIRCLES = [
 ];
 
 const CHATS = [
-  { name: "Mamagist", username: "mamagist", isVerified: true, text: "Welcome to Mamagist Community.", createdAt: new Date(Date.now() - 60 * 1000).toISOString(), initials: "M" },
-  { name: "Debby", username: "debby", isVerified: true, text: "Ask me in Ask Debby when you need help.", createdAt: new Date(Date.now() - 90 * 1000).toISOString(), initials: "D" },
-  { name: "Chiamaka O.", username: "chiamakao", isVerified: false, text: "How is baby kicking today?", createdAt: new Date(Date.now() - 2 * 60 * 1000).toISOString(), initials: "CO" },
-  { name: "Aisha Bello", username: "aishabello", isVerified: false, text: "I packed my hospital bag already.", createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), initials: "AB" },
-  { name: "Blessing E.", username: "blessinge", isVerified: false, text: "Thank you for checking on me.", createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(), initials: "BE" },
+  {
+    name: "Mamagist",
+    username: "mamagist",
+    isVerified: true,
+    text: "Welcome to Mamagist Community.",
+    createdAt: new Date(Date.now() - 60 * 1000).toISOString(),
+    initials: "M",
+  },
+  {
+    name: "Debby",
+    username: "debby",
+    isVerified: true,
+    text: "Ask me in Ask Debby when you need help.",
+    createdAt: new Date(Date.now() - 90 * 1000).toISOString(),
+    initials: "D",
+  },
+  {
+    name: "Chiamaka O.",
+    username: "chiamakao",
+    isVerified: false,
+    text: "How is baby kicking today?",
+    createdAt: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
+    initials: "CO",
+  },
+  {
+    name: "Aisha Bello",
+    username: "aishabello",
+    isVerified: false,
+    text: "I packed my hospital bag already.",
+    createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    initials: "AB",
+  },
+  {
+    name: "Blessing E.",
+    username: "blessinge",
+    isVerified: false,
+    text: "Thank you for checking on me.",
+    createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+    initials: "BE",
+  },
 ];
 
 const DEMO_IDENTITIES: Record<string, { username: string; isVerified?: boolean }> = {
@@ -273,15 +394,56 @@ function demoComment(
 }
 
 const INITIAL_DEMO_COMMENTS: Record<number, CommunityComment[]> = {
-  4: [demoComment("demo-c6", 4, "Debby", "D", "Welcome, mothers. We are glad you are here.", null, { love: 8 })],
-  5: [demoComment("demo-c7", 5, "Mamagist", "M", "Debby is here to guide you, day and night.", null, { like: 6 })],
-  1: [
-    demoComment("demo-c1", 1, "Aisha Bello", "AB", "Try a calm feed and burp before sleep. You are doing well.", null, { like: 4, love: 2 }),
-    demoComment("demo-c2", 1, "Blessing E.", "BE", "Aisha Bello thank you, this helped us too.", "demo-c1", { like: 1 }),
-    demoComment("demo-c3", 1, "Mariam Sule", "MS", "Some nights are just hard. Rest when baby rests if you can.", null, { care: 3 }),
+  4: [
+    demoComment("demo-c6", 4, "Debby", "D", "Welcome, mothers. We are glad you are here.", null, {
+      love: 8,
+    }),
   ],
-  2: [demoComment("demo-c4", 2, "Chiamaka O.", "CO", "Glad it went well. We are fine here.", null, { love: 2 })],
-  3: [demoComment("demo-c5", 3, "Grace Ade", "GA", "Soft yam and egg works for us.", null, { like: 2, haha: 1 })],
+  5: [
+    demoComment("demo-c7", 5, "Mamagist", "M", "Debby is here to guide you, day and night.", null, {
+      like: 6,
+    }),
+  ],
+  1: [
+    demoComment(
+      "demo-c1",
+      1,
+      "Aisha Bello",
+      "AB",
+      "Try a calm feed and burp before sleep. You are doing well.",
+      null,
+      { like: 4, love: 2 },
+    ),
+    demoComment(
+      "demo-c2",
+      1,
+      "Blessing E.",
+      "BE",
+      "Aisha Bello thank you, this helped us too.",
+      "demo-c1",
+      { like: 1 },
+    ),
+    demoComment(
+      "demo-c3",
+      1,
+      "Mariam Sule",
+      "MS",
+      "Some nights are just hard. Rest when baby rests if you can.",
+      null,
+      { care: 3 },
+    ),
+  ],
+  2: [
+    demoComment("demo-c4", 2, "Chiamaka O.", "CO", "Glad it went well. We are fine here.", null, {
+      love: 2,
+    }),
+  ],
+  3: [
+    demoComment("demo-c5", 3, "Grace Ade", "GA", "Soft yam and egg works for us.", null, {
+      like: 2,
+      haha: 1,
+    }),
+  ],
 };
 
 function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView }) {
@@ -291,7 +453,9 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
   const [demoName, setDemoName] = useState("");
   const [demoUsername, setDemoUsername] = useState("");
   const [demoUsernameTouched, setDemoUsernameTouched] = useState(false);
-  const [demoUsernameStatus, setDemoUsernameStatus] = useState<"idle" | "checking" | UsernameAvailability>("idle");
+  const [demoUsernameStatus, setDemoUsernameStatus] = useState<
+    "idle" | "checking" | UsernameAvailability
+  >("idle");
   const [demoBio, setDemoBio] = useState("");
   const [demoLocation, setDemoLocation] = useState("");
   const [demoAgreed, setDemoAgreed] = useState(false);
@@ -323,6 +487,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerLifeEvent, setComposerLifeEvent] = useState(false);
   const [composerFile, setComposerFile] = useState<File>();
+  const [composerCircleId, setComposerCircleId] = useState<string | null>(null);
   const [profilePicture, setProfilePicture] = useState<string>();
   const [storyPicture, setStoryPicture] = useState<string>();
   const [circlePictures, setCirclePictures] = useState<Record<string, string>>({});
@@ -342,16 +507,18 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
   const commentPost = posts.find((post) => post.id === commentPostId);
   const storyItems: StoryViewerItem[] = [
     ...(storyPicture
-      ? [{
-          id: "your-demo-story",
-          authorName: "You",
-          imageUrl: storyPicture,
-          avatarUrl: profilePicture,
-          initials: "M",
-          caption: "Your demo story. Nothing was uploaded.",
-          createdAt: new Date().toISOString(),
-          own: true,
-        }]
+      ? [
+          {
+            id: "your-demo-story",
+            authorName: "You",
+            imageUrl: storyPicture,
+            avatarUrl: profilePicture,
+            initials: "M",
+            caption: "Your demo story. Nothing was uploaded.",
+            createdAt: new Date().toISOString(),
+            own: true,
+          },
+        ]
       : []),
     ...STORIES.map((story, index) => ({
       id: `demo-story-${story.name}`,
@@ -455,27 +622,55 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         likes: 0,
         imageUrl,
         lifeEvent: draft.lifeEvent,
+        circleId: composerCircleId,
       },
       ...old,
     ]);
     setComposerFile(undefined);
-    demo(draft.lifeEvent ? "Your demo life event is showing on this phone only." : "Your demo post is showing on this phone only. Nothing was uploaded.");
+    demo(
+      composerCircleId
+        ? "Your demo circle post is showing on this phone only. Nothing was uploaded."
+        : draft.lifeEvent
+          ? "Your demo life event is showing on this phone only."
+          : "Your demo post is showing on this phone only. Nothing was uploaded.",
+    );
     return true;
   }
 
   async function shareDemoPost(post: Post, choice: ShareChoice) {
     setMenuPostId(undefined);
     if (choice.kind === "feed") {
-      setPosts((old) => [{ ...post, id: Date.now(), name: demoName || "You", username: demoUsername, isVerified: false, initials: demoInitials(demoName || "You"), createdAt: new Date().toISOString(), text: `Shared from ${post.name}\n\n${post.text}`, likes: 0 }, ...old]);
+      setPosts((old) => [
+        {
+          ...post,
+          id: Date.now(),
+          name: demoName || "You",
+          username: demoUsername,
+          isVerified: false,
+          initials: demoInitials(demoName || "You"),
+          createdAt: new Date().toISOString(),
+          text: `Shared from ${post.name}\n\n${post.text}`,
+          likes: 0,
+        },
+        ...old,
+      ]);
       demo("Post shared to your demo feed.");
     } else if (choice.kind === "circle") {
       demo(`Post shared to ${choice.name} in this demo.`);
     } else if (choice.kind === "friend") {
-      setChatMessages((old) => ({ ...old, [choice.name]: [...(old[choice.name] ?? []), `Shared from ${post.name}: ${post.text}`] }));
+      setChatMessages((old) => ({
+        ...old,
+        [choice.name]: [...(old[choice.name] ?? []), `Shared from ${post.name}: ${post.text}`],
+      }));
       demo(`Post sent to ${choice.name} in this demo.`);
     } else {
       try {
-        if (navigator.share) await navigator.share({ title: "Mamagist Community", text: post.text, url: window.location.href });
+        if (navigator.share)
+          await navigator.share({
+            title: "Mamagist Community",
+            text: post.text,
+            url: window.location.href,
+          });
         else await navigator.clipboard.writeText(`${post.text}\n${window.location.href}`);
         demo("Post is ready to share outside Mamagist.");
       } catch {
@@ -508,7 +703,9 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           <Avatar initials={person.initials} size="h-12 w-12 text-sm" />
           <span className="min-w-0">
             <span className="block truncate text-[15px] font-extrabold">{person.name}</span>
-            <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">@{person.username}</span>
+            <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">
+              @{person.username}
+            </span>
             {!compact && (
               <span className="block text-xs text-black/55 dark:text-white/55">
                 sent you a friend request
@@ -542,7 +739,6 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
     ));
   }
 
-
   if (!joinedDemo) {
     const nameError = demoName ? validateDisplayName(demoName) : null;
     const usernameError = demoUsername ? validateUsername(demoUsername) : null;
@@ -571,7 +767,9 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         </div>
         <div className="mt-6 space-y-5">
           <div>
-            <label htmlFor="demo-community-name" className="text-sm font-extrabold">Name other mothers will see</label>
+            <label htmlFor="demo-community-name" className="text-sm font-extrabold">
+              Name other mothers will see
+            </label>
             <input
               id="demo-community-name"
               value={demoName}
@@ -582,13 +780,20 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
               placeholder="Your real name"
               className="mt-2 h-12 w-full rounded-2xl border border-black/15 px-4 text-base outline-none focus:border-[#7b1e2b] dark:border-white/20 dark:bg-[#111111]"
             />
-            {nameError && <p role="alert" className="mt-1.5 text-sm font-bold text-[#7b1e2b]">{nameError}</p>}
+            {nameError && (
+              <p role="alert" className="mt-1.5 text-sm font-bold text-[#7b1e2b]">
+                {nameError}
+              </p>
+            )}
           </div>
           <UsernameField
             id="demo-community-username"
             value={demoUsername}
             onStatusChange={setDemoUsernameStatus}
-            onChange={(value) => { setDemoUsernameTouched(true); setDemoUsername(normalizeUsername(value)); }}
+            onChange={(value) => {
+              setDemoUsernameTouched(true);
+              setDemoUsername(normalizeUsername(value));
+            }}
             checkAvailability={async (username) => {
               if (isReservedUsername(username)) return "reserved";
               return Object.values(DEMO_IDENTITIES).some((item) => item.username === username)
@@ -597,10 +802,19 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
             }}
             helper="We suggested one from your name. You can use your nickname instead."
           />
-          <section aria-labelledby="demo-picture-heading" className="rounded-3xl border border-black/10 p-4 dark:border-white/15">
-            <h2 id="demo-picture-heading" className="text-sm font-extrabold">Profile picture</h2>
+          <section
+            aria-labelledby="demo-picture-heading"
+            className="rounded-3xl border border-black/10 p-4 dark:border-white/15"
+          >
+            <h2 id="demo-picture-heading" className="text-sm font-extrabold">
+              Profile picture
+            </h2>
             <div className="mt-3 flex items-center gap-4">
-              <Avatar initials={demoInitials(demoName || "Mamagist mother")} imageUrl={profilePicture} size="h-20 w-20 text-lg" />
+              <Avatar
+                initials={demoInitials(demoName || "Mamagist mother")}
+                imageUrl={profilePicture}
+                size="h-20 w-20 text-lg"
+              />
               <div>
                 <div className="flex flex-wrap gap-2">
                   <label className="flex h-11 cursor-pointer items-center rounded-full bg-[#7b1e2b] px-4 text-sm font-extrabold text-white">
@@ -622,33 +836,71 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                     />
                   </label>
                   {!profilePicture && !demoPictureSkipped && (
-                    <button type="button" onClick={() => setDemoPictureSkipped(true)} className="h-11 rounded-full border border-black/15 px-4 text-sm font-extrabold dark:border-white/20">
+                    <button
+                      type="button"
+                      onClick={() => setDemoPictureSkipped(true)}
+                      className="h-11 rounded-full border border-black/15 px-4 text-sm font-extrabold dark:border-white/20"
+                    >
                       Skip picture
                     </button>
                   )}
                 </div>
                 {demoPictureSkipped && !profilePicture && (
-                  <p className="mt-2 text-sm font-bold text-black/60 dark:text-white/65">No problem. You can add a picture later.</p>
+                  <p className="mt-2 text-sm font-bold text-black/60 dark:text-white/65">
+                    No problem. You can add a picture later.
+                  </p>
                 )}
               </div>
             </div>
           </section>
           <div>
             <div className="flex items-center justify-between">
-              <label htmlFor="demo-community-bio" className="text-sm font-extrabold">Short bio (optional)</label>
-              <button type="button" onClick={() => setDemoBio("")} className="text-sm font-extrabold text-[#7b1e2b]">Skip bio</button>
+              <label htmlFor="demo-community-bio" className="text-sm font-extrabold">
+                Short bio (optional)
+              </label>
+              <button
+                type="button"
+                onClick={() => setDemoBio("")}
+                className="text-sm font-extrabold text-[#7b1e2b]"
+              >
+                Skip bio
+              </button>
             </div>
-            <textarea id="demo-community-bio" value={demoBio} onChange={(event) => setDemoBio(event.target.value)} className="mt-2 min-h-20 w-full rounded-2xl border border-black/15 px-4 py-3 text-base outline-none dark:border-white/20 dark:bg-[#111111]" />
+            <textarea
+              id="demo-community-bio"
+              value={demoBio}
+              onChange={(event) => setDemoBio(event.target.value)}
+              className="mt-2 min-h-20 w-full rounded-2xl border border-black/15 px-4 py-3 text-base outline-none dark:border-white/20 dark:bg-[#111111]"
+            />
           </div>
           <div>
             <div className="flex items-center justify-between">
-              <label htmlFor="demo-community-location" className="text-sm font-extrabold">Location (optional)</label>
-              <button type="button" onClick={() => setDemoLocation("")} className="text-sm font-extrabold text-[#7b1e2b]">Skip location</button>
+              <label htmlFor="demo-community-location" className="text-sm font-extrabold">
+                Location (optional)
+              </label>
+              <button
+                type="button"
+                onClick={() => setDemoLocation("")}
+                className="text-sm font-extrabold text-[#7b1e2b]"
+              >
+                Skip location
+              </button>
             </div>
-            <input id="demo-community-location" value={demoLocation} onChange={(event) => setDemoLocation(event.target.value)} placeholder="For example, Abuja" className="mt-2 h-12 w-full rounded-2xl border border-black/15 px-4 text-base outline-none dark:border-white/20 dark:bg-[#111111]" />
+            <input
+              id="demo-community-location"
+              value={demoLocation}
+              onChange={(event) => setDemoLocation(event.target.value)}
+              placeholder="For example, Abuja"
+              className="mt-2 h-12 w-full rounded-2xl border border-black/15 px-4 text-base outline-none dark:border-white/20 dark:bg-[#111111]"
+            />
           </div>
           <label className="flex cursor-pointer items-start gap-3 rounded-3xl bg-[#fff3ec] p-4 dark:bg-[#2b1116]">
-            <input type="checkbox" checked={demoAgreed} onChange={(event) => setDemoAgreed(event.target.checked)} className="mt-1 h-5 w-5 accent-[#7b1e2b]" />
+            <input
+              type="checkbox"
+              checked={demoAgreed}
+              onChange={(event) => setDemoAgreed(event.target.checked)}
+              className="mt-1 h-5 w-5 accent-[#7b1e2b]"
+            />
             <span className="text-[15px] leading-relaxed">
               I agree to the Community rules and privacy notice above. I will not pretend to be
               Mamagist, Debby or another mother.
@@ -697,45 +949,56 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         onChange={(event) => pickPicture("circle", event)}
       />
 
-      {!selectedDemoName && <div data-testid="community-sticky-header" className="sticky top-0 z-30 bg-white px-4 pt-3 dark:bg-black">
-        <header className="flex items-center gap-2">
-          <LogoMark className="h-8 w-8 rounded-[9px]" />
-          <h1 className="min-w-0 flex-1 truncate text-2xl leading-none font-black tracking-tight">
-            Mamagist
-          </h1>
-        </header>
-
-        <nav
-          aria-label="Community"
-          className="mt-2 grid grid-cols-5 border-b border-black/10 dark:border-white/15"
+      {!selectedDemoName && (
+        <div
+          data-testid="community-sticky-header"
+          className="sticky top-0 z-30 bg-white px-4 pt-3 dark:bg-black"
         >
-          {tabs.map(({ id, label, Icon, badge }) => (
-            <button
-              key={id}
-              type="button"
-              aria-label={badge ? `${label}, ${badge} unread` : label}
-              aria-current={tab === id ? "page" : undefined}
-              onClick={() => {
-                setSelectedDemoName(undefined); setTab(id); setShowSaved(false);
-              }}
-              className={`relative flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] ${
-                tab === id
-                  ? "border-[#7b1e2b] text-[#7b1e2b]"
-                  : "border-transparent text-black dark:text-white"
-              }`}
-            >
-              <Icon
-                className="h-[22px] w-[22px]"
-                strokeWidth={tab === id ? 2.6 : 2}
-                fill={id === "home" && tab === id ? WINE : "none"}
-                aria-hidden
-              />
-              {badge > 0 && <span className="absolute top-0.5 right-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[10px] leading-none font-black text-white">{badge}</span>}
-              <span className="text-[10px] leading-none font-bold">{label}</span>
-            </button>
-          ))}
-        </nav>
-      </div>}
+          <header className="flex items-center gap-2">
+            <LogoMark className="h-8 w-8 rounded-[9px]" />
+            <h1 className="min-w-0 flex-1 truncate text-2xl leading-none font-black tracking-tight">
+              Mamagist
+            </h1>
+          </header>
+
+          <nav
+            aria-label="Community"
+            className="mt-2 grid grid-cols-5 border-b border-black/10 dark:border-white/15"
+          >
+            {tabs.map(({ id, label, Icon, badge }) => (
+              <button
+                key={id}
+                type="button"
+                aria-label={badge ? `${label}, ${badge} unread` : label}
+                aria-current={tab === id ? "page" : undefined}
+                onClick={() => {
+                  setSelectedDemoName(undefined);
+                  setTab(id);
+                  setShowSaved(false);
+                }}
+                className={`relative flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] ${
+                  tab === id
+                    ? "border-[#7b1e2b] text-[#7b1e2b]"
+                    : "border-transparent text-black dark:text-white"
+                }`}
+              >
+                <Icon
+                  className="h-[22px] w-[22px]"
+                  strokeWidth={tab === id ? 2.6 : 2}
+                  fill={id === "home" && tab === id ? WINE : "none"}
+                  aria-hidden
+                />
+                {badge > 0 && (
+                  <span className="absolute top-0.5 right-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[10px] leading-none font-black text-white">
+                    {badge}
+                  </span>
+                )}
+                <span className="text-[10px] leading-none font-bold">{label}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
+      )}
 
       {!selectedDemoName && (
         <p
@@ -746,28 +1009,56 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         </p>
       )}
 
-      {selectedDemoName && notice && <p role="status" className="mx-4 mt-3 rounded-full bg-[#fff3ec] px-3 py-2 text-center text-sm font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{notice}</p>}
+      {selectedDemoName && notice && (
+        <p
+          role="status"
+          className="mx-4 mt-3 rounded-full bg-[#fff3ec] px-3 py-2 text-center text-sm font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
+        >
+          {notice}
+        </p>
+      )}
       {selectedDemoName && (
         <SocialProfile
           name={selectedDemoName}
-          username={selectedDemoName === demoName ? demoUsername : DEMO_IDENTITIES[selectedDemoName]?.username}
+          username={
+            selectedDemoName === demoName
+              ? demoUsername
+              : DEMO_IDENTITIES[selectedDemoName]?.username
+          }
           isVerified={DEMO_IDENTITIES[selectedDemoName]?.isVerified}
           initials={demoInitials(selectedDemoName)}
-          avatarUrl={selectedDemoName === demoName ? profilePicture ?? null : null}
-          bio={selectedDemoName === demoName ? demoBio || null : "Demo profile. Bio and location will show only if she adds them herself."}
+          avatarUrl={selectedDemoName === demoName ? (profilePicture ?? null) : null}
+          bio={
+            selectedDemoName === demoName
+              ? demoBio || null
+              : "Demo profile. Bio and location will show only if she adds them herself."
+          }
           location={selectedDemoName === demoName ? demoLocation || null : null}
           counts={{
             friends: 4,
             followers: followingNames[selectedDemoName] ? 1 : 0,
             following: 0,
-            posts: posts.filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id]).length,
+            posts: posts.filter(
+              (post) => post.name === selectedDemoName && !post.circleId && !hiddenPosts[post.id],
+            ).length,
           }}
-          friends={[...REQUESTS, ...PEOPLE].filter((person) => person.name !== selectedDemoName).slice(0, 4).map((person) => ({ id: String(person.id), name: person.name, username: person.username, avatarUrl: null, initials: person.initials }))}
-          photos={posts.filter((post) => post.name === selectedDemoName && post.imageUrl).map((post) => post.imageUrl!)}
+          friends={[...REQUESTS, ...PEOPLE]
+            .filter((person) => person.name !== selectedDemoName)
+            .slice(0, 4)
+            .map((person) => ({
+              id: String(person.id),
+              name: person.name,
+              username: person.username,
+              avatarUrl: null,
+              initials: person.initials,
+            }))}
+          photos={posts
+            .filter((post) => post.name === selectedDemoName && post.imageUrl)
+            .map((post) => post.imageUrl!)}
           onBack={() => setSelectedDemoName(undefined)}
           onMenu={() => demo("Profile menu will open here in the real Community.")}
           onOpenFriend={(person) => openDemoProfile(person.name)}
-          actions={(
+          actions={
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
@@ -850,15 +1141,44 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                 <Ban className="h-5 w-5" aria-hidden /> Block
               </button>
             </div>
-
-          )}
-          posts={posts.filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id]).length ? posts.filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id]).map((post) => (
-            <article key={post.id} className={POST_SECTION_CLASS}>
-              <p className="px-4 text-xs font-bold text-black/55 dark:text-white/55"><FacebookTimestamp iso={post.createdAt} /> · Demo{post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""}</p>
-              {post.text && <p className="mt-1 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.text}</p>}
-              {post.imageUrl && <PostImage edgeToEdge src={post.imageUrl} alt="Demo post picture preview" authorName={post.name} onOpen={() => setViewerPostId(post.id)} />}
-            </article>
-          )) : <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">No demo posts yet.</p>}
+          }
+          posts={
+            posts.filter(
+              (post) => post.name === selectedDemoName && !post.circleId && !hiddenPosts[post.id],
+            ).length ? (
+              posts
+                .filter(
+                  (post) =>
+                    post.name === selectedDemoName && !post.circleId && !hiddenPosts[post.id],
+                )
+                .map((post) => (
+                  <article key={post.id} className={POST_SECTION_CLASS}>
+                    <p className="px-4 text-xs font-bold text-black/55 dark:text-white/55">
+                      <FacebookTimestamp iso={post.createdAt} /> · Demo
+                      {post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""}
+                    </p>
+                    {post.text && (
+                      <p className="mt-1 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
+                        {post.text}
+                      </p>
+                    )}
+                    {post.imageUrl && (
+                      <PostImage
+                        edgeToEdge
+                        src={post.imageUrl}
+                        alt="Demo post picture preview"
+                        authorName={post.name}
+                        onOpen={() => setViewerPostId(post.id)}
+                      />
+                    )}
+                  </article>
+                ))
+            ) : (
+              <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">
+                No demo posts yet.
+              </p>
+            )
+          }
         />
       )}
 
@@ -866,13 +1186,31 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         <section aria-label="Community feed">
           <div className="px-4 pt-4">
             <ComposerBar
-              avatar={<Avatar initials={demoInitials(demoName || "Mamagist mother")} imageUrl={profilePicture} />}
+              avatar={
+                <Avatar
+                  initials={demoInitials(demoName || "Mamagist mother")}
+                  imageUrl={profilePicture}
+                />
+              }
               label="Share with mothers..."
               onAvatar={() => openDemoProfile(demoName)}
-              onOpen={() => { setComposerFile(undefined); setComposerLifeEvent(false); setComposerOpen(true); }}
-              onPhoto={() => postInput.current?.click()}
+              onOpen={() => {
+                setComposerCircleId(null);
+                setComposerFile(undefined);
+                setComposerLifeEvent(false);
+                setComposerOpen(true);
+              }}
+              onPhoto={() => {
+                setComposerCircleId(null);
+                postInput.current?.click();
+              }}
               onStory={() => storyInput.current?.click()}
-              onLifeEvent={() => { setComposerFile(undefined); setComposerLifeEvent(true); setComposerOpen(true); }}
+              onLifeEvent={() => {
+                setComposerCircleId(null);
+                setComposerFile(undefined);
+                setComposerLifeEvent(true);
+                setComposerOpen(true);
+              }}
             />
 
             <div
@@ -887,7 +1225,11 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                   className="absolute inset-0 text-left"
                 >
                   <span className="absolute inset-x-0 top-0 grid h-[104px] place-items-center">
-                    <Avatar initials={demoInitials(demoName || "Mamagist mother")} imageUrl={profilePicture} size="h-14 w-14 text-lg" />
+                    <Avatar
+                      initials={demoInitials(demoName || "Mamagist mother")}
+                      imageUrl={profilePicture}
+                      size="h-14 w-14 text-lg"
+                    />
                   </span>
                   <span className="absolute inset-x-0 bottom-0 bg-[#fff8f2]/95 px-1 pt-4 pb-2 text-center text-[13px] font-extrabold text-black">
                     Create Story
@@ -905,9 +1247,20 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
 
               {storyPicture && (
                 <div className="relative h-40 w-[104px] shrink-0 snap-start overflow-hidden rounded-2xl bg-black text-left text-white">
-                  <button type="button" aria-label="Open your story" onClick={() => setStoryIndex(0)} className="absolute inset-0 text-left">
-                    <img src={storyPicture} alt="Your chosen story picture preview" className="absolute inset-0 h-full w-full object-cover" />
-                    <span className="absolute right-2 bottom-2 left-2 truncate text-sm font-extrabold">Your Story</span>
+                  <button
+                    type="button"
+                    aria-label="Open your story"
+                    onClick={() => setStoryIndex(0)}
+                    className="absolute inset-0 text-left"
+                  >
+                    <img
+                      src={storyPicture}
+                      alt="Your chosen story picture preview"
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                    <span className="absolute right-2 bottom-2 left-2 truncate text-sm font-extrabold">
+                      Your Story
+                    </span>
                   </button>
                 </div>
               )}
@@ -917,14 +1270,19 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                   type="button"
                   aria-label={`Open ${fullDemoName(story.name)} story`}
                   onClick={() =>
-                    setStoryIndex(storyItems.findIndex((item) => item.id === `demo-story-${story.name}`))
+                    setStoryIndex(
+                      storyItems.findIndex((item) => item.id === `demo-story-${story.name}`),
+                    )
                   }
                   className={`relative h-40 w-[104px] shrink-0 snap-start overflow-hidden rounded-2xl bg-gradient-to-br text-left text-white ${story.tone}`}
                 >
                   <span className="absolute top-2 left-2 grid h-9 w-9 place-items-center rounded-full border-2 border-[#7b1e2b] bg-white text-[11px] font-black text-[#7b1e2b]">
                     {story.initials}
                   </span>
-                  <Heart className="absolute top-1/2 left-1/2 h-14 w-14 -translate-x-1/2 -translate-y-1/2 text-white/25" aria-hidden />
+                  <Heart
+                    className="absolute top-1/2 left-1/2 h-14 w-14 -translate-x-1/2 -translate-y-1/2 text-white/25"
+                    aria-hidden
+                  />
                   <span className="absolute right-2 bottom-2 left-2">
                     <span className="block text-[11px] font-bold text-white/90">Demo story</span>
                     <span className="block truncate text-sm leading-tight font-extrabold">
@@ -945,133 +1303,284 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
               .filter(
                 (post) =>
                   !blockedNames[post.name] &&
-                  (showSaved ? saved[post.id] : !hiddenPosts[post.id]),
+                  (showSaved ? saved[post.id] : !post.circleId && !hiddenPosts[post.id]),
               )
               .map((post) => {
-              const isLiked = Boolean(liked[post.id]);
-              return (
-                <article key={post.id} className={POST_SECTION_CLASS}>
-                  <div className="flex items-center gap-3 px-4">
-                    <button
-                      type="button"
-                      aria-label={`Open ${post.name} profile`}
-                      onClick={() => openDemoProfile(post.name)}
-                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                    >
-                      <Avatar
-                        initials={post.initials}
-                        imageUrl={post.name === demoName ? profilePicture : undefined}
-                      />
-                      <span className="min-w-0">
-                        <span className="block truncate text-[15px] font-extrabold">
-                          <NameWithBadge name={post.name} isVerified={post.isVerified} />
-                        </span>
-                        <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
-                          <FacebookTimestamp iso={post.createdAt} /> · Demo{post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""} <Globe2 className="h-3.5 w-3.5" aria-hidden />
-                        </span>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`More options for ${post.name} post`}
-                      aria-expanded={menuPostId === post.id}
-                      onClick={() => setMenuPostId(menuPostId === post.id ? undefined : post.id)}
-                      className="grid h-10 w-10 place-items-center"
-                    >
-                      <MoreHorizontal className="h-6 w-6" aria-hidden />
-                    </button>
-                  </div>
-                  {menuPostId === post.id && (
-                    <div className="absolute top-12 right-4 z-20 w-56 overflow-hidden rounded-2xl border border-black/10 bg-white shadow-xl dark:border-white/15 dark:bg-[#171717]">
-                      <button type="button" onClick={() => { setSaved((old) => ({ ...old, [post.id]: !old[post.id] })); setMenuPostId(undefined); demo(saved[post.id] ? "Removed from Saved." : "Saved in this demo. Find Saved posts on your Profile."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Bookmark className="h-5 w-5" aria-hidden />{saved[post.id] ? "Remove from Saved" : "Save post"}</button>
-                      {post.imageUrl && <button type="button" onClick={() => { setMenuPostId(undefined); void savePhotoToPhone(post.imageUrl!, post.name).then(() => demo("Photo saved to your phone.")); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Download className="h-5 w-5" aria-hidden />Save photo to phone</button>}
-                      <button type="button" aria-label="Share post" onClick={() => { setMenuPostId(undefined); setSharePostId(post.id); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Share2 className="h-5 w-5" aria-hidden />Share</button>
-                      {post.name !== demoName && <>
-                        <button type="button" onClick={() => { setHiddenPosts((old) => ({ ...old, [post.id]: !old[post.id] })); setMenuPostId(undefined); demo(hiddenPosts[post.id] ? "Post is back in your demo feed." : "Post hidden from your demo feed."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold">{hiddenPosts[post.id] ? <Eye className="h-5 w-5" aria-hidden /> : <EyeOff className="h-5 w-5" aria-hidden />}{hiddenPosts[post.id] ? "Unhide this post" : "Hide this post"}</button>
-                        <button type="button" onClick={() => { setFollowingNames((old) => ({ ...old, [post.name]: !old[post.name] })); setMenuPostId(undefined); demo(followingNames[post.name] ? `You unfollowed ${post.name} in demo.` : `You now follow ${post.name} in demo.`); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold">{followingNames[post.name] ? <UserMinus className="h-5 w-5" aria-hidden /> : <UserCheck className="h-5 w-5" aria-hidden />}{followingNames[post.name] ? `Unfollow ${post.name}` : `Follow ${post.name}`}</button>
-                        <button type="button" onClick={() => { setMenuPostId(undefined); demo("Report sent in this demo."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Flag className="h-5 w-5" aria-hidden />Report</button>
-                        <button type="button" onClick={() => { setMenuPostId(undefined); demo("Impersonation report sent in this demo."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Flag className="h-5 w-5" aria-hidden />Report impersonation</button>
-                        <button type="button" onClick={() => { setBlockedNames((old) => ({ ...old, [post.name]: true })); setMenuPostId(undefined); demo(`${post.name} blocked in this demo.`); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Ban className="h-5 w-5" aria-hidden />Block {post.name}</button>
-                      </>}
-                      {post.name === demoName && <>
-                        <button type="button" onClick={() => { setEditingPostId(post.id); setEditDraft(post.text); setMenuPostId(undefined); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Pencil className="h-5 w-5" aria-hidden />Edit post</button>
-                        <button type="button" onClick={() => { setPosts((old) => old.filter((item) => item.id !== post.id)); setMenuPostId(undefined); demo("Demo post deleted."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold text-[#7b1e2b]"><Trash2 className="h-5 w-5" aria-hidden />Delete post</button>
-                      </>}
-                    </div>
-                  )}
-                  {editingPostId === post.id ? (
-                    <div className="mt-3 px-4">
-                      <label className="block">
-                        <span className="sr-only">Edit post words</span>
-                        <textarea
-                          value={editDraft}
-                          onChange={(event) => setEditDraft(event.target.value)}
-                          rows={3}
-                          className="w-full resize-none rounded-2xl bg-[#fff3ec] p-3 text-[15px] outline-none dark:bg-[#1c1c1e]"
+                const isLiked = Boolean(liked[post.id]);
+                return (
+                  <article key={post.id} className={POST_SECTION_CLASS}>
+                    <div className="flex items-center gap-3 px-4">
+                      <button
+                        type="button"
+                        aria-label={`Open ${post.name} profile`}
+                        onClick={() => openDemoProfile(post.name)}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      >
+                        <Avatar
+                          initials={post.initials}
+                          imageUrl={post.name === demoName ? profilePicture : undefined}
                         />
-                      </label>
-                      <div className="mt-2 flex gap-2">
-                        <button
-                          type="button"
-                          disabled={!editDraft.trim() && !post.imageUrl}
-                          onClick={() => {
-                            setPosts((old) =>
-                              old.map((item) =>
-                                item.id === post.id ? { ...item, text: editDraft.trim() } : item,
-                              ),
-                            );
-                            setEditingPostId(undefined);
-                            demo("Demo post updated.");
-                          }}
-                          className="h-11 flex-1 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white disabled:opacity-40"
-                        >
-                          Save changes
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingPostId(undefined)}
-                          className="h-11 flex-1 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
-                        >
-                          Cancel
-                        </button>
-                      </div>
+                        <span className="min-w-0">
+                          <span className="block truncate text-[15px] font-extrabold">
+                            <NameWithBadge name={post.name} isVerified={post.isVerified} />
+                          </span>
+                          <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
+                            <FacebookTimestamp iso={post.createdAt} /> · Demo
+                            {post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""}{" "}
+                            <Globe2 className="h-3.5 w-3.5" aria-hidden />
+                          </span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`More options for ${post.name} post`}
+                        aria-expanded={menuPostId === post.id}
+                        onClick={() => setMenuPostId(menuPostId === post.id ? undefined : post.id)}
+                        className="grid h-10 w-10 place-items-center"
+                      >
+                        <MoreHorizontal className="h-6 w-6" aria-hidden />
+                      </button>
                     </div>
-                  ) : (
-                    <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.text}</p>
-                  )}
-                  {post.imageUrl && (
-                    <PostImage edgeToEdge src={post.imageUrl} alt="Demo post picture preview" authorName={post.name} onOpen={() => setViewerPostId(post.id)} />
-                  )}
-                  <div className="mt-2 grid grid-cols-3 px-4 text-sm font-semibold text-black/70 dark:text-white/70">
-                    <button
-                      type="button"
-                      aria-label={`Like ${post.name} post`}
-                      aria-pressed={isLiked}
-                      onClick={() => setLiked((old) => ({ ...old, [post.id]: !old[post.id] }))}
-                      className={`flex min-h-10 items-center gap-1.5 ${isLiked ? "text-[#7b1e2b]" : ""}`}
-                    >
-                      <Heart className="h-5 w-5" fill={isLiked ? WINE : "none"} aria-hidden />
-                      {post.likes + (isLiked ? 1 : 0)}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCommentPostId(post.id)}
-                      className="flex min-h-10 items-center justify-center gap-1.5"
-                    >
-                      <MessageCircle className="h-5 w-5" aria-hidden /> {(demoComments[post.id] ?? []).length} Comment
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Share ${post.name} post`}
-                      onClick={() => setSharePostId(post.id)}
-                      className="flex min-h-10 items-center justify-end gap-1.5"
-                    >
-                      <Share2 className="h-5 w-5" aria-hidden /> Share
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+                    {menuPostId === post.id && (
+                      <div className="absolute top-12 right-4 z-20 w-56 overflow-hidden rounded-2xl border border-black/10 bg-white shadow-xl dark:border-white/15 dark:bg-[#171717]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSaved((old) => ({ ...old, [post.id]: !old[post.id] }));
+                            setMenuPostId(undefined);
+                            demo(
+                              saved[post.id]
+                                ? "Removed from Saved."
+                                : "Saved in this demo. Find Saved posts on your Profile.",
+                            );
+                          }}
+                          className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
+                        >
+                          <Bookmark className="h-5 w-5" aria-hidden />
+                          {saved[post.id] ? "Remove from Saved" : "Save post"}
+                        </button>
+                        {post.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuPostId(undefined);
+                              void savePhotoToPhone(post.imageUrl!, post.name).then(() =>
+                                demo("Photo saved to your phone."),
+                              );
+                            }}
+                            className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
+                          >
+                            <Download className="h-5 w-5" aria-hidden />
+                            Save photo to phone
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Share post"
+                          onClick={() => {
+                            setMenuPostId(undefined);
+                            setSharePostId(post.id);
+                          }}
+                          className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
+                        >
+                          <Share2 className="h-5 w-5" aria-hidden />
+                          Share
+                        </button>
+                        {post.name !== demoName && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHiddenPosts((old) => ({ ...old, [post.id]: !old[post.id] }));
+                                setMenuPostId(undefined);
+                                demo(
+                                  hiddenPosts[post.id]
+                                    ? "Post is back in your demo feed."
+                                    : "Post hidden from your demo feed.",
+                                );
+                              }}
+                              className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
+                            >
+                              {hiddenPosts[post.id] ? (
+                                <Eye className="h-5 w-5" aria-hidden />
+                              ) : (
+                                <EyeOff className="h-5 w-5" aria-hidden />
+                              )}
+                              {hiddenPosts[post.id] ? "Unhide this post" : "Hide this post"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFollowingNames((old) => ({
+                                  ...old,
+                                  [post.name]: !old[post.name],
+                                }));
+                                setMenuPostId(undefined);
+                                demo(
+                                  followingNames[post.name]
+                                    ? `You unfollowed ${post.name} in demo.`
+                                    : `You now follow ${post.name} in demo.`,
+                                );
+                              }}
+                              className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
+                            >
+                              {followingNames[post.name] ? (
+                                <UserMinus className="h-5 w-5" aria-hidden />
+                              ) : (
+                                <UserCheck className="h-5 w-5" aria-hidden />
+                              )}
+                              {followingNames[post.name]
+                                ? `Unfollow ${post.name}`
+                                : `Follow ${post.name}`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMenuPostId(undefined);
+                                demo("Report sent in this demo.");
+                              }}
+                              className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
+                            >
+                              <Flag className="h-5 w-5" aria-hidden />
+                              Report
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMenuPostId(undefined);
+                                demo("Impersonation report sent in this demo.");
+                              }}
+                              className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
+                            >
+                              <Flag className="h-5 w-5" aria-hidden />
+                              Report impersonation
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBlockedNames((old) => ({ ...old, [post.name]: true }));
+                                setMenuPostId(undefined);
+                                demo(`${post.name} blocked in this demo.`);
+                              }}
+                              className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
+                            >
+                              <Ban className="h-5 w-5" aria-hidden />
+                              Block {post.name}
+                            </button>
+                          </>
+                        )}
+                        {post.name === demoName && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingPostId(post.id);
+                                setEditDraft(post.text);
+                                setMenuPostId(undefined);
+                              }}
+                              className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
+                            >
+                              <Pencil className="h-5 w-5" aria-hidden />
+                              Edit post
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPosts((old) => old.filter((item) => item.id !== post.id));
+                                setMenuPostId(undefined);
+                                demo("Demo post deleted.");
+                              }}
+                              className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold text-[#7b1e2b]"
+                            >
+                              <Trash2 className="h-5 w-5" aria-hidden />
+                              Delete post
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                    {editingPostId === post.id ? (
+                      <div className="mt-3 px-4">
+                        <label className="block">
+                          <span className="sr-only">Edit post words</span>
+                          <textarea
+                            value={editDraft}
+                            onChange={(event) => setEditDraft(event.target.value)}
+                            rows={3}
+                            className="w-full resize-none rounded-2xl bg-[#fff3ec] p-3 text-[15px] outline-none dark:bg-[#1c1c1e]"
+                          />
+                        </label>
+                        <div className="mt-2 flex gap-2">
+                          <button
+                            type="button"
+                            disabled={!editDraft.trim() && !post.imageUrl}
+                            onClick={() => {
+                              setPosts((old) =>
+                                old.map((item) =>
+                                  item.id === post.id ? { ...item, text: editDraft.trim() } : item,
+                                ),
+                              );
+                              setEditingPostId(undefined);
+                              demo("Demo post updated.");
+                            }}
+                            className="h-11 flex-1 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white disabled:opacity-40"
+                          >
+                            Save changes
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingPostId(undefined)}
+                            className="h-11 flex-1 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
+                        {post.text}
+                      </p>
+                    )}
+                    {post.imageUrl && (
+                      <PostImage
+                        edgeToEdge
+                        src={post.imageUrl}
+                        alt="Demo post picture preview"
+                        authorName={post.name}
+                        onOpen={() => setViewerPostId(post.id)}
+                      />
+                    )}
+                    <div className="mt-2 grid grid-cols-3 px-4 text-sm font-semibold text-black/70 dark:text-white/70">
+                      <button
+                        type="button"
+                        aria-label={`Like ${post.name} post`}
+                        aria-pressed={isLiked}
+                        onClick={() => setLiked((old) => ({ ...old, [post.id]: !old[post.id] }))}
+                        className={`flex min-h-10 items-center gap-1.5 ${isLiked ? "text-[#7b1e2b]" : ""}`}
+                      >
+                        <Heart className="h-5 w-5" fill={isLiked ? WINE : "none"} aria-hidden />
+                        {post.likes + (isLiked ? 1 : 0)}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCommentPostId(post.id)}
+                        className="flex min-h-10 items-center justify-center gap-1.5"
+                      >
+                        <MessageCircle className="h-5 w-5" aria-hidden />{" "}
+                        {(demoComments[post.id] ?? []).length} Comment
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Share ${post.name} post`}
+                        onClick={() => setSharePostId(post.id)}
+                        className="flex min-h-10 items-center justify-end gap-1.5"
+                      >
+                        <Share2 className="h-5 w-5" aria-hidden /> Share
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
           </div>
 
           <section aria-label="Friend requests" className="px-4 pt-5">
@@ -1096,27 +1605,51 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           <h2 className="text-2xl leading-none font-black">Friends</h2>
           <label className="mt-4 block">
             <span className="sr-only">Search mothers by name or username</span>
-            <input value={peopleSearch} onChange={(event) => setPeopleSearch(event.target.value)} placeholder="Search name or @username" className="h-12 w-full rounded-full border border-black/10 bg-[#fff3ec] px-4 text-base outline-none focus:border-[#7b1e2b] dark:border-white/15 dark:bg-[#1c1c1e]" />
+            <input
+              value={peopleSearch}
+              onChange={(event) => setPeopleSearch(event.target.value)}
+              placeholder="Search name or @username"
+              className="h-12 w-full rounded-full border border-black/10 bg-[#fff3ec] px-4 text-base outline-none focus:border-[#7b1e2b] dark:border-white/15 dark:bg-[#1c1c1e]"
+            />
           </label>
           {peopleSearch.trim() && (
             <>
               <h3 className="mt-6 text-[22px] font-black">Search results</h3>
               <div className="mt-3 space-y-3">
                 {[
-                  ...INITIAL_POSTS.filter((post) => post.isVerified).map((post) => ({ id: post.id, name: post.name, username: post.username ?? "", initials: post.initials, isVerified: true })),
+                  ...INITIAL_POSTS.filter((post) => post.isVerified).map((post) => ({
+                    id: post.id,
+                    name: post.name,
+                    username: post.username ?? "",
+                    initials: post.initials,
+                    isVerified: true,
+                  })),
                   ...REQUESTS.map((person) => ({ ...person, isVerified: false })),
                   ...PEOPLE.map((person) => ({ ...person, isVerified: false })),
                 ]
                   .filter((person) => {
                     const query = peopleSearch.trim().replace(/^@/, "").toLowerCase();
-                    return person.name.toLowerCase().includes(query) || person.username.toLowerCase().includes(query);
+                    return (
+                      person.name.toLowerCase().includes(query) ||
+                      person.username.toLowerCase().includes(query)
+                    );
                   })
                   .map((person) => (
-                    <button key={`${person.name}-${person.username}`} type="button" aria-label={`Open ${person.name} profile`} onClick={() => openDemoProfile(person.name)} className="flex w-full items-center gap-2.5 rounded-2xl border border-black/10 bg-white p-2.5 text-left dark:border-white/15 dark:bg-[#111111]">
+                    <button
+                      key={`${person.name}-${person.username}`}
+                      type="button"
+                      aria-label={`Open ${person.name} profile`}
+                      onClick={() => openDemoProfile(person.name)}
+                      className="flex w-full items-center gap-2.5 rounded-2xl border border-black/10 bg-white p-2.5 text-left dark:border-white/15 dark:bg-[#111111]"
+                    >
                       <Avatar initials={person.initials} size="h-12 w-12 text-sm" />
                       <span className="min-w-0">
-                        <span className="block truncate text-[15px] font-extrabold"><NameWithBadge name={person.name} isVerified={person.isVerified} /></span>
-                        <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">@{person.username}</span>
+                        <span className="block truncate text-[15px] font-extrabold">
+                          <NameWithBadge name={person.name} isVerified={person.isVerified} />
+                        </span>
+                        <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">
+                          @{person.username}
+                        </span>
                       </span>
                     </button>
                   ))}
@@ -1145,7 +1678,9 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                   <Avatar initials={person.initials} size="h-12 w-12 text-sm" />
                   <span className="min-w-0">
                     <span className="block truncate text-[15px] font-extrabold">{person.name}</span>
-                    <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">@{person.username}</span>
+                    <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">
+                      @{person.username}
+                    </span>
                   </span>
                 </button>
                 <button
@@ -1159,9 +1694,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                     );
                   }}
                   className={`flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-sm font-extrabold ${
-                    added[person.id]
-                      ? "bg-black/5 dark:bg-white/10"
-                      : "bg-[#7b1e2b] text-white"
+                    added[person.id] ? "bg-black/5 dark:bg-white/10" : "bg-[#7b1e2b] text-white"
                   }`}
                 >
                   <UserPlus className="h-5 w-5" aria-hidden />
@@ -1174,65 +1707,32 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
       )}
 
       {!selectedDemoName && tab === "circles" && (
-        <section aria-label="Circles" className="px-4 pt-4">
-          <h2 className="text-2xl leading-none font-black">Circles</h2>
-          <p className="mt-1.5 text-sm text-black/60 dark:text-white/65">
-            Small mother groups. Demo only for now.
-          </p>
-          <div className="mt-4 space-y-2.5">
-            {CIRCLES.map((circle) => (
-              <div
-                key={circle.id}
-                className="overflow-hidden rounded-2xl border border-black/10 bg-white dark:border-white/15 dark:bg-[#111111]"
-              >
-                <div className="relative h-28 bg-gradient-to-br from-[#ffd3c0] via-[#f4b183] to-[#7b1e2b]">
-                  {circlePictures[circle.id] ? (
-                    <img
-                      src={circlePictures[circle.id]}
-                      alt={`${circle.name} circle picture preview`}
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
-                  ) : (
-                    <span className="absolute inset-0 grid place-items-center text-7xl font-black text-white/30">
-                      {circle.initials}
-                    </span>
-                  )}
-                  <span className="absolute top-3 right-3 rounded-md bg-black/75 px-2 py-1 text-[10px] font-black tracking-wide text-white">
-                    DEMO
-                  </span>
-                </div>
-                <div className="p-3">
-                  <h3 className="text-base font-black">{circle.name}</h3>
-                  <p className="mt-1 text-sm text-black/60 dark:text-white/65">{circle.detail}</p>
-                  <p className="mt-1 text-sm font-bold text-[#7b1e2b]">{circle.members}</p>
-                  <div className="mt-3 flex gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => demo(`${circle.name} circle is a demo sample.`)}
-                      className="h-11 flex-1 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white"
-                    >
-                      Open demo circle
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Choose ${circle.name} circle picture`}
-                      onClick={() => {
-                        selectedCircle.current = circle.id;
-                        circleInput.current?.click();
-                      }}
-                      className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]"
-                    >
-                      <Camera className="h-5 w-5" aria-hidden /> Picture
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-          <p className="mt-4 text-center text-[13px] font-bold text-black/55 dark:text-white/55">
-            Circle picture preview stays on this phone. Nothing is uploaded.
-          </p>
-        </section>
+        <DemoCircles
+          posts={posts}
+          demoName={demoName}
+          demoInitials={demoInitials(demoName || "Mamagist mother")}
+          profilePicture={profilePicture}
+          circlePictures={circlePictures}
+          onChoosePicture={(circleId) => {
+            selectedCircle.current = circleId;
+            circleInput.current?.click();
+          }}
+          onNotice={demo}
+          onOpenComposer={(circleId) => {
+            setComposerCircleId(circleId);
+            setComposerFile(undefined);
+            setComposerLifeEvent(false);
+            setComposerOpen(true);
+          }}
+          onOpenPhotoComposer={(circleId) => {
+            setComposerCircleId(circleId);
+            postInput.current?.click();
+          }}
+          onOpenPicture={(post) => setViewerPostId(post.id)}
+          onOpenProfile={openDemoProfile}
+          onComment={(post) => setCommentPostId(post.id)}
+          onShare={(post) => setSharePostId(post.id)}
+        />
       )}
 
       {!selectedDemoName && tab === "chat" && !openChat && (
@@ -1257,12 +1757,18 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                   onClick={() => setOpenChat(chat.name)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <span className="block truncate text-[15px] font-extrabold"><NameWithBadge name={chat.name} isVerified={chat.isVerified} /></span>
+                  <span className="block truncate text-[15px] font-extrabold">
+                    <NameWithBadge name={chat.name} isVerified={chat.isVerified} />
+                  </span>
                   <span className="block truncate text-[13px] text-black/55 dark:text-white/55">
                     {chatMessages[chat.name]?.at(-1) ?? chat.text}
                   </span>
                 </button>
-                <FacebookTimestamp iso={chat.createdAt} label="Last message" className="text-xs font-bold text-[#7b1e2b]" />
+                <FacebookTimestamp
+                  iso={chat.createdAt}
+                  label="Last message"
+                  className="text-xs font-bold text-[#7b1e2b]"
+                />
               </div>
             ))}
           </div>
@@ -1291,7 +1797,12 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                 size="h-10 w-10 text-xs"
               />
               <span className="min-w-0">
-                <span className="block truncate text-base font-black"><NameWithBadge name={openChat} isVerified={CHATS.find((chat) => chat.name === openChat)?.isVerified} /></span>
+                <span className="block truncate text-base font-black">
+                  <NameWithBadge
+                    name={openChat}
+                    isVerified={CHATS.find((chat) => chat.name === openChat)?.isVerified}
+                  />
+                </span>
                 <span className="block text-xs text-black/55 dark:text-white/55">
                   Demo conversation
                 </span>
@@ -1354,18 +1865,45 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           <h2 className="text-2xl leading-none font-black">Notifications</h2>
           <div className="mt-4 space-y-2.5">
             {[
-              { name: "Mamagist", isVerified: true, initials: "M", body: "welcomed you to Community. Demo only." },
-              { name: "Debby", isVerified: true, initials: "D", body: "is ready in Ask Debby. Demo only." },
-              { name: "Aisha Bello", isVerified: false, initials: "AB", body: "liked your post. Demo only." },
+              {
+                name: "Mamagist",
+                isVerified: true,
+                initials: "M",
+                body: "welcomed you to Community. Demo only.",
+              },
+              {
+                name: "Debby",
+                isVerified: true,
+                initials: "D",
+                body: "is ready in Ask Debby. Demo only.",
+              },
+              {
+                name: "Aisha Bello",
+                isVerified: false,
+                initials: "AB",
+                body: "liked your post. Demo only.",
+              },
             ].map((item) => (
-              <div key={item.name} className="flex items-center gap-3 rounded-2xl border border-black/10 p-3 dark:border-white/15">
-                <button type="button" aria-label={`Open ${item.name} profile`} onClick={() => openDemoProfile(item.name)}>
+              <div
+                key={item.name}
+                className="flex items-center gap-3 rounded-2xl border border-black/10 p-3 dark:border-white/15"
+              >
+                <button
+                  type="button"
+                  aria-label={`Open ${item.name} profile`}
+                  onClick={() => openDemoProfile(item.name)}
+                >
                   <Avatar initials={item.initials} />
                 </button>
                 <p className="min-w-0 flex-1 text-[15px]">
-                  <button type="button" onClick={() => openDemoProfile(item.name)} className="font-extrabold">
+                  <button
+                    type="button"
+                    onClick={() => openDemoProfile(item.name)}
+                    className="font-extrabold"
+                  >
                     <NameWithBadge name={item.name} isVerified={item.isVerified} />
-                  </button>{" "}{item.body}
+                  </button>{" "}
+                  {item.body}
                 </p>
               </div>
             ))}
@@ -1375,10 +1913,24 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
       {composerOpen && (
         <FullCreatePostPage
           name={demoName}
-          avatar={<Avatar initials={demoInitials(demoName || "Mamagist mother")} imageUrl={profilePicture} />}
+          avatar={
+            <Avatar
+              initials={demoInitials(demoName || "Mamagist mother")}
+              imageUrl={profilePicture}
+            />
+          }
           initialLifeEvent={composerLifeEvent}
           initialFile={composerFile}
-          onClose={() => { setComposerOpen(false); setComposerFile(undefined); }}
+          audienceLabel={
+            composerCircleId
+              ? (CIRCLES.find((circle) => circle.id === composerCircleId)?.name ?? "Demo circle")
+              : "Joined mothers"
+          }
+          onClose={() => {
+            setComposerOpen(false);
+            setComposerFile(undefined);
+            setComposerCircleId(null);
+          }}
           onPublish={publishDemoPost}
         />
       )}
@@ -1406,18 +1958,27 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           likeCount={viewerPost.likes + (liked[viewerPost.id] ? 1 : 0)}
           liked={Boolean(liked[viewerPost.id])}
           commentCount={(demoComments[viewerPost.id] ?? []).length}
-          actions={viewerPost.name === demoName ? [{
-            label: "Delete",
-            danger: true,
-            onClick: () => {
-              if (!window.confirm("Delete this picture for good?")) return false;
-              setPosts((old) => old.filter((item) => item.id !== viewerPost.id));
-              demo("Demo picture deleted.");
-            },
-          }] : []}
+          actions={
+            viewerPost.name === demoName
+              ? [
+                  {
+                    label: "Delete",
+                    danger: true,
+                    onClick: () => {
+                      if (!window.confirm("Delete this picture for good?")) return false;
+                      setPosts((old) => old.filter((item) => item.id !== viewerPost.id));
+                      demo("Demo picture deleted.");
+                    },
+                  },
+                ]
+              : []
+          }
           onClose={() => setViewerPostId(undefined)}
           onLike={() => setLiked((old) => ({ ...old, [viewerPost.id]: !old[viewerPost.id] }))}
-          onComment={() => { setViewerPostId(undefined); setCommentPostId(viewerPost.id); }}
+          onComment={() => {
+            setViewerPostId(undefined);
+            setCommentPostId(viewerPost.id);
+          }}
         />
       )}
       {commentPost && (
@@ -1429,10 +1990,19 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
             likedByMe: Boolean(liked[commentPost.id]),
             comments: demoComments[commentPost.id] ?? [],
           }}
-          me={{ id: "demo-you", name: demoName, username: demoUsername, avatarUrl: profilePicture ?? null, initials: demoInitials(demoName || "Mamagist mother") }}
+          me={{
+            id: "demo-you",
+            name: demoName,
+            username: demoUsername,
+            avatarUrl: profilePicture ?? null,
+            initials: demoInitials(demoName || "Mamagist mother"),
+          }}
           onClose={() => setCommentPostId(undefined)}
           onLikePost={() => setLiked((old) => ({ ...old, [commentPost.id]: !old[commentPost.id] }))}
-          onSharePost={() => { setCommentPostId(undefined); setSharePostId(commentPost.id); }}
+          onSharePost={() => {
+            setCommentPostId(undefined);
+            setSharePostId(commentPost.id);
+          }}
           onAdd={(body, parentCommentId) => {
             setDemoComments((old) => ({
               ...old,
@@ -1445,13 +2015,23 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                   parentCommentId,
                   body,
                   createdAt: new Date().toISOString(),
-                  author: { id: "demo-you", name: demoName, username: demoUsername, avatarUrl: profilePicture ?? null, initials: demoInitials(demoName || "Mamagist mother") },
+                  author: {
+                    id: "demo-you",
+                    name: demoName,
+                    username: demoUsername,
+                    avatarUrl: profilePicture ?? null,
+                    initials: demoInitials(demoName || "Mamagist mother"),
+                  },
                   reactionCounts: {},
                   myReaction: null,
                 },
               ],
             }));
-            demo(parentCommentId ? "Demo reply stays on this phone only." : "Demo comment stays on this phone only.");
+            demo(
+              parentCommentId
+                ? "Demo reply stays on this phone only."
+                : "Demo comment stays on this phone only.",
+            );
             return true;
           }}
           onReaction={(comment, reaction) => {
@@ -1460,7 +2040,8 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
               [commentPost.id]: (old[commentPost.id] ?? []).map((item) => {
                 if (item.id !== comment.id) return item;
                 const counts = { ...(item.reactionCounts ?? {}) };
-                if (item.myReaction) counts[item.myReaction] = Math.max(0, (counts[item.myReaction] ?? 1) - 1);
+                if (item.myReaction)
+                  counts[item.myReaction] = Math.max(0, (counts[item.myReaction] ?? 1) - 1);
                 if (reaction) counts[reaction] = (counts[reaction] ?? 0) + 1;
                 return { ...item, reactionCounts: counts, myReaction: reaction };
               }),
@@ -1471,7 +2052,9 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
             if (!window.confirm("Delete this comment for good?")) return false;
             setDemoComments((old) => ({
               ...old,
-              [commentPost.id]: (old[commentPost.id] ?? []).filter((item) => item.id !== comment.id && item.parentCommentId !== comment.id),
+              [commentPost.id]: (old[commentPost.id] ?? []).filter(
+                (item) => item.id !== comment.id && item.parentCommentId !== comment.id,
+              ),
             }));
             demo("Demo comment deleted.");
             return true;
@@ -1483,7 +2066,10 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
             setCommentPostId(undefined);
             demo(`${comment.author.name} blocked in this demo.`);
           }}
-          onOpenProfile={(person) => { setCommentPostId(undefined); openDemoProfile(person.name); }}
+          onOpenProfile={(person) => {
+            setCommentPostId(undefined);
+            openDemoProfile(person.name);
+          }}
         />
       )}
       {shareTarget && (
@@ -1491,7 +2077,13 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           authorName={shareTarget.name}
           authorVerified={shareTarget.isVerified}
           circles={CIRCLES.map((circle) => ({ id: circle.id, name: circle.name }))}
-          friends={CHATS.map((chat) => ({ id: chat.name, name: chat.name, username: chat.username, isVerified: chat.isVerified, avatar: <Avatar initials={chat.initials} size="h-10 w-10 text-xs" /> }))}
+          friends={CHATS.map((chat) => ({
+            id: chat.name,
+            name: chat.name,
+            username: chat.username,
+            isVerified: chat.isVerified,
+            avatar: <Avatar initials={chat.initials} size="h-10 w-10 text-xs" />,
+          }))}
           onClose={() => setSharePostId(undefined)}
           onShare={(choice) => void shareDemoPost(shareTarget, choice)}
         />
@@ -1499,7 +2091,6 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
     </main>
   );
 }
-
 
 export function CommunityPage() {
   const { user, loading } = useAuth();
@@ -1528,16 +2119,26 @@ export function CommunityPage() {
 
   if (loading || (user && !community.data)) {
     return (
-      <main aria-label="Loading Community" aria-busy="true" className="min-h-screen bg-white px-4 pt-4 text-black dark:bg-black dark:text-white">
+      <main
+        aria-label="Loading Community"
+        aria-busy="true"
+        className="min-h-screen bg-white px-4 pt-4 text-black dark:bg-black dark:text-white"
+      >
         <div className="h-8 w-40 animate-pulse rounded-full bg-[#fff3ec] dark:bg-[#2b1116]" />
         <div className="mt-4 grid grid-cols-5 gap-2">
           {Array.from({ length: 5 }).map((_, index) => (
-            <div key={index} className="h-12 animate-pulse rounded-2xl bg-[#fff3ec] dark:bg-[#2b1116]" />
+            <div
+              key={index}
+              className="h-12 animate-pulse rounded-2xl bg-[#fff3ec] dark:bg-[#2b1116]"
+            />
           ))}
         </div>
         <div className="mt-5 space-y-3">
           {Array.from({ length: 3 }).map((_, index) => (
-            <div key={index} className="h-36 animate-pulse rounded-3xl bg-[#fff3ec] dark:bg-[#2b1116]" />
+            <div
+              key={index}
+              className="h-36 animate-pulse rounded-3xl bg-[#fff3ec] dark:bg-[#2b1116]"
+            />
           ))}
         </div>
       </main>
@@ -1548,7 +2149,9 @@ export function CommunityPage() {
     return <CommunityConsent userId={user.id} me={state.me} onJoined={reload} />;
   }
   if (state?.mode === "real" && user) {
-    return <RealCommunityPage userId={user.id} data={state} reload={reload} initialView={initialView} />;
+    return (
+      <RealCommunityPage userId={user.id} data={state} reload={reload} initialView={initialView} />
+    );
   }
   return <DemoCommunityPage initialView={initialView} />;
 }

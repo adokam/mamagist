@@ -71,7 +71,6 @@ file when possible. Remove picture clears avatar_url and deletes the own
 storage file when possible. No migration is needed because the existing
 bucket, delete policy and public profile RPC cover it.
 
-
 Community header has no Real community banner and no saved bookmark. Saved
 posts open from Profile. Red badges show friend requests, unread chats and
 unread notifications. Create Story is first, Your Story is next when posted,
@@ -93,7 +92,6 @@ Run it once after the notifications and admin reports migration. It adds
 admin-only counts for total users, joined Community, posts, live stories,
 comments and reports waiting. The panel is hidden in Profile for an admin
 only. Community has no shield or Reports entry.
-
 
 ## Community profile, cover and life events (2026-12-26)
 
@@ -161,3 +159,40 @@ The Mamagist title row and Home, Friends, Circles, Chat and Notifications tab ro
   `social_admin_assign_official_identity(account_id, display_name, username, true)`
   for each account, or uses service role in Supabase. Normal mothers cannot
   call it successfully and cannot set their own badge.
+
+## Community Circles Facebook layout (2026-12-26)
+
+- Circles opens on Your Circles, with Posts and Discover beside it. Your
+  Circles lists joined circles only, pinned first, then new posts and recent
+  activity, then name. Posts shows posts from joined circles only. Discover
+  shows unjoined public circles only. Search filters the open subtab by
+  circle name and description. Home feed still shows main feed posts only;
+  joined-circle feed ranking is later research and was not changed here.
+- Inside a circle is a dedicated view with cover picture, public member
+  count, member faces, Invite, Posts, About, Photos and Members. Composer
+  opens the full Create post page already set to that circle. Phone back
+  returns to the Circles list and stays in Community. Circle posts reuse the
+  normal post card actions. Photos opens the existing picture viewer with
+  Save photo.
+- The circle three-dot menu is Manage your content, Pin or Unpin circle,
+  Share, Report circle, Manage notifications and Leave circle. Invite and
+  share to a friend use existing friend chat. No fake invite record is made.
+- Creating a public circle joins the creator at once as circle admin through
+  one RPC. Reserved Mamagist, Debby, Admin and Support names and duplicate
+  circle names are blocked for normal mothers. Seeded Mother Support, Daily
+  Help and Ask Mothers belong to Mamagist and are moderated by global admin.
+  Circle admin can edit her circle, remove a normal member, make another
+  member admin and hide a post inside her circle. A circle admin cannot
+  remove another admin. A sole admin of a mother-created circle must make
+  another admin before leaving.
+- Migration `20261226200000_social_circles_facebook_layout.sql` adds member
+  last seen, pin and notification choice, circle reports, atomic create and
+  admin RPCs, mute-aware circle post notifications and admin report circle
+  fields. Existing members start last seen at migration time so no false
+  huge new-post count appears. Direct circle and member writes are closed
+  where an RPC must check the actor, so a mother cannot make herself admin,
+  remove another mother, edit another circle or read reports. Frontend falls
+  back to old circle fields before the SQL is live and does not lock mothers
+  out of Community.
+- Demo fallback mirrors Your Circles, Posts, Discover, inside circle, menu
+  and create locally, clearly labelled demo.

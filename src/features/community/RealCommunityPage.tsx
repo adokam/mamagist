@@ -4,7 +4,6 @@ import {
   Ban,
   Bell,
   Bookmark,
-  Camera,
   Download,
   Eye,
   EyeOff,
@@ -36,7 +35,6 @@ import {
   answerFriendRequest,
   blockUser,
   checkUsernameAvailability,
-  createCircle,
   createPost,
   createStory,
   deleteComment,
@@ -44,9 +42,7 @@ import {
   editPost,
   hidePost,
   initialsFor,
-  joinCircle,
   joinCommunity,
-  leaveCircle,
   loadPublicProfile,
   markConversationRead,
   markNotificationsRead,
@@ -72,6 +68,7 @@ import {
   type Person,
   type PublicProfile,
 } from "./communityApi";
+import { RealCircles } from "./Circles";
 import { CommentSheet } from "./CommentThread";
 import { NameWithBadge, VerifiedBadge } from "./Identity";
 import { UsernameField, type UsernameAvailability } from "./UsernameField";
@@ -103,7 +100,10 @@ export type CommunityInitialView = "saved";
 function CountBadge({ count, label }: { count: number; label: string }) {
   if (!count) return null;
   return (
-    <span aria-label={`${count} ${label}`} className="absolute top-0.5 right-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[10px] leading-none font-black text-white">
+    <span
+      aria-label={`${count} ${label}`}
+      className="absolute top-0.5 right-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[10px] leading-none font-black text-white"
+    >
       {count > 99 ? "99+" : count}
     </span>
   );
@@ -111,9 +111,15 @@ function CountBadge({ count, label }: { count: number; label: string }) {
 
 function Avatar({ person, size = "h-10 w-10 text-xs" }: { person: Person; size?: string }) {
   return (
-    <span className={`relative grid shrink-0 place-items-center overflow-hidden rounded-full border-2 border-[#7b1e2b] bg-white font-extrabold text-black dark:bg-[#fff3ec] ${size}`}>
+    <span
+      className={`relative grid shrink-0 place-items-center overflow-hidden rounded-full border-2 border-[#7b1e2b] bg-white font-extrabold text-black dark:bg-[#fff3ec] ${size}`}
+    >
       {person.avatarUrl ? (
-        <img src={person.avatarUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        <img
+          src={person.avatarUrl}
+          alt=""
+          className="absolute inset-0 h-full w-full object-cover"
+        />
       ) : (
         person.initials
       )}
@@ -136,9 +142,9 @@ export function CommunityConsent({
     me.username ?? (me.display_name ? suggestUsername(me.display_name) : ""),
   );
   const [usernameTouched, setUsernameTouched] = useState(Boolean(me.username));
-  const [usernameStatus, setUsernameStatus] = useState<
-    "idle" | "checking" | UsernameAvailability
-  >("idle");
+  const [usernameStatus, setUsernameStatus] = useState<"idle" | "checking" | UsernameAvailability>(
+    "idle",
+  );
   const [avatarUrl, setAvatarUrl] = useState<string | null>(me.avatar_url);
   const [pictureFile, setPictureFile] = useState<File>();
   const [picturePreview, setPicturePreview] = useState("");
@@ -197,8 +203,8 @@ export function CommunityConsent({
           mothers. Community pictures can be opened by anyone who has the picture link.
         </p>
         <p className="mt-2">
-          Your pregnancy week, stage, dates, state from your private details, Debby chats and
-          health information are not shown in Community.
+          Your pregnancy week, stage, dates, state from your private details, Debby chats and health
+          information are not shown in Community.
         </p>
       </div>
 
@@ -221,7 +227,11 @@ export function CommunityConsent({
           <p className="mt-1.5 text-sm text-black/60 dark:text-white/65">
             Other mothers can have the same name. Your username is yours alone.
           </p>
-          {nameError && <p role="alert" className="mt-1.5 text-sm font-bold text-[#7b1e2b]">{nameError}</p>}
+          {nameError && (
+            <p role="alert" className="mt-1.5 text-sm font-bold text-[#7b1e2b]">
+              {nameError}
+            </p>
+          )}
         </div>
 
         <UsernameField
@@ -237,12 +247,21 @@ export function CommunityConsent({
           helper="We suggested one from your name. You can use your nickname instead."
         />
 
-        <section aria-labelledby="community-picture-heading" className="rounded-3xl border border-black/10 p-4 dark:border-white/15">
-          <h2 id="community-picture-heading" className="text-sm font-extrabold">Profile picture</h2>
+        <section
+          aria-labelledby="community-picture-heading"
+          className="rounded-3xl border border-black/10 p-4 dark:border-white/15"
+        >
+          <h2 id="community-picture-heading" className="text-sm font-extrabold">
+            Profile picture
+          </h2>
           <div className="mt-3 flex items-center gap-4">
             <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-[#7b1e2b] bg-[#fff3ec] text-lg font-black text-[#7b1e2b]">
               {picturePreview || avatarUrl ? (
-                <img src={picturePreview || avatarUrl || ""} alt="" className="h-full w-full object-cover" />
+                <img
+                  src={picturePreview || avatarUrl || ""}
+                  alt=""
+                  className="h-full w-full object-cover"
+                />
               ) : (
                 initialsFor(name || "Mamagist mother")
               )}
@@ -312,12 +331,16 @@ export function CommunityConsent({
         <div>
           <div className="flex items-center justify-between gap-3">
             <label htmlFor="community-bio" className="text-sm font-extrabold">
-              Short bio <span className="font-bold text-black/55 dark:text-white/60">(optional)</span>
+              Short bio{" "}
+              <span className="font-bold text-black/55 dark:text-white/60">(optional)</span>
             </label>
             {!bioSkipped && (
               <button
                 type="button"
-                onClick={() => { setBio(""); setBioSkipped(true); }}
+                onClick={() => {
+                  setBio("");
+                  setBioSkipped(true);
+                }}
                 className="text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffb59d]"
               >
                 Skip bio
@@ -328,7 +351,10 @@ export function CommunityConsent({
             id="community-bio"
             value={bio}
             maxLength={160}
-            onChange={(event) => { setBio(event.target.value); setBioSkipped(false); }}
+            onChange={(event) => {
+              setBio(event.target.value);
+              setBioSkipped(false);
+            }}
             placeholder="A short line about you"
             className="mt-2 min-h-20 w-full rounded-2xl border border-black/15 px-4 py-3 text-base outline-none focus:border-[#7b1e2b] dark:border-white/20 dark:bg-[#111111]"
           />
@@ -337,12 +363,16 @@ export function CommunityConsent({
         <div>
           <div className="flex items-center justify-between gap-3">
             <label htmlFor="community-location" className="text-sm font-extrabold">
-              Location <span className="font-bold text-black/55 dark:text-white/60">(optional)</span>
+              Location{" "}
+              <span className="font-bold text-black/55 dark:text-white/60">(optional)</span>
             </label>
             {!locationSkipped && (
               <button
                 type="button"
-                onClick={() => { setLocation(""); setLocationSkipped(true); }}
+                onClick={() => {
+                  setLocation("");
+                  setLocationSkipped(true);
+                }}
                 className="text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffb59d]"
               >
                 Skip location
@@ -353,7 +383,10 @@ export function CommunityConsent({
             id="community-location"
             value={location}
             maxLength={80}
-            onChange={(event) => { setLocation(event.target.value); setLocationSkipped(false); }}
+            onChange={(event) => {
+              setLocation(event.target.value);
+              setLocationSkipped(false);
+            }}
             placeholder="For example, Abuja"
             className="mt-2 h-12 w-full rounded-2xl border border-black/15 px-4 text-base outline-none focus:border-[#7b1e2b] dark:border-white/20 dark:bg-[#111111]"
           />
@@ -373,7 +406,11 @@ export function CommunityConsent({
         </label>
       </div>
 
-      {error && <p role="alert" className="mt-4 font-bold text-[#7b1e2b]">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-4 font-bold text-[#7b1e2b]">
+          {error}
+        </p>
+      )}
       <button
         type="button"
         disabled={!canJoin}
@@ -437,7 +474,7 @@ export function RealCommunityPage({
   const [composerLifeEvent, setComposerLifeEvent] = useState(false);
   const [composerFile, setComposerFile] = useState<File>();
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [selectedCircleId, setSelectedCircleId] = useState<string | null>(null);
+  const [composerCircleId, setComposerCircleId] = useState<string | null>(null);
   const [commentPostId, setCommentPostId] = useState<string>();
   const [menuPostId, setMenuPostId] = useState<string>();
   const [viewerPostId, setViewerPostId] = useState<string>();
@@ -449,14 +486,10 @@ export function RealCommunityPage({
   const [selectedProfile, setSelectedProfile] = useState<PublicProfile | null>();
   const [openConversationId, setOpenConversationId] = useState<string>();
   const [chatDraft, setChatDraft] = useState("");
-  const [circleName, setCircleName] = useState("");
-  const [circleDescription, setCircleDescription] = useState("");
-  const [circleFile, setCircleFile] = useState<File>();
   const [peopleSearch, setPeopleSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const postInput = useRef<HTMLInputElement>(null);
   const storyInput = useRef<HTMLInputElement>(null);
-  const circleInput = useRef<HTMLInputElement>(null);
   const me: Person = {
     id: userId,
     name: data.me.display_name || "Mamagist mother",
@@ -475,14 +508,10 @@ export function RealCommunityPage({
   const visiblePosts =
     tab === "saved"
       ? data.posts.filter((post) => post.savedByMe)
-      : data.posts.filter(
-          (post) => post.circleId === selectedCircleId && !hiddenPostIds.has(post.id),
-        );
+      : data.posts.filter((post) => post.circleId === null && !hiddenPostIds.has(post.id));
   const openConversation = data.conversations.find((item) => item.id === openConversationId);
   const selectedPerson = data.allPeople.find((person) => person.id === selectedPersonId);
-  const selectedRelationship = data.friendships.find(
-    (item) => item.person.id === selectedPersonId,
-  );
+  const selectedRelationship = data.friendships.find((item) => item.person.id === selectedPersonId);
   const selectedPosts = selectedPerson
     ? data.posts.filter(
         (post) =>
@@ -569,7 +598,10 @@ export function RealCommunityPage({
       {
         label: "Make Profile Picture",
         onClick: async () => {
-          if (photo.currentAvatar) { setNotice("This is already your profile picture."); return false; }
+          if (photo.currentAvatar) {
+            setNotice("This is already your profile picture.");
+            return false;
+          }
           return act(async () => {
             await savePublicProfile(userId, { avatar_url: photo.url });
             await createPost(userId, "", photo.url, null, { kind: "profile_picture" });
@@ -579,7 +611,10 @@ export function RealCommunityPage({
       {
         label: "Make cover photo",
         onClick: async () => {
-          if (photo.currentCover) { setNotice("This is already your cover photo."); return false; }
+          if (photo.currentCover) {
+            setNotice("This is already your cover photo.");
+            return false;
+          }
           return act(async () => {
             await savePublicProfile(userId, { cover_url: photo.url });
             await createPost(userId, "", photo.url, null, { kind: "cover_photo" });
@@ -617,9 +652,10 @@ export function RealCommunityPage({
 
   function showConversation(id: string) {
     setOpenConversationId(id);
-    void markConversationRead(userId, id).then(reload).catch(() => undefined);
+    void markConversationRead(userId, id)
+      .then(reload)
+      .catch(() => undefined);
   }
-
 
   function choosePostPicture(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -630,23 +666,36 @@ export function RealCommunityPage({
     setComposerOpen(true);
   }
 
-  function openComposer(lifeEvent = false) {
+  function openComposer(lifeEvent = false, circleId: string | null = null) {
+    setComposerCircleId(circleId);
     setComposerFile(undefined);
     setComposerLifeEvent(lifeEvent);
     setComposerOpen(true);
   }
 
+  function openPhotoComposer(circleId: string | null = null) {
+    setComposerCircleId(circleId);
+    postInput.current?.click();
+  }
+
   async function publish(draft: CreatePostDraft) {
-    return act(async () => {
-      const imageUrl = draft.file
-        ? await uploadCommunityPicture(userId, draft.file, "post")
-        : null;
-      await createPost(userId, draft.text, imageUrl, selectedCircleId, {
-        kind: draft.lifeEvent ? "life_event" : "post",
-        lifeEvent: draft.lifeEvent,
-      });
-      setComposerFile(undefined);
-    }, draft.lifeEvent ? "Your life event is live in Community." : "Your post is live in Community.");
+    return act(
+      async () => {
+        const imageUrl = draft.file
+          ? await uploadCommunityPicture(userId, draft.file, "post")
+          : null;
+        await createPost(userId, draft.text, imageUrl, composerCircleId, {
+          kind: draft.lifeEvent ? "life_event" : "post",
+          lifeEvent: draft.lifeEvent,
+        });
+        setComposerFile(undefined);
+      },
+      composerCircleId
+        ? "Your post is live in the circle."
+        : draft.lifeEvent
+          ? "Your life event is live in Community."
+          : "Your post is live in Community.",
+    );
   }
 
   async function sharePost(post: CommunityPost, choice: ShareChoice) {
@@ -654,7 +703,8 @@ export function RealCommunityPage({
     if (choice.kind === "outside") {
       const text = sharedPostMessage(post) || "See this post on Mamagist Community";
       try {
-        if (navigator.share) await navigator.share({ title: "Mamagist Community", text, url: window.location.href });
+        if (navigator.share)
+          await navigator.share({ title: "Mamagist Community", text, url: window.location.href });
         else await navigator.clipboard.writeText(`${text}\n${window.location.href}`);
         setNotice("Post is ready to share outside Mamagist.");
         setSharePostId(undefined);
@@ -663,16 +713,23 @@ export function RealCommunityPage({
       }
       return;
     }
-    const ok = await act(async () => {
-      if (choice.kind === "feed") {
-        await createPost(userId, sharedPostBody(post), post.imageUrl, null);
-      } else if (choice.kind === "circle") {
-        await createPost(userId, sharedPostBody(post), post.imageUrl, choice.id);
-      } else {
-        const conversationId = await startConversation(choice.id);
-        await sendMessage(userId, conversationId, sharedPostMessage(post));
-      }
-    }, choice.kind === "feed" ? "Post shared to your feed." : choice.kind === "circle" ? `Post shared to ${choice.name}.` : `Post sent to ${choice.name}.`);
+    const ok = await act(
+      async () => {
+        if (choice.kind === "feed") {
+          await createPost(userId, sharedPostBody(post), post.imageUrl, null);
+        } else if (choice.kind === "circle") {
+          await createPost(userId, sharedPostBody(post), post.imageUrl, choice.id);
+        } else {
+          const conversationId = await startConversation(choice.id);
+          await sendMessage(userId, conversationId, sharedPostMessage(post));
+        }
+      },
+      choice.kind === "feed"
+        ? "Post shared to your feed."
+        : choice.kind === "circle"
+          ? `Post shared to ${choice.name}.`
+          : `Post sent to ${choice.name}.`,
+    );
     if (ok) setSharePostId(undefined);
   }
 
@@ -691,11 +748,20 @@ export function RealCommunityPage({
             <span className="min-w-0">
               <span className="block truncate text-[15px] font-extrabold">
                 <NameWithBadge name={post.author.name} isVerified={post.author.isVerified} />
-                {post.kind === "profile_picture" && <span className="font-semibold"> updated profile picture</span>}
-                {post.kind === "cover_photo" && <span className="font-semibold"> updated cover photo</span>}
-                {post.kind === "life_event" && post.lifeEvent && <span className="font-semibold"> · Life event: {post.lifeEvent}</span>}
+                {post.kind === "profile_picture" && (
+                  <span className="font-semibold"> updated profile picture</span>
+                )}
+                {post.kind === "cover_photo" && (
+                  <span className="font-semibold"> updated cover photo</span>
+                )}
+                {post.kind === "life_event" && post.lifeEvent && (
+                  <span className="font-semibold"> · Life event: {post.lifeEvent}</span>
+                )}
               </span>
-              <FacebookTimestamp iso={post.createdAt} className="block text-xs text-black/55 dark:text-white/55" />
+              <FacebookTimestamp
+                iso={post.createdAt}
+                className="block text-xs text-black/55 dark:text-white/55"
+              />
             </span>
           </button>
           <button
@@ -716,7 +782,9 @@ export function RealCommunityPage({
               onClick={() =>
                 void act(
                   () => setSavedPost(userId, post.id, !post.savedByMe),
-                  post.savedByMe ? "Removed from Saved." : "Saved. Find it in Saved posts on your Profile.",
+                  post.savedByMe
+                    ? "Removed from Saved."
+                    : "Saved. Find it in Saved posts on your Profile.",
                 ).then(() => setMenuPostId(undefined))
               }
             />
@@ -724,19 +792,31 @@ export function RealCommunityPage({
               <MenuButton
                 icon={<Download className="h-5 w-5" />}
                 label="Save photo to phone"
-                onClick={() => { setMenuPostId(undefined); void savePhoto(post.imageUrl!, post.author.name); }}
+                onClick={() => {
+                  setMenuPostId(undefined);
+                  void savePhoto(post.imageUrl!, post.author.name);
+                }}
               />
             )}
             <MenuButton
               icon={<Share2 className="h-5 w-5" />}
               label="Share"
               ariaLabel="Share post"
-              onClick={() => { setMenuPostId(undefined); setSharePostId(post.id); }}
+              onClick={() => {
+                setMenuPostId(undefined);
+                setSharePostId(post.id);
+              }}
             />
             {!own && (
               <>
                 <MenuButton
-                  icon={hiddenPostIds.has(post.id) ? <Eye className="h-5 w-5" /> : <EyeOff className="h-5 w-5" />}
+                  icon={
+                    hiddenPostIds.has(post.id) ? (
+                      <Eye className="h-5 w-5" />
+                    ) : (
+                      <EyeOff className="h-5 w-5" />
+                    )
+                  }
                   label={hiddenPostIds.has(post.id) ? "Unhide this post" : "Hide this post"}
                   onClick={() => {
                     void act(
@@ -744,7 +824,9 @@ export function RealCommunityPage({
                         hiddenPostIds.has(post.id)
                           ? unhidePost(userId, post.id)
                           : hidePost(userId, post.id),
-                      hiddenPostIds.has(post.id) ? "Post is back in your feed." : "Post hidden from your feed.",
+                      hiddenPostIds.has(post.id)
+                        ? "Post is back in your feed."
+                        : "Post hidden from your feed.",
                     ).then(() => setMenuPostId(undefined));
                   }}
                 />
@@ -778,7 +860,12 @@ export function RealCommunityPage({
                     const reason = window.prompt("Why are you reporting this post?");
                     if (reason?.trim()) {
                       void act(
-                        () => reportContent(userId, { postId: post.id, reportedUserId: post.userId, reason }),
+                        () =>
+                          reportContent(userId, {
+                            postId: post.id,
+                            reportedUserId: post.userId,
+                            reason,
+                          }),
                         "Report sent. Thank you.",
                       );
                     }
@@ -790,7 +877,12 @@ export function RealCommunityPage({
                   label="Report impersonation"
                   onClick={() => {
                     void act(
-                      () => reportContent(userId, { postId: post.id, reportedUserId: post.userId, reason: "Impersonation" }),
+                      () =>
+                        reportContent(userId, {
+                          postId: post.id,
+                          reportedUserId: post.userId,
+                          reason: "Impersonation",
+                        }),
                       "Impersonation report sent. Thank you.",
                     );
                     setMenuPostId(undefined);
@@ -800,8 +892,15 @@ export function RealCommunityPage({
                   icon={<Ban className="h-5 w-5" />}
                   label={`Block ${post.author.name}`}
                   onClick={() => {
-                    if (window.confirm(`Block ${post.author.name}? You will not see each other in Community.`)) {
-                      void act(() => blockUser(userId, post.userId), `${post.author.name} is blocked.`);
+                    if (
+                      window.confirm(
+                        `Block ${post.author.name}? You will not see each other in Community.`,
+                      )
+                    ) {
+                      void act(
+                        () => blockUser(userId, post.userId),
+                        `${post.author.name} is blocked.`,
+                      );
                     }
                     setMenuPostId(undefined);
                   }}
@@ -820,15 +919,15 @@ export function RealCommunityPage({
                   }}
                 />
                 <MenuButton
-                icon={<Trash2 className="h-5 w-5" />}
-                label="Delete post"
-                danger
-                onClick={() => {
-                  if (window.confirm("Delete this post for good?")) {
-                    void act(() => deletePost(post.id), "Post deleted.");
-                  }
-                  setMenuPostId(undefined);
-                }}
+                  icon={<Trash2 className="h-5 w-5" />}
+                  label="Delete post"
+                  danger
+                  onClick={() => {
+                    if (window.confirm("Delete this post for good?")) {
+                      void act(() => deletePost(post.id), "Post deleted.");
+                    }
+                    setMenuPostId(undefined);
+                  }}
                 />
               </>
             )}
@@ -868,17 +967,32 @@ export function RealCommunityPage({
             </div>
           </div>
         ) : (
-          post.body && <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.body}</p>
+          post.body && (
+            <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
+              {post.body}
+            </p>
+          )
         )}
         {post.imageUrl && (
-          <PostImage edgeToEdge src={post.imageUrl} alt="Community post picture" authorName={post.author.name} onOpen={() => setViewerPostId(post.id)} />
+          <PostImage
+            edgeToEdge
+            src={post.imageUrl}
+            alt="Community post picture"
+            authorName={post.author.name}
+            onOpen={() => setViewerPostId(post.id)}
+          />
         )}
         <div className="mt-2 grid grid-cols-3 px-4 text-sm font-semibold text-black/70 dark:text-white/70">
           <button
             type="button"
             aria-label={`Like ${post.author.name} post`}
             aria-pressed={post.likedByMe}
-            onClick={() => void act(() => setLike(userId, post.id, !post.likedByMe), post.likedByMe ? "Like removed." : "Post liked.")}
+            onClick={() =>
+              void act(
+                () => setLike(userId, post.id, !post.likedByMe),
+                post.likedByMe ? "Like removed." : "Post liked.",
+              )
+            }
             className={`flex min-h-10 items-center gap-1.5 ${post.likedByMe ? "text-[#7b1e2b]" : ""}`}
           >
             <Heart className="h-5 w-5" fill={post.likedByMe ? "#7b1e2b" : "none"} aria-hidden />
@@ -906,15 +1020,40 @@ export function RealCommunityPage({
 
   const tabs = [
     { id: "home" as Tab, label: "Home", Icon: House, badge: 0, badgeLabel: "" },
-    { id: "friends" as Tab, label: "Friends", Icon: Users, badge: incoming.length, badgeLabel: "friend requests" },
+    {
+      id: "friends" as Tab,
+      label: "Friends",
+      Icon: Users,
+      badge: incoming.length,
+      badgeLabel: "friend requests",
+    },
     { id: "circles" as Tab, label: "Circles", Icon: UsersRound, badge: 0, badgeLabel: "" },
-    { id: "chat" as Tab, label: "Chat", Icon: MessageCircle, badge: unreadChats, badgeLabel: "unread chats" },
-    { id: "notifications" as Tab, label: "Notifications", Icon: Bell, badge: unreadNotifications, badgeLabel: "unread notifications" },
+    {
+      id: "chat" as Tab,
+      label: "Chat",
+      Icon: MessageCircle,
+      badge: unreadChats,
+      badgeLabel: "unread chats",
+    },
+    {
+      id: "notifications" as Tab,
+      label: "Notifications",
+      Icon: Bell,
+      badge: unreadNotifications,
+      badgeLabel: "unread notifications",
+    },
   ];
 
   return (
     <main className="min-h-screen bg-white text-black dark:bg-black dark:text-white">
-      <input ref={postInput} type="file" accept="image/*" aria-label="Choose post picture" className="hidden" onChange={choosePostPicture} />
+      <input
+        ref={postInput}
+        type="file"
+        accept="image/*"
+        aria-label="Choose post picture"
+        className="hidden"
+        onChange={choosePostPicture}
+      />
       <input
         ref={storyInput}
         type="file"
@@ -932,313 +1071,460 @@ export function RealCommunityPage({
           }
         }}
       />
-      <input
-        ref={circleInput}
-        type="file"
-        accept="image/*"
-        aria-label="Choose circle picture"
-        className="hidden"
-        onChange={(event) => setCircleFile(event.target.files?.[0])}
-      />
-      {!selectedPerson && <div data-testid="community-sticky-header" className="sticky top-0 z-30 bg-white px-4 pt-3 dark:bg-black">
-        <header className="flex items-center gap-1">
-          <LogoMark className="h-8 w-8 rounded-[9px]" />
-          <h1 className="min-w-0 flex-1 truncate text-2xl font-black">Mamagist</h1>
-        </header>
-        <nav aria-label="Community" className="mt-2 grid grid-cols-5 border-b border-black/10 dark:border-white/15">
-          {tabs.map(({ id, label, Icon, badge, badgeLabel }) => (
-            <button
-              key={id}
-              type="button"
-              aria-label={badge ? id === "notifications" ? `${label}, ${badge} unread` : `${label}, ${badge} ${badgeLabel}` : label}
-              aria-current={tab === id ? "page" : undefined}
-              onClick={() => {
-                setSelectedPersonId(undefined);
-                setTab(id);
-                if (id === "notifications") void markNotificationsRead(userId).then(reload).catch(() => undefined);
-              }}
-              className={`relative flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] ${tab === id ? "border-[#7b1e2b] text-[#7b1e2b]" : "border-transparent"}`}
-            >
-              <Icon className="h-[22px] w-[22px]" fill={id === "home" && tab === id ? "#7b1e2b" : "none"} aria-hidden />
-              <CountBadge count={badge} label={badgeLabel} />
-              <span className="text-[10px] font-bold">{label}</span>
-            </button>
-          ))}
-        </nav>
-      </div>}
+      {!selectedPerson && (
+        <div
+          data-testid="community-sticky-header"
+          className="sticky top-0 z-30 bg-white px-4 pt-3 dark:bg-black"
+        >
+          <header className="flex items-center gap-1">
+            <LogoMark className="h-8 w-8 rounded-[9px]" />
+            <h1 className="min-w-0 flex-1 truncate text-2xl font-black">Mamagist</h1>
+          </header>
+          <nav
+            aria-label="Community"
+            className="mt-2 grid grid-cols-5 border-b border-black/10 dark:border-white/15"
+          >
+            {tabs.map(({ id, label, Icon, badge, badgeLabel }) => (
+              <button
+                key={id}
+                type="button"
+                aria-label={
+                  badge
+                    ? id === "notifications"
+                      ? `${label}, ${badge} unread`
+                      : `${label}, ${badge} ${badgeLabel}`
+                    : label
+                }
+                aria-current={tab === id ? "page" : undefined}
+                onClick={() => {
+                  setSelectedPersonId(undefined);
+                  setTab(id);
+                  if (id === "notifications")
+                    void markNotificationsRead(userId)
+                      .then(reload)
+                      .catch(() => undefined);
+                }}
+                className={`relative flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] ${tab === id ? "border-[#7b1e2b] text-[#7b1e2b]" : "border-transparent"}`}
+              >
+                <Icon
+                  className="h-[22px] w-[22px]"
+                  fill={id === "home" && tab === id ? "#7b1e2b" : "none"}
+                  aria-hidden
+                />
+                <CountBadge count={badge} label={badgeLabel} />
+                <span className="text-[10px] font-bold">{label}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
+      )}
       {!selectedPerson && notice && (
-        <p role="status" className="mx-4 mt-2 rounded-full bg-[#fff3ec] px-3 py-1.5 text-center text-xs font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
+        <p
+          role="status"
+          className="mx-4 mt-2 rounded-full bg-[#fff3ec] px-3 py-1.5 text-center text-xs font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
+        >
           {notice}
         </p>
       )}
 
-      {selectedPerson && notice && <p role="status" className="mx-4 mt-3 rounded-full bg-[#fff3ec] px-3 py-2 text-center text-sm font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{notice}</p>}
+      {selectedPerson && notice && (
+        <p
+          role="status"
+          className="mx-4 mt-3 rounded-full bg-[#fff3ec] px-3 py-2 text-center text-sm font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
+        >
+          {notice}
+        </p>
+      )}
       {selectedPerson && (
         <>
-        <SocialProfile
-          name={selectedPerson.id === userId ? selectedPerson.name : selectedProfile?.display_name || selectedPerson.name}
-          username={selectedPerson.id === userId ? data.me.username : selectedProfile === undefined ? selectedPerson.username : selectedProfile?.username}
-          isVerified={selectedPerson.id === userId ? data.me.is_verified : selectedProfile === undefined ? selectedPerson.isVerified : selectedProfile?.is_verified}
-          initials={selectedPerson.initials}
-          avatarUrl={selectedProfile?.avatar_url ?? selectedPerson.avatarUrl}
-          coverUrl={selectedProfile?.cover_url ?? selectedPerson.coverUrl}
-          bio={selectedProfile === undefined ? selectedPerson.bio : selectedProfile?.bio}
-          location={selectedProfile === undefined ? selectedPerson.location : selectedProfile?.location}
-          counts={{
-            friends: selectedFriends.length,
-            followers: (data.follows ?? []).filter((item) => item.followingId === selectedPerson.id).length,
-            following: (data.follows ?? []).filter((item) => item.followerId === selectedPerson.id).length,
-            posts: selectedPosts.length,
-          }}
-          friends={selectedFriends}
-          photoAlbums={selectedPhotoAlbums}
-          onPostPhotos={selectedPerson.id === userId ? () => postInput.current?.click() : undefined}
-          photoActions={ownPhotoActions}
-          onPhotoLike={(photo) => {
-            const post = data.posts.find((item) => item.id === photo.postId);
-            if (post) void act(() => setLike(userId, post.id, !post.likedByMe), post.likedByMe ? "Like removed." : "Post liked.");
-          }}
-          onPhotoComment={(photo) => {
-            if (!photo.postId) return;
-            setCommentPostId(photo.postId);
-          }}
-          onBack={() => { setSelectedPersonId(undefined); setSelectedProfile(undefined); }}
-          onMenu={() => setProfileMenuOpen(true)}
-          coverControl={selectedPerson.id === userId ? <CoverPictureButton userId={userId} profile={data.me} onSaved={reload} /> : undefined}
-          avatarControl={selectedPerson.id === userId ? (
-            <span className="block h-36 w-36 rounded-full border-4 border-white bg-white dark:border-black dark:bg-black">
-              <ProfilePictureButton userId={userId} profile={data.me} initials={me.initials} onSaved={reload} size="h-full w-full text-3xl" pictureLabel={`Open ${me.name} profile picture`} />
-            </span>
-          ) : undefined}
-          onOpenFriend={openProfile}
-          composer={selectedPerson.id === userId ? (
-            <ComposerBar
-              avatar={<Avatar person={me} />}
-              onAvatar={() => openProfile(me)}
-              onOpen={() => openComposer()}
-              onPhoto={() => postInput.current?.click()}
-              onStory={() => storyInput.current?.click()}
-              onLifeEvent={() => openComposer(true)}
-            />
-          ) : undefined}
-          actions={
-            selectedPerson.id === userId ? (
-              <div className="grid grid-cols-2 gap-2.5">
-                <button type="button" onClick={() => void navigate({ to: "/profile" })} className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white">
-                  <Pencil className="h-5 w-5" aria-hidden /> Edit profile
-                </button>
-                <button type="button" onClick={() => storyInput.current?.click()} className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#fff3ec] text-sm font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
-                  <Plus className="h-5 w-5" aria-hidden /> Add to story
-                </button>
-              </div>
-            ) : (
-            <div className="grid grid-cols-2 gap-2.5">
-              {!selectedRelationship && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void act(
-                      () => sendFriendRequest(userId, selectedPerson.id),
-                      `Friend request sent to ${selectedPerson.name}.`,
-                    )
-                  }
-                  className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white"
-                >
-                  <UserPlus className="h-5 w-5" aria-hidden /> Add friend
-                </button>
-              )}
-              {selectedRelationship?.status === "pending" &&
-                selectedRelationship.requesterId === userId && (
+          <SocialProfile
+            name={
+              selectedPerson.id === userId
+                ? selectedPerson.name
+                : selectedProfile?.display_name || selectedPerson.name
+            }
+            username={
+              selectedPerson.id === userId
+                ? data.me.username
+                : selectedProfile === undefined
+                  ? selectedPerson.username
+                  : selectedProfile?.username
+            }
+            isVerified={
+              selectedPerson.id === userId
+                ? data.me.is_verified
+                : selectedProfile === undefined
+                  ? selectedPerson.isVerified
+                  : selectedProfile?.is_verified
+            }
+            initials={selectedPerson.initials}
+            avatarUrl={selectedProfile?.avatar_url ?? selectedPerson.avatarUrl}
+            coverUrl={selectedProfile?.cover_url ?? selectedPerson.coverUrl}
+            bio={selectedProfile === undefined ? selectedPerson.bio : selectedProfile?.bio}
+            location={
+              selectedProfile === undefined ? selectedPerson.location : selectedProfile?.location
+            }
+            counts={{
+              friends: selectedFriends.length,
+              followers: (data.follows ?? []).filter(
+                (item) => item.followingId === selectedPerson.id,
+              ).length,
+              following: (data.follows ?? []).filter(
+                (item) => item.followerId === selectedPerson.id,
+              ).length,
+              posts: selectedPosts.length,
+            }}
+            friends={selectedFriends}
+            photoAlbums={selectedPhotoAlbums}
+            onPostPhotos={selectedPerson.id === userId ? () => openPhotoComposer(null) : undefined}
+            photoActions={ownPhotoActions}
+            onPhotoLike={(photo) => {
+              const post = data.posts.find((item) => item.id === photo.postId);
+              if (post)
+                void act(
+                  () => setLike(userId, post.id, !post.likedByMe),
+                  post.likedByMe ? "Like removed." : "Post liked.",
+                );
+            }}
+            onPhotoComment={(photo) => {
+              if (!photo.postId) return;
+              setCommentPostId(photo.postId);
+            }}
+            onBack={() => {
+              setSelectedPersonId(undefined);
+              setSelectedProfile(undefined);
+            }}
+            onMenu={() => setProfileMenuOpen(true)}
+            coverControl={
+              selectedPerson.id === userId ? (
+                <CoverPictureButton userId={userId} profile={data.me} onSaved={reload} />
+              ) : undefined
+            }
+            avatarControl={
+              selectedPerson.id === userId ? (
+                <span className="block h-36 w-36 rounded-full border-4 border-white bg-white dark:border-black dark:bg-black">
+                  <ProfilePictureButton
+                    userId={userId}
+                    profile={data.me}
+                    initials={me.initials}
+                    onSaved={reload}
+                    size="h-full w-full text-3xl"
+                    pictureLabel={`Open ${me.name} profile picture`}
+                  />
+                </span>
+              ) : undefined
+            }
+            onOpenFriend={openProfile}
+            composer={
+              selectedPerson.id === userId ? (
+                <ComposerBar
+                  avatar={<Avatar person={me} />}
+                  onAvatar={() => openProfile(me)}
+                  onOpen={() => openComposer()}
+                  onPhoto={() => openPhotoComposer(null)}
+                  onStory={() => storyInput.current?.click()}
+                  onLifeEvent={() => openComposer(true)}
+                />
+              ) : undefined
+            }
+            actions={
+              selectedPerson.id === userId ? (
+                <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() =>
-                      void act(
-                        () => removeFriendship(selectedRelationship.id),
-                        "Friend request cancelled.",
-                      )
-                    }
-                    className="h-11 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
+                    onClick={() => void navigate({ to: "/profile" })}
+                    className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white"
                   >
-                    Requested · Cancel
+                    <Pencil className="h-5 w-5" aria-hidden /> Edit profile
                   </button>
-                )}
-              {selectedRelationship?.status === "pending" &&
-                selectedRelationship.addresseeId === userId && (
-                  <>
+                  <button
+                    type="button"
+                    onClick={() => storyInput.current?.click()}
+                    className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#fff3ec] text-sm font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
+                  >
+                    <Plus className="h-5 w-5" aria-hidden /> Add to story
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5">
+                  {!selectedRelationship && (
                     <button
                       type="button"
                       onClick={() =>
                         void act(
-                          () => answerFriendRequest(selectedRelationship.id, true),
-                          "Friend request accepted.",
+                          () => sendFriendRequest(userId, selectedPerson.id),
+                          `Friend request sent to ${selectedPerson.name}.`,
                         )
                       }
-                      className="h-11 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white"
+                      className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white"
                     >
-                      Accept friend
+                      <UserPlus className="h-5 w-5" aria-hidden /> Add friend
                     </button>
+                  )}
+                  {selectedRelationship?.status === "pending" &&
+                    selectedRelationship.requesterId === userId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void act(
+                            () => removeFriendship(selectedRelationship.id),
+                            "Friend request cancelled.",
+                          )
+                        }
+                        className="h-11 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
+                      >
+                        Requested · Cancel
+                      </button>
+                    )}
+                  {selectedRelationship?.status === "pending" &&
+                    selectedRelationship.addresseeId === userId && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void act(
+                              () => answerFriendRequest(selectedRelationship.id, true),
+                              "Friend request accepted.",
+                            )
+                          }
+                          className="h-11 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white"
+                        >
+                          Accept friend
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void act(
+                              () => answerFriendRequest(selectedRelationship.id, false),
+                              "Friend request declined.",
+                            )
+                          }
+                          className="h-11 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
+                        >
+                          Decline
+                        </button>
+                      </>
+                    )}
+                  {selectedRelationship?.status === "accepted" && (
                     <button
                       type="button"
                       onClick={() =>
                         void act(
-                          () => answerFriendRequest(selectedRelationship.id, false),
-                          "Friend request declined.",
+                          () => removeFriendship(selectedRelationship.id),
+                          `${selectedPerson.name} removed from friends.`,
                         )
                       }
                       className="h-11 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
                     >
-                      Decline
+                      Friends · Remove
                     </button>
-                  </>
-                )}
-              {selectedRelationship?.status === "accepted" && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void act(
-                      () => removeFriendship(selectedRelationship.id),
-                      `${selectedPerson.name} removed from friends.`,
-                    )
-                  }
-                  className="h-11 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
-                >
-                  Friends · Remove
-                </button>
-              )}
-              {selectedRelationship?.status === "declined" && (
-                <p className="flex h-11 items-center justify-center rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10">
-                  Request declined
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  if (selectedRelationship?.status !== "accepted") {
-                    setNotice(`Add ${selectedPerson.name} as a friend first, then you can chat.`);
-                    return;
-                  }
-                  void act(async () => {
-                    const id = await startConversation(selectedPerson.id);
-                    showConversation(id);
-                    setSelectedPersonId(undefined);
-                    setTab("chat");
-                  }, `Chat with ${selectedPerson.name} is open.`);
-                }}
-                className="flex h-11 items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]"
-              >
-                <MessageCircle className="h-5 w-5" aria-hidden /> Message
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const following = data.followingIds.includes(selectedPerson.id);
-                  void act(
-                    () => setFollowing(userId, selectedPerson.id, !following),
-                    following
-                      ? `You unfollowed ${selectedPerson.name}.`
-                      : `You now follow ${selectedPerson.name}.`,
-                  );
-                }}
-                className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#fff3ec] text-sm font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
-              >
-                {data.followingIds.includes(selectedPerson.id) ? (
-                  <UserMinus className="h-5 w-5" aria-hidden />
-                ) : (
-                  <UserCheck className="h-5 w-5" aria-hidden />
-                )}
-                {data.followingIds.includes(selectedPerson.id) ? "Unfollow" : "Follow"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const reason = window.prompt(`Why are you reporting ${selectedPerson.name}?`);
-                  if (reason?.trim()) {
-                    void act(
-                      () =>
-                        reportContent(userId, {
-                          reportedUserId: selectedPerson.id,
-                          reason,
-                        }),
-                      "Report sent. Thank you.",
-                    );
-                  }
-                }}
-                className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
-              >
-                <Flag className="h-5 w-5" aria-hidden /> Report
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void act(
-                    () => reportContent(userId, { reportedUserId: selectedPerson.id, reason: "Impersonation" }),
-                    "Impersonation report sent. Thank you.",
-                  );
-                }}
-                className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
-              >
-                <Flag className="h-5 w-5" aria-hidden /> Report impersonation
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Block ${selectedPerson.name}? You will not see each other in Community.`,
-                    )
-                  ) {
-                    void act(
-                      () => blockUser(userId, selectedPerson.id),
-                      `${selectedPerson.name} is blocked.`,
-                    ).then((ok) => {
-                      if (ok) setSelectedPersonId(undefined);
-                    });
-                  }
-                }}
-                className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold text-[#7b1e2b] dark:bg-white/10"
-              >
-                <Ban className="h-5 w-5" aria-hidden /> Block
-              </button>
-            </div>
-            )
-          }
-          posts={selectedPosts.length ? selectedPosts.map(postCard) : (
-            <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">No posts yet.</p>
-          )}
-        />
-        {profileMenuOpen && (
-          <div role="dialog" aria-modal="true" aria-label="Profile menu" className="fixed inset-0 z-[60] bg-black/50" onClick={() => setProfileMenuOpen(false)}>
-            <div className="absolute right-0 bottom-0 left-0 mx-auto w-full max-w-[430px] rounded-t-[28px] bg-white p-4 pb-8 text-black dark:bg-[#171717] dark:text-white" onClick={(event) => event.stopPropagation()}>
-              <h3 className="text-xl font-black">Profile menu</h3>
-              <div className="mt-3 divide-y divide-black/10 dark:divide-white/15">
-                {selectedPerson.id === userId ? (
-                  <>
-                    <MenuButton icon={<Bookmark className="h-5 w-5" />} label="Saved posts" onClick={() => { setProfileMenuOpen(false); setSelectedPersonId(undefined); setTab("saved"); }} />
-                    <MenuButton icon={<Pencil className="h-5 w-5" />} label="Edit profile" onClick={() => void navigate({ to: "/profile" })} />
-                  </>
-                ) : (
-                  <>
-                    <MenuButton icon={<Flag className="h-5 w-5" />} label="Report" onClick={() => {
-                      const reason = window.prompt(`Why are you reporting ${selectedPerson.name}?`);
-                      setProfileMenuOpen(false);
-                      if (reason?.trim()) void act(() => reportContent(userId, { reportedUserId: selectedPerson.id, reason }), "Report sent. Thank you.");
-                    }} />
-                    <MenuButton icon={<Flag className="h-5 w-5" />} label="Report impersonation" onClick={() => {
-                      setProfileMenuOpen(false);
-                      void act(() => reportContent(userId, { reportedUserId: selectedPerson.id, reason: "Impersonation" }), "Impersonation report sent. Thank you.");
-                    }} />
-                    <MenuButton icon={<Ban className="h-5 w-5" />} label={`Block ${selectedPerson.name}`} danger onClick={() => {
-                      setProfileMenuOpen(false);
-                      if (window.confirm(`Block ${selectedPerson.name}? You will not see each other in Community.`)) {
-                        void act(() => blockUser(userId, selectedPerson.id), `${selectedPerson.name} is blocked.`).then((ok) => { if (ok) setSelectedPersonId(undefined); });
+                  )}
+                  {selectedRelationship?.status === "declined" && (
+                    <p className="flex h-11 items-center justify-center rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10">
+                      Request declined
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedRelationship?.status !== "accepted") {
+                        setNotice(
+                          `Add ${selectedPerson.name} as a friend first, then you can chat.`,
+                        );
+                        return;
                       }
-                    }} />
-                  </>
-                )}
+                      void act(async () => {
+                        const id = await startConversation(selectedPerson.id);
+                        showConversation(id);
+                        setSelectedPersonId(undefined);
+                        setTab("chat");
+                      }, `Chat with ${selectedPerson.name} is open.`);
+                    }}
+                    className="flex h-11 items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]"
+                  >
+                    <MessageCircle className="h-5 w-5" aria-hidden /> Message
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const following = data.followingIds.includes(selectedPerson.id);
+                      void act(
+                        () => setFollowing(userId, selectedPerson.id, !following),
+                        following
+                          ? `You unfollowed ${selectedPerson.name}.`
+                          : `You now follow ${selectedPerson.name}.`,
+                      );
+                    }}
+                    className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#fff3ec] text-sm font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
+                  >
+                    {data.followingIds.includes(selectedPerson.id) ? (
+                      <UserMinus className="h-5 w-5" aria-hidden />
+                    ) : (
+                      <UserCheck className="h-5 w-5" aria-hidden />
+                    )}
+                    {data.followingIds.includes(selectedPerson.id) ? "Unfollow" : "Follow"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const reason = window.prompt(`Why are you reporting ${selectedPerson.name}?`);
+                      if (reason?.trim()) {
+                        void act(
+                          () =>
+                            reportContent(userId, {
+                              reportedUserId: selectedPerson.id,
+                              reason,
+                            }),
+                          "Report sent. Thank you.",
+                        );
+                      }
+                    }}
+                    className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
+                  >
+                    <Flag className="h-5 w-5" aria-hidden /> Report
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void act(
+                        () =>
+                          reportContent(userId, {
+                            reportedUserId: selectedPerson.id,
+                            reason: "Impersonation",
+                          }),
+                        "Impersonation report sent. Thank you.",
+                      );
+                    }}
+                    className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
+                  >
+                    <Flag className="h-5 w-5" aria-hidden /> Report impersonation
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Block ${selectedPerson.name}? You will not see each other in Community.`,
+                        )
+                      ) {
+                        void act(
+                          () => blockUser(userId, selectedPerson.id),
+                          `${selectedPerson.name} is blocked.`,
+                        ).then((ok) => {
+                          if (ok) setSelectedPersonId(undefined);
+                        });
+                      }
+                    }}
+                    className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold text-[#7b1e2b] dark:bg-white/10"
+                  >
+                    <Ban className="h-5 w-5" aria-hidden /> Block
+                  </button>
+                </div>
+              )
+            }
+            posts={
+              selectedPosts.length ? (
+                selectedPosts.map(postCard)
+              ) : (
+                <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">
+                  No posts yet.
+                </p>
+              )
+            }
+          />
+          {profileMenuOpen && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Profile menu"
+              className="fixed inset-0 z-[60] bg-black/50"
+              onClick={() => setProfileMenuOpen(false)}
+            >
+              <div
+                className="absolute right-0 bottom-0 left-0 mx-auto w-full max-w-[430px] rounded-t-[28px] bg-white p-4 pb-8 text-black dark:bg-[#171717] dark:text-white"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <h3 className="text-xl font-black">Profile menu</h3>
+                <div className="mt-3 divide-y divide-black/10 dark:divide-white/15">
+                  {selectedPerson.id === userId ? (
+                    <>
+                      <MenuButton
+                        icon={<Bookmark className="h-5 w-5" />}
+                        label="Saved posts"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          setSelectedPersonId(undefined);
+                          setTab("saved");
+                        }}
+                      />
+                      <MenuButton
+                        icon={<Pencil className="h-5 w-5" />}
+                        label="Edit profile"
+                        onClick={() => void navigate({ to: "/profile" })}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <MenuButton
+                        icon={<Flag className="h-5 w-5" />}
+                        label="Report"
+                        onClick={() => {
+                          const reason = window.prompt(
+                            `Why are you reporting ${selectedPerson.name}?`,
+                          );
+                          setProfileMenuOpen(false);
+                          if (reason?.trim())
+                            void act(
+                              () =>
+                                reportContent(userId, {
+                                  reportedUserId: selectedPerson.id,
+                                  reason,
+                                }),
+                              "Report sent. Thank you.",
+                            );
+                        }}
+                      />
+                      <MenuButton
+                        icon={<Flag className="h-5 w-5" />}
+                        label="Report impersonation"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          void act(
+                            () =>
+                              reportContent(userId, {
+                                reportedUserId: selectedPerson.id,
+                                reason: "Impersonation",
+                              }),
+                            "Impersonation report sent. Thank you.",
+                          );
+                        }}
+                      />
+                      <MenuButton
+                        icon={<Ban className="h-5 w-5" />}
+                        label={`Block ${selectedPerson.name}`}
+                        danger
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          if (
+                            window.confirm(
+                              `Block ${selectedPerson.name}? You will not see each other in Community.`,
+                            )
+                          ) {
+                            void act(
+                              () => blockUser(userId, selectedPerson.id),
+                              `${selectedPerson.name} is blocked.`,
+                            ).then((ok) => {
+                              if (ok) setSelectedPersonId(undefined);
+                            });
+                          }
+                        }}
+                      />
+                    </>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
         </>
       )}
 
@@ -1246,79 +1532,100 @@ export function RealCommunityPage({
         <section aria-label={tab === "saved" ? "Saved posts" : "Community feed"}>
           {tab === "home" && (
             <div className="px-4 pt-4">
-              {selectedCircleId && (
-                <button type="button" onClick={() => setSelectedCircleId(null)} className="mb-3 flex items-center gap-2 font-extrabold text-[#7b1e2b]">
-                  <ArrowLeft className="h-5 w-5" /> Back to main feed
-                </button>
-              )}
               <ComposerBar
                 avatar={<Avatar person={me} />}
                 label="Share with mothers..."
                 onAvatar={() => openProfile(me)}
                 onOpen={() => openComposer()}
-                onPhoto={() => postInput.current?.click()}
+                onPhoto={() => openPhotoComposer(null)}
                 onStory={() => storyInput.current?.click()}
                 onLifeEvent={() => openComposer(true)}
               />
-              {!selectedCircleId && (
-                <div aria-label="Stories, scroll right for more" className="-mx-4 mt-4 flex snap-x gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  <div className="relative h-40 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-[#fff3ec] text-black dark:bg-[#2b1116] dark:text-white">
+              <div
+                aria-label="Stories, scroll right for more"
+                className="-mx-4 mt-4 flex snap-x gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                <div className="relative h-40 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-[#fff3ec] text-black dark:bg-[#2b1116] dark:text-white">
+                  <button
+                    type="button"
+                    aria-label="Create Story"
+                    onClick={() => storyInput.current?.click()}
+                    className="absolute inset-0 text-left"
+                  >
+                    <span className="absolute inset-x-0 top-0 grid h-[104px] place-items-center">
+                      <Avatar person={me} size="h-14 w-14 text-lg" />
+                    </span>
+                    <span className="absolute inset-x-0 bottom-0 bg-white/95 px-1 pt-4 pb-2 text-center text-[13px] font-extrabold text-black">
+                      Create Story
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Add a story"
+                    onClick={() => storyInput.current?.click()}
+                    className="absolute top-[88px] left-1/2 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full bg-[#7b1e2b] text-white ring-4 ring-white dark:ring-black"
+                  >
+                    <Plus className="h-5 w-5" aria-hidden />
+                  </button>
+                </div>
+                {ownStories[0] && (
+                  <div className="relative h-40 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-black text-white">
                     <button
                       type="button"
-                      aria-label="Create Story"
-                      onClick={() => storyInput.current?.click()}
+                      aria-label="Open your story"
+                      onClick={() => openStory(ownStories[0])}
                       className="absolute inset-0 text-left"
                     >
-                      <span className="absolute inset-x-0 top-0 grid h-[104px] place-items-center"><Avatar person={me} size="h-14 w-14 text-lg" /></span>
-                      <span className="absolute inset-x-0 bottom-0 bg-white/95 px-1 pt-4 pb-2 text-center text-[13px] font-extrabold text-black">
-                        Create Story
+                      <img
+                        src={ownStories[0].imageUrl}
+                        alt="Your story"
+                        className="absolute inset-0 h-full w-full object-cover"
+                      />
+                      <span className="absolute top-2 left-2">
+                        <Avatar person={me} size="h-9 w-9 text-[10px]" />
+                      </span>
+                      <span className="absolute right-2 bottom-2 left-2 truncate text-sm font-extrabold">
+                        Your Story
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      aria-label="Add a story"
-                      onClick={() => storyInput.current?.click()}
-                      className="absolute top-[88px] left-1/2 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full bg-[#7b1e2b] text-white ring-4 ring-white dark:ring-black"
-                    >
-                      <Plus className="h-5 w-5" aria-hidden />
-                    </button>
                   </div>
-                  {ownStories[0] && (
-                    <div className="relative h-40 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-black text-white">
-                      <button
-                        type="button"
-                        aria-label="Open your story"
-                        onClick={() => openStory(ownStories[0])}
-                        className="absolute inset-0 text-left"
-                      >
-                        <img src={ownStories[0].imageUrl} alt="Your story" className="absolute inset-0 h-full w-full object-cover" />
-                        <span className="absolute top-2 left-2"><Avatar person={me} size="h-9 w-9 text-[10px]" /></span>
-                        <span className="absolute right-2 bottom-2 left-2 truncate text-sm font-extrabold">Your Story</span>
-                      </button>
-                    </div>
-                  )}
-                  {otherStories.map((story) => (
-                    <button
-                      key={story.id}
-                      type="button"
-                      aria-label={`Open ${story.author.name} story`}
-                      onClick={() => openStory(story)}
-                      className="relative h-40 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-black text-left text-white"
-                    >
-                      <img src={story.imageUrl} alt={`${story.author.name} story`} className="absolute inset-0 h-full w-full object-cover" />
-                      <span className="absolute top-2 left-2"><Avatar person={story.author} size="h-9 w-9 text-[10px]" /></span>
-                      <span className="absolute right-2 bottom-2 left-2 truncate text-sm font-extrabold"><NameWithBadge name={story.author.name} isVerified={story.author.isVerified} /></span>
-                    </button>
-                  ))}
-                </div>
-              )}
+                )}
+                {otherStories.map((story) => (
+                  <button
+                    key={story.id}
+                    type="button"
+                    aria-label={`Open ${story.author.name} story`}
+                    onClick={() => openStory(story)}
+                    className="relative h-40 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-black text-left text-white"
+                  >
+                    <img
+                      src={story.imageUrl}
+                      alt={`${story.author.name} story`}
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                    <span className="absolute top-2 left-2">
+                      <Avatar person={story.author} size="h-9 w-9 text-[10px]" />
+                    </span>
+                    <span className="absolute right-2 bottom-2 left-2 truncate text-sm font-extrabold">
+                      <NameWithBadge
+                        name={story.author.name}
+                        isVerified={story.author.isVerified}
+                      />
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           {tab === "saved" && <h2 className="px-4 pt-4 text-2xl font-black">Saved posts</h2>}
           <div className={POST_LIST_CLASS}>
-            {visiblePosts.length ? visiblePosts.map(postCard) : (
+            {visiblePosts.length ? (
+              visiblePosts.map(postCard)
+            ) : (
               <p className="px-4 py-8 text-center font-bold text-black/55 dark:text-white/55">
-                {tab === "saved" ? "No saved posts yet. Use the three dots on a post to save it." : "No posts yet. Share the first one."}
+                {tab === "saved"
+                  ? "No saved posts yet. Use the three dots on a post to save it."
+                  : "No posts yet. Share the first one."}
               </p>
             )}
           </div>
@@ -1328,8 +1635,30 @@ export function RealCommunityPage({
               <div className="mt-3 space-y-2.5">
                 {incoming.map((item) => (
                   <PersonRow key={item.id} person={item.person} onOpen={openProfile}>
-                    <button type="button" onClick={() => void act(() => answerFriendRequest(item.id, true), "Friend request accepted.")} className="h-10 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white">Accept</button>
-                    <button type="button" onClick={() => void act(() => answerFriendRequest(item.id, false), "Friend request declined.")} className="h-10 rounded-xl bg-black/5 px-3 text-sm font-extrabold dark:bg-white/10">Decline</button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void act(
+                          () => answerFriendRequest(item.id, true),
+                          "Friend request accepted.",
+                        )
+                      }
+                      className="h-10 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white"
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void act(
+                          () => answerFriendRequest(item.id, false),
+                          "Friend request declined.",
+                        )
+                      }
+                      className="h-10 rounded-xl bg-black/5 px-3 text-sm font-extrabold dark:bg-white/10"
+                    >
+                      Decline
+                    </button>
                   </PersonRow>
                 ))}
               </div>
@@ -1358,36 +1687,86 @@ export function RealCommunityPage({
                   .filter((person) => person.id !== userId)
                   .filter((person) => {
                     const query = peopleSearch.trim().replace(/^@/, "").toLowerCase();
-                    return person.name.toLowerCase().includes(query) || (person.username ?? "").toLowerCase().includes(query);
+                    return (
+                      person.name.toLowerCase().includes(query) ||
+                      (person.username ?? "").toLowerCase().includes(query)
+                    );
                   })
                   .map((person) => (
                     <PersonRow key={person.id} person={person} onOpen={openProfile} />
                   ))}
                 {!data.allPeople.some((person) => {
                   const query = peopleSearch.trim().replace(/^@/, "").toLowerCase();
-                  return person.id !== userId && (person.name.toLowerCase().includes(query) || (person.username ?? "").toLowerCase().includes(query));
-                }) && <p className="font-bold text-black/55 dark:text-white/55">No mother found.</p>}
+                  return (
+                    person.id !== userId &&
+                    (person.name.toLowerCase().includes(query) ||
+                      (person.username ?? "").toLowerCase().includes(query))
+                  );
+                }) && (
+                  <p className="font-bold text-black/55 dark:text-white/55">No mother found.</p>
+                )}
               </div>
             </>
           )}
           <h3 className="mt-6 text-[22px] font-black">Friend Requests</h3>
           <div className="mt-4 space-y-2.5">
-            {incoming.length ? incoming.map((item) => (
-              <PersonRow key={item.id} person={item.person} note="sent you a friend request" onOpen={openProfile}>
-                <button type="button" onClick={() => void act(() => answerFriendRequest(item.id, true), "Friend request accepted.")} className="h-10 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white">Accept</button>
-                <button type="button" onClick={() => void act(() => answerFriendRequest(item.id, false), "Friend request declined.")} className="h-10 rounded-xl bg-black/5 px-3 text-sm font-extrabold dark:bg-white/10">Decline</button>
-              </PersonRow>
-            )) : <p className="font-bold text-black/55 dark:text-white/55">No friend requests.</p>}
+            {incoming.length ? (
+              incoming.map((item) => (
+                <PersonRow
+                  key={item.id}
+                  person={item.person}
+                  note="sent you a friend request"
+                  onOpen={openProfile}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void act(() => answerFriendRequest(item.id, true), "Friend request accepted.")
+                    }
+                    className="h-10 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white"
+                  >
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void act(
+                        () => answerFriendRequest(item.id, false),
+                        "Friend request declined.",
+                      )
+                    }
+                    className="h-10 rounded-xl bg-black/5 px-3 text-sm font-extrabold dark:bg-white/10"
+                  >
+                    Decline
+                  </button>
+                </PersonRow>
+              ))
+            ) : (
+              <p className="font-bold text-black/55 dark:text-white/55">No friend requests.</p>
+            )}
           </div>
           <h3 className="mt-6 text-[22px] font-black">People you may know</h3>
           <div className="mt-3 space-y-3">
-            {data.people.length ? data.people.map((person) => (
-              <PersonRow key={person.id} person={person} onOpen={openProfile}>
-                <button type="button" onClick={() => void act(() => sendFriendRequest(userId, person.id), `Friend request sent to ${person.name}.`)} className="flex h-10 items-center gap-1.5 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white">
-                  <UserPlus className="h-5 w-5" aria-hidden /> Add
-                </button>
-              </PersonRow>
-            )) : <p className="font-bold text-black/55 dark:text-white/55">No new people to show.</p>}
+            {data.people.length ? (
+              data.people.map((person) => (
+                <PersonRow key={person.id} person={person} onOpen={openProfile}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void act(
+                        () => sendFriendRequest(userId, person.id),
+                        `Friend request sent to ${person.name}.`,
+                      )
+                    }
+                    className="flex h-10 items-center gap-1.5 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white"
+                  >
+                    <UserPlus className="h-5 w-5" aria-hidden /> Add
+                  </button>
+                </PersonRow>
+              ))
+            ) : (
+              <p className="font-bold text-black/55 dark:text-white/55">No new people to show.</p>
+            )}
           </div>
           <h3 className="mt-6 text-[22px] font-black">Your friends</h3>
           <div className="mt-3 space-y-3">
@@ -1395,16 +1774,24 @@ export function RealCommunityPage({
               <PersonRow key={item.id} person={item.person} onOpen={openProfile}>
                 <button
                   type="button"
-                  onClick={() => void act(async () => {
-                    const id = await startConversation(item.person.id);
-                    showConversation(id);
-                    setTab("chat");
-                  }, `Chat with ${item.person.name} is open.`)}
+                  onClick={() =>
+                    void act(async () => {
+                      const id = await startConversation(item.person.id);
+                      showConversation(id);
+                      setTab("chat");
+                    }, `Chat with ${item.person.name} is open.`)
+                  }
                   className="h-10 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white"
                 >
                   Chat
                 </button>
-                <button type="button" onClick={() => void act(() => removeFriendship(item.id), "Friend removed.")} className="h-10 rounded-xl bg-black/5 px-3 text-sm font-extrabold dark:bg-white/10">Remove</button>
+                <button
+                  type="button"
+                  onClick={() => void act(() => removeFriendship(item.id), "Friend removed.")}
+                  className="h-10 rounded-xl bg-black/5 px-3 text-sm font-extrabold dark:bg-white/10"
+                >
+                  Remove
+                </button>
               </PersonRow>
             ))}
           </div>
@@ -1412,58 +1799,20 @@ export function RealCommunityPage({
       )}
 
       {!selectedPerson && tab === "circles" && (
-        <section aria-label="Circles" className="px-4 pt-4">
-          <h2 className="text-2xl font-black">Circles</h2>
-          <p className="mt-1.5 text-sm text-black/60 dark:text-white/65">Small mother groups. Join one to see and share inside it.</p>
-          <div className="mt-4 space-y-2.5">
-            {data.circles.map((circle) => (
-              <div key={circle.id} className="overflow-hidden rounded-2xl border border-black/10 dark:border-white/15">
-                <div className="relative h-28 bg-gradient-to-br from-[#ffd3c0] via-[#f4b183] to-[#7b1e2b]">
-                  {circle.imageUrl && <img src={circle.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />}
-                </div>
-                <div className="p-3">
-                  <h3 className="font-black">{circle.name}</h3>
-                  <p className="mt-1 text-sm text-black/60 dark:text-white/65">{circle.description}</p>
-                  <p className="mt-1 text-sm font-bold text-[#7b1e2b]">{circle.memberCount} mothers</p>
-                  <div className="mt-3 flex gap-2.5">
-                    {circle.joined ? (
-                      <>
-                        <button type="button" onClick={() => { setSelectedCircleId(circle.id); setTab("home"); }} className="h-11 flex-1 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white">Open circle</button>
-                        <button type="button" onClick={() => void act(() => leaveCircle(userId, circle.id), `You left ${circle.name}.`)} className="h-11 flex-1 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]">Leave</button>
-                      </>
-                    ) : (
-                      <button type="button" onClick={() => void act(() => joinCircle(userId, circle.id), `You joined ${circle.name}.`)} className="h-11 flex-1 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white">Join circle</button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-6 rounded-2xl border border-black/10 p-3 dark:border-white/15">
-            <h3 className="font-black">Create a circle</h3>
-            <input aria-label="Circle name" value={circleName} onChange={(event) => setCircleName(event.target.value)} placeholder="Circle name" className="mt-3 h-11 w-full rounded-xl bg-[#fff3ec] px-3 outline-none dark:bg-[#1c1c1e]" />
-            <input aria-label="Circle description" value={circleDescription} onChange={(event) => setCircleDescription(event.target.value)} placeholder="What is this circle for?" className="mt-2 h-11 w-full rounded-xl bg-[#fff3ec] px-3 outline-none dark:bg-[#1c1c1e]" />
-            <div className="mt-3 flex gap-2.5">
-              <button type="button" onClick={() => circleInput.current?.click()} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]">
-                <Camera className="h-5 w-5" aria-hidden /> {circleFile ? "Picture chosen" : "Picture"}
-              </button>
-              <button
-                type="button"
-                disabled={!circleName.trim() || busy}
-                onClick={() => void act(async () => {
-                  const imageUrl = circleFile ? await uploadCommunityPicture(userId, circleFile, "circle") : null;
-                  await createCircle(userId, circleName, circleDescription, imageUrl);
-                  setCircleName("");
-                  setCircleDescription("");
-                  setCircleFile(undefined);
-                }, "Circle created. Join it to start posting.")}
-                className="h-11 flex-1 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white disabled:opacity-40"
-              >
-                Create
-              </button>
-            </div>
-          </div>
-        </section>
+        <RealCircles
+          userId={userId}
+          me={me}
+          data={data}
+          busy={busy}
+          act={act}
+          reload={reload}
+          setNotice={setNotice}
+          postCard={postCard}
+          openProfile={openProfile}
+          openComposer={(circleId) => openComposer(false, circleId)}
+          openPhotoComposer={(circleId) => openPhotoComposer(circleId)}
+          openPicture={(post) => setViewerPostId(post.id)}
+        />
       )}
 
       {!selectedPerson && tab === "chat" && !openConversation && (
@@ -1485,10 +1834,21 @@ export function RealCommunityPage({
                   onClick={() => showConversation(conversation.id)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <span className="block truncate font-extrabold"><NameWithBadge name={conversation.person.name} isVerified={conversation.person.isVerified} /></span>
-                  <span className="block truncate text-[13px] text-black/55 dark:text-white/55">{conversation.messages.at(-1)?.body ?? "Say hello"}</span>
+                  <span className="block truncate font-extrabold">
+                    <NameWithBadge
+                      name={conversation.person.name}
+                      isVerified={conversation.person.isVerified}
+                    />
+                  </span>
+                  <span className="block truncate text-[13px] text-black/55 dark:text-white/55">
+                    {conversation.messages.at(-1)?.body ?? "Say hello"}
+                  </span>
                 </button>
-                <FacebookTimestamp iso={conversation.updatedAt} label="Last message" className="text-xs font-bold text-[#7b1e2b]" />
+                <FacebookTimestamp
+                  iso={conversation.updatedAt}
+                  label="Last message"
+                  className="text-xs font-bold text-[#7b1e2b]"
+                />
               </div>
             ))}
           </div>
@@ -1496,18 +1856,41 @@ export function RealCommunityPage({
           <div className="mt-3 space-y-3">
             {friends.map((item) => (
               <PersonRow key={item.id} person={item.person} onOpen={openProfile}>
-                <button type="button" onClick={() => void act(async () => showConversation(await startConversation(item.person.id)), "Chat is open.")} className="h-10 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white">Chat</button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void act(
+                      async () => showConversation(await startConversation(item.person.id)),
+                      "Chat is open.",
+                    )
+                  }
+                  className="h-10 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white"
+                >
+                  Chat
+                </button>
               </PersonRow>
             ))}
           </div>
-          {!data.conversations.length && !friends.length && <p className="mt-4 font-bold text-black/55 dark:text-white/55">Add a friend first, then you can chat.</p>}
+          {!data.conversations.length && !friends.length && (
+            <p className="mt-4 font-bold text-black/55 dark:text-white/55">
+              Add a friend first, then you can chat.
+            </p>
+          )}
         </section>
       )}
 
       {!selectedPerson && tab === "chat" && openConversation && (
-        <section aria-label={`Conversation with ${openConversation.person.name}`} className="px-4 pt-4">
+        <section
+          aria-label={`Conversation with ${openConversation.person.name}`}
+          className="px-4 pt-4"
+        >
           <div className="flex items-center gap-2.5">
-            <button type="button" aria-label="Back to chats" onClick={() => setOpenConversationId(undefined)} className="grid h-10 w-10 place-items-center rounded-full bg-[#fff3ec] text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
+            <button
+              type="button"
+              aria-label="Back to chats"
+              onClick={() => setOpenConversationId(undefined)}
+              className="grid h-10 w-10 place-items-center rounded-full bg-[#fff3ec] text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
+            >
               <ArrowLeft className="h-5 w-5" aria-hidden />
             </button>
             <button
@@ -1517,16 +1900,34 @@ export function RealCommunityPage({
               className="flex min-w-0 items-center gap-2.5 text-left"
             >
               <Avatar person={openConversation.person} />
-              <span className="truncate font-black"><NameWithBadge name={openConversation.person.name} isVerified={openConversation.person.isVerified} /></span>
+              <span className="truncate font-black">
+                <NameWithBadge
+                  name={openConversation.person.name}
+                  isVerified={openConversation.person.isVerified}
+                />
+              </span>
             </button>
           </div>
           <div className="mt-4 space-y-2.5">
             {openConversation.messages.map((message) => (
-              <div key={message.id} className={message.senderId === userId ? "ml-auto max-w-[82%]" : "max-w-[82%]"}>
-                <p className={message.senderId === userId ? "rounded-2xl rounded-br-md bg-[#7b1e2b] px-3 py-2 text-[15px] text-white" : "rounded-2xl rounded-bl-md bg-[#fff3ec] px-3 py-2 text-[15px] dark:bg-[#1c1c1e]"}>
+              <div
+                key={message.id}
+                className={message.senderId === userId ? "ml-auto max-w-[82%]" : "max-w-[82%]"}
+              >
+                <p
+                  className={
+                    message.senderId === userId
+                      ? "rounded-2xl rounded-br-md bg-[#7b1e2b] px-3 py-2 text-[15px] text-white"
+                      : "rounded-2xl rounded-bl-md bg-[#fff3ec] px-3 py-2 text-[15px] dark:bg-[#1c1c1e]"
+                  }
+                >
                   {message.body}
                 </p>
-                <FacebookTimestamp iso={message.createdAt} label="Message sent" className={`mt-0.5 block px-1 text-[11px] font-bold text-black/45 dark:text-white/50 ${message.senderId === userId ? "text-right" : ""}`} />
+                <FacebookTimestamp
+                  iso={message.createdAt}
+                  label="Message sent"
+                  className={`mt-0.5 block px-1 text-[11px] font-bold text-black/45 dark:text-white/50 ${message.senderId === userId ? "text-right" : ""}`}
+                />
               </div>
             ))}
           </div>
@@ -1542,40 +1943,74 @@ export function RealCommunityPage({
               }, "Message sent.");
             }}
           >
-            <input aria-label={`Message ${openConversation.person.name}`} value={chatDraft} onChange={(event) => setChatDraft(event.target.value)} placeholder="Write a message..." className="h-11 min-w-0 flex-1 rounded-full bg-[#f7f0ed] px-4 text-[15px] outline-none dark:bg-[#1c1c1e]" />
-            <button type="submit" aria-label="Send message" className="grid h-11 w-11 place-items-center rounded-full bg-[#7b1e2b] text-white"><Send className="h-5 w-5" aria-hidden /></button>
+            <input
+              aria-label={`Message ${openConversation.person.name}`}
+              value={chatDraft}
+              onChange={(event) => setChatDraft(event.target.value)}
+              placeholder="Write a message..."
+              className="h-11 min-w-0 flex-1 rounded-full bg-[#f7f0ed] px-4 text-[15px] outline-none dark:bg-[#1c1c1e]"
+            />
+            <button
+              type="submit"
+              aria-label="Send message"
+              className="grid h-11 w-11 place-items-center rounded-full bg-[#7b1e2b] text-white"
+            >
+              <Send className="h-5 w-5" aria-hidden />
+            </button>
           </form>
         </section>
       )}
 
       {!selectedPerson && tab === "notifications" && (
-        <section aria-label={unreadNotifications ? `Notifications, ${unreadNotifications} unread` : "Notifications"} className="px-4 pt-4">
+        <section
+          aria-label={
+            unreadNotifications ? `Notifications, ${unreadNotifications} unread` : "Notifications"
+          }
+          className="px-4 pt-4"
+        >
           <h2 className="text-2xl font-black">Notifications</h2>
           <div className="mt-4 space-y-2.5">
-            {data.notifications.length ? data.notifications.map((item) => (
-              <div key={item.id} className="flex items-center gap-3 rounded-2xl border border-black/10 p-3 dark:border-white/15">
-                {item.actor && (
-                  <button
-                    type="button"
-                    aria-label={`Open ${item.actor.name} profile`}
-                    onClick={() => openProfile(item.actor!)}
-                  >
-                    <Avatar person={item.actor} />
-                  </button>
-                )}
-                <p className="min-w-0 flex-1 text-[15px]">
-                  {item.actor ? (
-                    <button type="button" onClick={() => openProfile(item.actor!)} className="font-extrabold">
-                      <NameWithBadge name={item.actor.name} isVerified={item.actor.isVerified} />
+            {data.notifications.length ? (
+              data.notifications.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center gap-3 rounded-2xl border border-black/10 p-3 dark:border-white/15"
+                >
+                  {item.actor && (
+                    <button
+                      type="button"
+                      aria-label={`Open ${item.actor.name} profile`}
+                      onClick={() => openProfile(item.actor!)}
+                    >
+                      <Avatar person={item.actor} />
                     </button>
-                  ) : (
-                    <strong>Mamagist <VerifiedBadge /></strong>
-                  )}{" "}
-                  {item.body}
-                </p>
-                <FacebookTimestamp iso={item.createdAt} label="Notification" className="text-xs font-bold text-[#7b1e2b]" />
-              </div>
-            )) : <p className="font-bold text-black/55 dark:text-white/55">No notifications yet.</p>}
+                  )}
+                  <p className="min-w-0 flex-1 text-[15px]">
+                    {item.actor ? (
+                      <button
+                        type="button"
+                        onClick={() => openProfile(item.actor!)}
+                        className="font-extrabold"
+                      >
+                        <NameWithBadge name={item.actor.name} isVerified={item.actor.isVerified} />
+                      </button>
+                    ) : (
+                      <strong>
+                        Mamagist <VerifiedBadge />
+                      </strong>
+                    )}{" "}
+                    {item.body}
+                  </p>
+                  <FacebookTimestamp
+                    iso={item.createdAt}
+                    label="Notification"
+                    className="text-xs font-bold text-[#7b1e2b]"
+                  />
+                </div>
+              ))
+            ) : (
+              <p className="font-bold text-black/55 dark:text-white/55">No notifications yet.</p>
+            )}
           </div>
         </section>
       )}
@@ -1587,7 +2022,16 @@ export function RealCommunityPage({
           busy={busy}
           initialLifeEvent={composerLifeEvent}
           initialFile={composerFile}
-          onClose={() => { setComposerOpen(false); setComposerFile(undefined); }}
+          audienceLabel={
+            composerCircleId
+              ? (data.circles.find((circle) => circle.id === composerCircleId)?.name ?? "Circle")
+              : "Joined mothers"
+          }
+          onClose={() => {
+            setComposerOpen(false);
+            setComposerFile(undefined);
+            setComposerCircleId(null);
+          }}
           onPublish={publish}
         />
       )}
@@ -1621,14 +2065,25 @@ export function RealCommunityPage({
             url: viewerPost.imageUrl,
             authorName: viewerPost.author.name,
             caption: viewerPost.body,
-            kind: viewerPost.kind === "profile_picture" ? "profile" : viewerPost.kind === "cover_photo" ? "cover" : "upload",
+            kind:
+              viewerPost.kind === "profile_picture"
+                ? "profile"
+                : viewerPost.kind === "cover_photo"
+                  ? "cover"
+                  : "upload",
             postId: viewerPost.id,
             own: viewerPost.userId === userId,
-            currentAvatar: viewerPost.userId === userId && viewerPost.imageUrl === data.me.avatar_url,
+            currentAvatar:
+              viewerPost.userId === userId && viewerPost.imageUrl === data.me.avatar_url,
             currentCover: viewerPost.userId === userId && viewerPost.imageUrl === data.me.cover_url,
           })}
           onClose={() => setViewerPostId(undefined)}
-          onLike={() => void act(() => setLike(userId, viewerPost.id, !viewerPost.likedByMe), viewerPost.likedByMe ? "Like removed." : "Post liked.")}
+          onLike={() =>
+            void act(
+              () => setLike(userId, viewerPost.id, !viewerPost.likedByMe),
+              viewerPost.likedByMe ? "Like removed." : "Post liked.",
+            )
+          }
           onComment={() => {
             setViewerPostId(undefined);
             setCommentPostId(viewerPost.id);
@@ -1641,32 +2096,91 @@ export function RealCommunityPage({
           me={me}
           busy={busy}
           onClose={() => setCommentPostId(undefined)}
-          onLikePost={() => void act(() => setLike(userId, commentPost.id, !commentPost.likedByMe), commentPost.likedByMe ? "Like removed." : "Post liked.")}
-          onSharePost={() => { setCommentPostId(undefined); setSharePostId(commentPost.id); }}
-          onAdd={(body, parentCommentId) => act(() => addComment(userId, commentPost.id, body, parentCommentId), parentCommentId ? "Reply posted." : "Comment posted.")}
-          onReaction={(comment, reaction) => act(() => setCommentReaction(userId, comment.id, reaction), reaction ? "Reaction saved." : "Reaction removed.")}
-          onDelete={(comment: CommunityComment) => window.confirm("Delete this comment for good?") ? act(() => deleteComment(comment.id), "Comment deleted.") : false}
+          onLikePost={() =>
+            void act(
+              () => setLike(userId, commentPost.id, !commentPost.likedByMe),
+              commentPost.likedByMe ? "Like removed." : "Post liked.",
+            )
+          }
+          onSharePost={() => {
+            setCommentPostId(undefined);
+            setSharePostId(commentPost.id);
+          }}
+          onAdd={(body, parentCommentId) =>
+            act(
+              () => addComment(userId, commentPost.id, body, parentCommentId),
+              parentCommentId ? "Reply posted." : "Comment posted.",
+            )
+          }
+          onReaction={(comment, reaction) =>
+            act(
+              () => setCommentReaction(userId, comment.id, reaction),
+              reaction ? "Reaction saved." : "Reaction removed.",
+            )
+          }
+          onDelete={(comment: CommunityComment) =>
+            window.confirm("Delete this comment for good?")
+              ? act(() => deleteComment(comment.id), "Comment deleted.")
+              : false
+          }
           onReport={(comment: CommunityComment) => {
             const reason = window.prompt("Why are you reporting this comment?");
-            if (reason?.trim()) void act(() => reportContent(userId, { commentId: comment.id, reportedUserId: comment.userId, reason }), "Report sent. Thank you.");
+            if (reason?.trim())
+              void act(
+                () =>
+                  reportContent(userId, {
+                    commentId: comment.id,
+                    reportedUserId: comment.userId,
+                    reason,
+                  }),
+                "Report sent. Thank you.",
+              );
           }}
           onReportImpersonation={(comment: CommunityComment) => {
-            void act(() => reportContent(userId, { commentId: comment.id, reportedUserId: comment.userId, reason: "Impersonation" }), "Impersonation report sent. Thank you.");
+            void act(
+              () =>
+                reportContent(userId, {
+                  commentId: comment.id,
+                  reportedUserId: comment.userId,
+                  reason: "Impersonation",
+                }),
+              "Impersonation report sent. Thank you.",
+            );
           }}
           onBlock={(comment: CommunityComment) => {
-            if (window.confirm(`Block ${comment.author.name}? You will not see each other in Community.`)) {
-              void act(() => blockUser(userId, comment.userId), `${comment.author.name} is blocked.`).then((ok) => { if (ok) setCommentPostId(undefined); });
+            if (
+              window.confirm(
+                `Block ${comment.author.name}? You will not see each other in Community.`,
+              )
+            ) {
+              void act(
+                () => blockUser(userId, comment.userId),
+                `${comment.author.name} is blocked.`,
+              ).then((ok) => {
+                if (ok) setCommentPostId(undefined);
+              });
             }
           }}
-          onOpenProfile={(person) => { setCommentPostId(undefined); openProfile(person); }}
+          onOpenProfile={(person) => {
+            setCommentPostId(undefined);
+            openProfile(person);
+          }}
         />
       )}
       {shareTarget && (
         <ShareSheet
           authorName={shareTarget.author.name}
           authorVerified={shareTarget.author.isVerified}
-          circles={data.circles.filter((circle) => circle.joined).map((circle) => ({ id: circle.id, name: circle.name }))}
-          friends={friends.map((item) => ({ id: item.person.id, name: item.person.name, username: item.person.username, isVerified: item.person.isVerified, avatar: <Avatar person={item.person} size="h-10 w-10 text-xs" /> }))}
+          circles={data.circles
+            .filter((circle) => circle.joined)
+            .map((circle) => ({ id: circle.id, name: circle.name }))}
+          friends={friends.map((item) => ({
+            id: item.person.id,
+            name: item.person.name,
+            username: item.person.username,
+            isVerified: item.person.isVerified,
+            avatar: <Avatar person={item.person} size="h-10 w-10 text-xs" />,
+          }))}
           busy={busy}
           onClose={() => setSharePostId(undefined)}
           onShare={(choice) => void sharePost(shareTarget, choice)}
@@ -1701,11 +2215,11 @@ function PersonRow({
             <NameWithBadge name={person.name} isVerified={person.isVerified} />
           </span>
           {person.username && (
-            <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">@{person.username}</span>
+            <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">
+              @{person.username}
+            </span>
           )}
-          {note && (
-            <span className="block text-xs text-black/55 dark:text-white/55">{note}</span>
-          )}
+          {note && <span className="block text-xs text-black/55 dark:text-white/55">{note}</span>}
         </span>
       </button>
       {children && <div className="flex shrink-0 gap-2">{children}</div>}
@@ -1727,7 +2241,12 @@ function MenuButton({
   danger?: boolean;
 }) {
   return (
-    <button type="button" aria-label={ariaLabel} onClick={onClick} className={`flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold hover:bg-[#fff3ec] dark:hover:bg-white/10 ${danger ? "text-[#7b1e2b]" : ""}`}>
+    <button
+      type="button"
+      aria-label={ariaLabel}
+      onClick={onClick}
+      className={`flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold hover:bg-[#fff3ec] dark:hover:bg-white/10 ${danger ? "text-[#7b1e2b]" : ""}`}
+    >
       {icon}
       {label}
     </button>

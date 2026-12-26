@@ -16,6 +16,23 @@ vi.mock("./communityApi", () => ({
   communityQueryKey: (userId: string) => ["community", userId],
   loadCommunity: vi.fn(async () => ({ mode: "demo", reason: "missing-backend" })),
   readCommunitySessionCache: vi.fn(() => undefined),
+  validateCircleName: (
+    name: string,
+    circles: { id: string; name: string }[],
+    ownCircleId?: string,
+  ) => {
+    const key = name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    if (["mamagist", "debby", "admin", "support"].includes(key))
+      return "That circle name is reserved for Mamagist.";
+    if (
+      circles.some(
+        (circle) =>
+          circle.id !== ownCircleId && circle.name.toLowerCase().replace(/[^a-z0-9]+/g, "") === key,
+      )
+    )
+      return "A circle with that name already exists. Please choose another name.";
+    return name.trim().length < 2 ? "Circle name is too short. Use at least 2 characters." : "";
+  },
 }));
 
 function render(ui: ReactNode) {
@@ -81,7 +98,9 @@ describe("CommunityPage demo fallback", () => {
     expect(header.className).toContain("bg-white");
     expect(header.className).toContain("dark:bg-black");
     expect(header.contains(screen.getByRole("button", { name: "Notifications" }))).toBe(true);
-    expect(header.contains(screen.getByRole("button", { name: "Share with mothers..." }))).toBe(false);
+    expect(header.contains(screen.getByRole("button", { name: "Share with mothers..." }))).toBe(
+      false,
+    );
   });
 
   it("shows mock friend requests and people you may know", async () => {
@@ -95,10 +114,14 @@ describe("CommunityPage demo fallback", () => {
     expect(screen.getByText("Mariam Sule")).toBeTruthy();
     expect(screen.getByText("@mariamsule")).toBeTruthy();
     expect(screen.getByText("Grace Ade")).toBeTruthy();
-    fireEvent.change(screen.getByPlaceholderText("Search name or @username"), { target: { value: "@mamagist" } });
+    fireEvent.change(screen.getByPlaceholderText("Search name or @username"), {
+      target: { value: "@mamagist" },
+    });
     expect(screen.getByRole("heading", { name: "Search results" })).toBeTruthy();
     expect(screen.getByText("@mamagist")).toBeTruthy();
-    expect(screen.queryByText(/Week 18|Breastfeeding|Mom of|First-time mom|Kano|Ibadan/)).toBeNull();
+    expect(
+      screen.queryByText(/Week 18|Breastfeeding|Mom of|First-time mom|Kano|Ibadan/),
+    ).toBeNull();
     fireEvent.click(screen.getAllByRole("button", { name: "Accept" })[0]);
     expect(screen.queryByText("Nneka James")).toBeNull();
   });
@@ -136,11 +159,12 @@ describe("CommunityPage demo fallback", () => {
     expect(screen.queryByLabelText("Profile picture file")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Circles" }));
-    fireEvent.click(screen.getByRole("button", { name: "Choose Mother Support circle picture" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Daily Help circle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose Daily Help circle picture" }));
     fireEvent.change(screen.getByLabelText("Choose circle picture"), {
       target: { files: [file] },
     });
-    expect(screen.getByAltText("Mother Support circle picture preview")).toBeTruthy();
+    expect(screen.getByAltText("Daily Help circle picture preview")).toBeTruthy();
   });
 });
 
@@ -245,7 +269,9 @@ describe("CommunityPage tabs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reply to Aisha Bello" }));
     expect(screen.getByRole("dialog", { name: "Replies" })).toBeTruthy();
     expect((screen.getByLabelText("Write a reply") as HTMLInputElement).value).toBe("Aisha Bello ");
-    fireEvent.change(screen.getByLabelText("Write a reply"), { target: { value: "Aisha Bello thank you" } });
+    fireEvent.change(screen.getByLabelText("Write a reply"), {
+      target: { value: "Aisha Bello thank you" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
     expect(screen.getByText("Aisha Bello thank you")).toBeTruthy();
   });
@@ -268,7 +294,9 @@ describe("CommunityPage demo picture and share", () => {
     await screen.findByRole("heading", { name: "Mamagist" });
     const file = new File(["picture"], "mother.jpg", { type: "image/jpeg" });
     fireEvent.change(screen.getByLabelText("Choose post picture"), { target: { files: [file] } });
-    fireEvent.change(screen.getByLabelText("Post words"), { target: { value: "Full picture post" } });
+    fireEvent.change(screen.getByLabelText("Post words"), {
+      target: { value: "Full picture post" },
+    });
     fireEvent.click(screen.getAllByRole("button", { name: "Post" })[1]);
     const picture = screen.getByAltText("Demo post picture preview");
     expect(picture.className).toContain("object-contain");
@@ -286,7 +314,6 @@ describe("CommunityPage demo picture and share", () => {
   });
 });
 
-
 describe("CommunityPage demo story and phone back", () => {
   it("own demo story opens viewer and phone back returns to Community feed", async () => {
     render(<CommunityPage />);
@@ -303,5 +330,61 @@ describe("CommunityPage demo story and phone back", () => {
       expect(screen.queryByRole("dialog", { name: "Your story viewer" })).toBeNull(),
     );
     expect(screen.getByRole("button", { name: "Open your story" })).toBeTruthy();
+  });
+});
+
+describe("CommunityPage demo Circles", () => {
+  it("mirrors Your Circles Posts Discover inside circle menu and create locally", async () => {
+    render(<CommunityPage />);
+    await joinDemoCommunity();
+    await screen.findByRole("heading", { name: "Mamagist" });
+    fireEvent.click(screen.getByRole("button", { name: "Circles" }));
+    expect(screen.getByRole("button", { name: "Your Circles" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    expect(screen.getByRole("button", { name: "Open Daily Help circle" })).toBeTruthy();
+    expect(screen.getByText("2 new posts")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Join Daily Help circle" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Posts" }));
+    expect(screen.getAllByText(/Daily Help demo post/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Mother Support demo post/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Discover" }));
+    expect(screen.getByRole("button", { name: "Join Mother Support circle" })).toBeTruthy();
+    expect(screen.queryByText("Daily Help")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Your Circles" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Daily Help circle" }));
+    expect(screen.getByText(/Public circle/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Write something..." })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "about" }));
+    expect(screen.getByText("About this circle")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "members" }));
+    expect(screen.getByText("@chiamakao")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "More options for Daily Help" }));
+    for (const label of [
+      "Manage your content",
+      "Pin circle",
+      "Share",
+      "Report circle",
+      "Manage notifications",
+      "Leave circle",
+    ]) {
+      expect(screen.getByRole("button", { name: label })).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Pin circle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to Circles" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Create a circle" })[0]);
+    fireEvent.change(screen.getByLabelText("Circle name"), { target: { value: "Mamagist" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create circle" }));
+    expect(screen.getByText("That circle name is reserved for Mamagist.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Circle name"), { target: { value: "Night Help" } });
+    fireEvent.change(screen.getByLabelText("What is this circle for?"), {
+      target: { value: "Night feeding help" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create circle" }));
+    expect(screen.getAllByRole("heading", { name: "Night Help" }).length).toBeGreaterThan(0);
+    expect(screen.getByText(/You are the circle admin/)).toBeTruthy();
   });
 });
