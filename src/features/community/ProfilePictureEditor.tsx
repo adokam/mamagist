@@ -1,7 +1,8 @@
-import { Camera, Loader2, Trash2, X } from "lucide-react";
+import { Camera, Image as ImageIcon, Loader2, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
+  createPost,
   deleteCommunityPicture,
   savePublicProfile,
   uploadCommunityPicture,
@@ -72,7 +73,7 @@ export function ProfilePictureButton({
       const prepared = await squarePicture(file, zoom, x, y);
       const url = await uploadCommunityPicture(userId, prepared, "avatar");
       await savePublicProfile(userId, { avatar_url: url });
-      if (profile.avatar_url) await deleteCommunityPicture(userId, profile.avatar_url).catch(() => undefined);
+      await createPost(userId, "", url, null, { kind: "profile_picture" });
       await onSaved();
       setMessage("Profile picture updated everywhere.");
       setFile(undefined); setPreview("");
@@ -134,5 +135,64 @@ export function ProfilePictureButton({
         </div>
       )}
     </>
+  );
+}
+
+
+export function CoverPictureButton({
+  userId,
+  profile,
+  onSaved,
+}: {
+  userId: string;
+  profile: OwnPublicProfile | null;
+  onSaved: () => void | Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+
+  async function choose(file?: File) {
+    if (!file) return;
+    if (!profile?.community_consent_at) { setMessage("Join Community first, then add a cover photo."); return; }
+    setBusy(true); setMessage("");
+    try {
+      const url = await uploadCommunityPicture(userId, file, "cover");
+      await savePublicProfile(userId, { cover_url: url });
+      await createPost(userId, "", url, null, { kind: "cover_photo" });
+      await onSaved();
+      setMessage("Cover photo updated.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not update cover photo.");
+    } finally { setBusy(false); }
+  }
+
+  async function remove() {
+    if (!profile?.cover_url || !window.confirm("Remove your cover photo?")) return;
+    setBusy(true); setMessage("");
+    try {
+      await savePublicProfile(userId, { cover_url: null });
+      await onSaved();
+      setMessage("Cover photo removed.");
+    } catch { setMessage("Could not remove cover photo."); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="absolute right-3 bottom-3 flex flex-col items-end gap-1">
+      <input ref={input} type="file" accept="image/*" aria-label="Choose cover photo" className="hidden" onChange={(event) => { void choose(event.target.files?.[0]); event.target.value = ""; }} />
+      <div className="flex gap-2">
+        {profile?.cover_url && (
+          <button type="button" disabled={busy} onClick={() => void remove()} className="flex h-10 items-center gap-1.5 rounded-full bg-white/95 px-3 text-sm font-extrabold text-[#7b1e2b] shadow disabled:opacity-50">
+            <Trash2 className="h-4 w-4" aria-hidden /> Remove cover
+          </button>
+        )}
+        <button type="button" disabled={busy} onClick={() => input.current?.click()} className="flex h-10 items-center gap-1.5 rounded-full bg-white/95 px-3 text-sm font-extrabold text-black shadow disabled:opacity-50">
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ImageIcon className="h-4 w-4" aria-hidden />}
+          {profile?.cover_url ? "Change cover" : "Add cover photo"}
+        </button>
+      </div>
+      {message && <p role="status" className="max-w-64 rounded-xl bg-white/95 px-3 py-1.5 text-right text-xs font-bold text-[#7b1e2b] shadow">{message}</p>}
+    </div>
   );
 }

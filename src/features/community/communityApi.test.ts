@@ -24,6 +24,9 @@ describe("communityApi helpers", () => {
       name: "Grace Ade",
       avatarUrl: "https://example.com/a.jpg",
       initials: "GA",
+      bio: "Hello",
+      location: "Lagos",
+      coverUrl: null,
     });
     expect(initialsFor("Mariam Sule")).toBe("MS");
   });
@@ -92,5 +95,26 @@ describe("admin panel counts migration", () => {
     expect(sql).toContain("status = 'open'");
     expect(sql).not.toMatch(/private_profiles|due_date|first_baby|chat_messages|email/);
     expect(sql).toContain("revoke all on function public.social_admin_counts() from anon");
+  });
+});
+
+describe("profile cover and life events migration", () => {
+  it("adds cover and post kinds without private pregnancy fields", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261226160000_social_profile_cover_life_events.sql",
+      "utf8",
+    );
+    expect(sql).toContain("add column if not exists cover_url text");
+    expect(sql).toContain("'life_event', 'profile_picture', 'cover_photo'");
+    expect(sql).toContain("char_length(body) <= 10000");
+    expect(sql).toContain("p.cover_url");
+    expect(sql).toContain("social_save_my_public_profile_v2");
+    expect(sql).toContain("social_follow_on_friend_accept");
+    expect(sql).toContain("old.status = 'pending' and new.status = 'accepted'");
+    const view = sql.slice(
+      sql.indexOf("create or replace view public.social_public_profiles"),
+      sql.indexOf("revoke all on public.social_public_profiles"),
+    );
+    expect(view).not.toMatch(/due_date|first_baby|private_profiles|stage|state/);
   });
 });

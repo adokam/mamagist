@@ -13,6 +13,7 @@ export type PublicProfile = {
   id: string;
   display_name: string | null;
   avatar_url: string | null;
+  cover_url?: string | null;
   bio: string | null;
   location: string | null;
 };
@@ -23,7 +24,7 @@ export type OwnPublicProfile = PublicProfile & {
   community_consent_at: string | null;
 };
 
-export type Person = { id: string; name: string; avatarUrl: string | null; initials: string };
+export type Person = { id: string; name: string; avatarUrl: string | null; initials: string; bio?: string | null; location?: string | null; coverUrl?: string | null };
 export type CommunityPost = {
   id: string;
   userId: string;
@@ -36,6 +37,8 @@ export type CommunityPost = {
   likedByMe: boolean;
   savedByMe: boolean;
   comments: CommunityComment[];
+  kind?: "post" | "life_event" | "profile_picture" | "cover_photo";
+  lifeEvent?: string | null;
 };
 export type CommunityComment = {
   id: string;
@@ -102,6 +105,7 @@ export type CommunityData = {
   allPeople: Person[];
   publicFriendships: { requesterId: string; addresseeId: string }[];
   followingIds: string[];
+  follows?: { followerId: string; followingId: string }[];
   hiddenPostIds: string[];
   notifications: CommunityNotification[];
   isAdmin: boolean;
@@ -160,6 +164,9 @@ export function personFromProfile(row: Row | undefined, fallbackId = ""): Person
     name,
     avatarUrl: nullableText(row?.avatar_url),
     initials: initialsFor(name),
+    bio: nullableText(row?.bio),
+    location: nullableText(row?.location),
+    coverUrl: nullableText(row?.cover_url),
   };
 }
 export function isMissingBackendError(error: unknown): boolean {
@@ -186,6 +193,7 @@ function publicProfileFromRow(row: Row): PublicProfile {
     id: text(row.id),
     display_name: nullableText(row.display_name),
     avatar_url: nullableText(row.avatar_url),
+    cover_url: nullableText(row.cover_url),
     bio: nullableText(row.bio),
     location: nullableText(row.location),
   };
@@ -207,7 +215,7 @@ function ownProfileFromRow(row: Row): OwnPublicProfile {
 export async function loadPublicProfile(userId: string): Promise<PublicProfile | null> {
   const view = await db
     .from("social_public_profiles")
-    .select("id, display_name, avatar_url, bio, location")
+     .select("id, display_name, avatar_url, cover_url, bio, location")
     .eq("id", userId)
     .maybeSingle();
   if (!view.error) {
@@ -216,7 +224,7 @@ export async function loadPublicProfile(userId: string): Promise<PublicProfile |
   if (!isMissingBackendError(view.error)) throw view.error;
   const { data, error } = await db
     .from("profiles")
-    .select("id, display_name, avatar_url, bio, location")
+    .select("id, display_name, avatar_url, cover_url, bio, location")
     .eq("id", userId)
     .not("community_consent_at", "is", null)
     .maybeSingle();
@@ -248,19 +256,40 @@ export async function savePublicProfile(
   const current =
     values.display_name === undefined ||
     values.avatar_url === undefined ||
+    values.cover_url === undefined ||
     values.bio === undefined ||
     values.location === undefined
       ? await loadOwnPublicProfile(userId)
       : null;
-  const rpc = await db.rpc("social_save_my_public_profile", {
-    p_display_name: values.display_name === undefined ? current?.display_name ?? null : values.display_name,
-    p_avatar_url: values.avatar_url === undefined ? current?.avatar_url ?? null : values.avatar_url,
-    p_bio: values.bio === undefined ? current?.bio ?? null : values.bio,
-    p_location: values.location === undefined ? current?.location ?? null : values.location,
+  const merged = {
+    display_name: values.display_name === undefined ? current?.display_name ?? null : values.display_name,
+    avatar_url: values.avatar_url === undefined ? current?.avatar_url ?? null : values.avatar_url,
+    cover_url: values.cover_url === undefined ? current?.cover_url ?? null : values.cover_url,
+    bio: values.bio === undefined ? current?.bio ?? null : values.bio,
+    location: values.location === undefined ? current?.location ?? null : values.location,
+  };
+  const rpc = await db.rpc("social_save_my_public_profile_v2", {
+    p_display_name: merged.display_name,
+    p_avatar_url: merged.avatar_url,
+    p_cover_url: merged.cover_url,
+    p_bio: merged.bio,
+    p_location: merged.location,
   });
   if (!rpc.error) return;
   if (!isMissingBackendError(rpc.error)) throw rpc.error;
-  const { error } = await db.from("profiles").upsert({ id: userId, ...values });
+  if (values.cover_url !== undefined && values.cover_url !== (current?.cover_url ?? null)) {
+    throw new Error("Cover photo needs the new Community database update first.");
+  }
+  const oldRpc = await db.rpc("social_save_my_public_profile", {
+    p_display_name: merged.display_name,
+    p_avatar_url: merged.avatar_url,
+    p_bio: merged.bio,
+    p_location: merged.location,
+  });
+  if (!oldRpc.error) return;
+  if (!isMissingBackendError(oldRpc.error)) throw oldRpc.error;
+  const { cover_url: _cover, ...legacyValues } = values;
+  const { error } = await db.from("profiles").upsert({ id: userId, ...legacyValues });
   if (error) throw error;
 }
 
@@ -280,10 +309,17 @@ export async function joinCommunity(userId: string, displayName: string): Promis
 async function loadPeopleRows(): Promise<Row[]> {
   try {
     return await rows("social_public_profiles", (q) =>
-      q.select("id, display_name, avatar_url").limit(200),
+      q.select("id, display_name, avatar_url, cover_url, bio, location").limit(200),
     );
   } catch (error) {
     if (!isMissingBackendError(error)) throw error;
+    try {
+      return await rows("social_public_profiles", (q) =>
+        q.select("id, display_name, avatar_url, bio, location").limit(200),
+      );
+    } catch (viewError) {
+      if (!isMissingBackendError(viewError)) throw viewError;
+    }
     // Before the privacy migration only. Name and photo only.
     return rows("profiles", (q) =>
       q
@@ -297,7 +333,7 @@ async function loadPeopleRows(): Promise<Row[]> {
 export async function uploadCommunityPicture(
   userId: string,
   file: File,
-  kind: "avatar" | "post" | "story" | "circle",
+  kind: "avatar" | "cover" | "post" | "story" | "circle",
 ): Promise<string> {
   if (!file.type.startsWith("image/")) throw new Error("Please choose a picture file.");
   if (file.size > 8 * 1024 * 1024) throw new Error("Picture is too big. Choose one under 8 MB.");
@@ -336,6 +372,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       avatar_url: null,
       bio: null,
       location: null,
+      cover_url: null,
       community_consent_at: null,
     };
   }
@@ -436,6 +473,8 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
           likedByMe: likes.some((like) => text(like.user_id) === userId),
           savedByMe: savedRows.some((saved) => text(saved.post_id) === id),
           comments: commentsByPost.get(id) ?? [],
+          kind: (["life_event", "profile_picture", "cover_photo"].includes(text(row.kind)) ? text(row.kind) : "post") as CommunityPost["kind"],
+          lifeEvent: nullableText(row.life_event),
         };
       });
     const friendships = friendshipRows
@@ -531,6 +570,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       followingIds: followRows
         .filter((row) => text(row.follower_id) === userId)
         .map((row) => text(row.following_id)),
+      follows: followRows.map((row) => ({ followerId: text(row.follower_id), followingId: text(row.following_id) })),
       hiddenPostIds,
       isAdmin: await loadCommunityAdminStatus(),
       notifications: notificationRows.map((row) => ({
@@ -560,8 +600,27 @@ export function sharedPostMessage(post: Pick<CommunityPost, "body" | "author" | 
   return [sharedPostBody(post), post.imageUrl].filter(Boolean).join("\n\n").slice(0, 2000);
 }
 
-export const createPost = (userId: string, body: string, imageUrl: string | null, circleId: string | null = null) =>
-  must(db.from("social_posts").insert({ user_id: userId, body: body.trim(), image_url: imageUrl, circle_id: circleId }));
+export async function createPost(
+  userId: string,
+  body: string,
+  imageUrl: string | null,
+  circleId: string | null = null,
+  options: { kind?: CommunityPost["kind"]; lifeEvent?: string | null } = {},
+) {
+  const kind = options.kind ?? "post";
+  const { error } = await db.from("social_posts").insert({
+    user_id: userId,
+    body: body.trim(),
+    image_url: imageUrl,
+    circle_id: circleId,
+    kind,
+    life_event: options.lifeEvent?.trim() || null,
+  });
+  if (!error) return;
+  if (!isMissingBackendError(error)) throw error;
+  if (kind !== "post") throw new Error("This post type needs the new Community database update first.");
+  await must(db.from("social_posts").insert({ user_id: userId, body: body.trim(), image_url: imageUrl, circle_id: circleId }));
+}
 export const deletePost = (postId: string) => must(db.from("social_posts").delete().eq("id", postId));
 export const addComment = (userId: string, postId: string, body: string) =>
   must(db.from("social_comments").insert({ user_id: userId, post_id: postId, body: body.trim() }));

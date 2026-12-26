@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
+  createPost: vi.fn(async () => undefined),
   deleteCommunityPicture: vi.fn(async () => undefined),
   savePublicProfile: vi.fn(async () => undefined),
   uploadCommunityPicture: vi.fn(async () => "https://example.com/new.jpg"),
@@ -43,7 +44,8 @@ describe("ProfilePictureButton", () => {
     await waitFor(() => expect(screen.getByText("Profile picture updated everywhere.")).toBeTruthy());
     expect(api.uploadCommunityPicture).toHaveBeenCalledWith("me", expect.any(File), "avatar");
     expect(api.savePublicProfile).toHaveBeenCalledWith("me", { avatar_url: "https://example.com/new.jpg" });
-    expect(api.deleteCommunityPicture).toHaveBeenCalledWith("me", profile.avatar_url);
+    expect(api.createPost).toHaveBeenCalledWith("me", "", "https://example.com/new.jpg", null, { kind: "profile_picture" });
+    expect(api.deleteCommunityPicture).not.toHaveBeenCalled();
     expect(onSaved).toHaveBeenCalled();
   });
 

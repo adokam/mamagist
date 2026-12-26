@@ -13,7 +13,12 @@ import {
   Flag,
   Loader2,
   MapPin,
+  Heart,
+  LogOut,
   MessageCircle,
+  MoreHorizontal,
+  Pencil,
+  Plus,
   Settings,
   ShieldCheck,
   User,
@@ -21,7 +26,7 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { OutlineButton, PrimaryButton } from "@/components/Buttons";
 import { SurfaceCard, LineCard } from "@/components/Cards";
@@ -44,19 +49,23 @@ import {
 } from "@/features/pregnancy-calculator/calendarDate";
 import { NIGERIAN_STATES } from "@/config/nigerian-states";
 import { supabase } from "@/integrations/supabase/client";
-import { InstallAppButton } from "@/features/pwa/InstallAppButton";
 import {
+  createPost,
+  createStory,
   initialsFor,
   isMissingBackendError,
   loadCommunity,
   loadCommunityAdminStatus,
   loadOwnPublicProfile,
   savePublicProfile,
+  uploadCommunityPicture,
   type CommunityData,
   type OwnPublicProfile,
 } from "@/features/community/communityApi";
 import { useCommunityBackClose } from "@/features/community/PostMedia";
-import { ProfilePictureButton } from "@/features/community/ProfilePictureEditor";
+import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "@/features/community/CreatePost";
+import { CoverPictureButton, ProfilePictureButton } from "@/features/community/ProfilePictureEditor";
+import { SocialProfile } from "@/features/community/SocialProfile";
 import { AdminPanel } from "./AdminPanel";
 
 import { LIFE_STAGES, detailsUpdate } from "./details";
@@ -86,7 +95,15 @@ export function ProfilePage() {
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInLocalTimeZone());
   const [editing, setEditing] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
+  const [view, setView] = useState<"profile" | "menu" | "pregnancy" | "edit-public" | "admin" | "preview">("profile");
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerLifeEvent, setComposerLifeEvent] = useState(false);
+  const [composerFile, setComposerFile] = useState<File>();
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  useCommunityBackClose(view === "preview" || view === "menu", () => setView("profile"));
+  const storyInput = useRef<HTMLInputElement>(null);
+  const postInput = useRef<HTMLInputElement>(null);
 
   const profile = useQuery({
     queryKey: [...privateProfileKey(userId), "full"],
@@ -132,6 +149,12 @@ export function ProfilePage() {
         throw error;
       }
     },
+  });
+
+  const community = useQuery({
+    queryKey: ["community-profile-data", userId],
+    enabled: Boolean(userId),
+    queryFn: () => loadCommunity(userId),
   });
 
   if (profile.isError) {
@@ -182,165 +205,248 @@ export function ProfilePage() {
     await navigate({ to: "/login", replace: true });
   }
 
-  return (
-    <main className="page-shell">
-      <div className="flex flex-col items-center text-center">
-        <ProfilePictureButton
-          userId={userId}
-          profile={publicProfile.data?.profile ?? null}
-          initials={initial}
-          onSaved={() => publicProfile.refetch()}
-        />
-        <p className="mt-2 text-sm font-bold text-muted">Tap your picture to update it</p>
-        <h1 className="mt-3 text-2xl leading-tight font-extrabold text-foreground">
-          {displayName}
-        </h1>
-        {stageLabel ? (
-          <span className="mt-2 inline-flex rounded-full bg-accent px-3 py-1 text-[13px] font-bold text-ink">
-            {stageLabel}
-          </span>
-        ) : null}
-      </div>
+  const publicData = publicProfile.data?.profile ?? null;
+  const communityData: CommunityData | null = community.data?.mode === "real" ? community.data : null;
+  const profileName = publicData?.display_name?.trim() || data.full_name?.trim() || "Mamagist mother";
+  const ownPosts = communityData ? communityData.posts.filter((post) => post.userId === userId && post.circleId === null) : [];
+  const ownFriends = communityData ? communityData.publicFriendships.flatMap((item) => {
+    const friendId = item.requesterId === userId ? item.addresseeId : item.addresseeId === userId ? item.requesterId : null;
+    const friend = friendId ? communityData.allPeople.find((person) => person.id === friendId) : undefined;
+    return friend ? [friend] : [];
+  }) : [];
+  const ownPhotos = [
+    ...(publicData?.cover_url ? [publicData.cover_url] : []),
+    ...(publicData?.avatar_url ? [publicData.avatar_url] : []),
+    ...ownPosts.flatMap((post) => post.imageUrl ? [post.imageUrl] : []),
+    ...(communityData ? communityData.stories.filter((story) => story.userId === userId).map((story) => story.imageUrl) : []),
+  ].filter((url, index, urls) => urls.indexOf(url) === index);
+  const counts = {
+    friends: ownFriends.length,
+    followers: (communityData?.follows ?? []).filter((item) => item.followingId === userId).length,
+    following: (communityData?.follows ?? []).filter((item) => item.followerId === userId).length,
+    posts: ownPosts.length,
+  };
+  const avatar = (
+    <span className="relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-[#7b1e2b] bg-[#fff3ec] text-sm font-black text-[#7b1e2b]">
+      {publicData?.avatar_url ? <img src={publicData.avatar_url} alt="" className="absolute inset-0 h-full w-full object-cover" /> : initialsFor(profileName)}
+    </span>
+  );
 
-      {editing ? (
-        <EditDetails
-          data={data}
-          today={today}
-          onDone={() => {
-            setEditing(false);
-            void refresh();
-          }}
-          onCancel={() => setEditing(false)}
-        />
-      ) : (
-        <div className="mt-6 space-y-3.5">
-          <SurfaceCard>
-            {card.kind === "pregnancy" ? (
-              <>
-                <p className="text-[20px] leading-tight font-extrabold text-foreground">
-                  {weeksAndDays(card.age)}
-                </p>
-                <p className="mt-1 text-base text-foreground">
-                  {trimesterName(card.age.trimester)} · Due {formatCalendarDate(card.dueDate)}
-                </p>
-                <OutlineButton
-                  type="button"
-                  className="mt-4"
-                  onClick={() => void navigate({ to: "/pregnancy-date" })}
-                >
-                  Edit date
-                </OutlineButton>
-              </>
-            ) : card.kind === "baby" && data.baby_birth_date ? (
-              <p className="text-base leading-relaxed text-foreground">
-                Baby born {formatCalendarDate(parseIsoDate(data.baby_birth_date) ?? today)}
-              </p>
-            ) : (
-              <>
-                <p className="text-base leading-relaxed text-foreground">
-                  Add your last period or due date to see your week.
-                </p>
-                <OutlineButton
-                  type="button"
-                  className="mt-4"
-                  onClick={() => void navigate({ to: "/pregnancy-date" })}
-                >
-                  Edit date
-                </OutlineButton>
-              </>
-            )}
-          </SurfaceCard>
+  async function refreshCommunity() {
+    await Promise.all([publicProfile.refetch(), community.refetch()]);
+  }
 
-          <LineCard>
-            <h2 className="text-[20px] leading-tight font-extrabold text-foreground">
-              Your details
-            </h2>
-            <div className="mt-1">
-              <DetailRow
-                icon={<User className="h-5 w-5" aria-hidden />}
-                label="Stage"
-                value={stageLabel}
-              />
-              <DetailRow
-                icon={<MapPin className="h-5 w-5" aria-hidden />}
-                label="State"
-                value={data.state}
-              />
-              <DetailRow
-                icon={<Baby className="h-5 w-5" aria-hidden />}
-                label="First baby"
-                value={data.first_baby === null ? null : data.first_baby ? "Yes" : "No"}
-              />
-              {data.baby_birth_date ? (
-                <DetailRow
-                  icon={<CalendarDays className="h-5 w-5" aria-hidden />}
-                  label="Baby's birth date"
-                  value={formatCalendarDate(parseIsoDate(data.baby_birth_date) ?? today)}
-                />
-              ) : null}
-            </div>
-          </LineCard>
-          <PublicProfileCard
-            userId={userId}
-            profile={publicProfile.data?.profile ?? null}
-            backendMissing={publicProfile.data?.backendMissing ?? false}
-            fallbackName={data.full_name ?? ""}
-            onSaved={() => void publicProfile.refetch()}
-          />
-          <PrimaryButton type="button" onClick={() => setEditing(true)}>
-            Edit details
-          </PrimaryButton>
+  async function publish(draft: CreatePostDraft) {
+    if (!publicData?.community_consent_at) { setNotice("Join Community first, then you can post."); return false; }
+    setBusy(true);
+    try {
+      const imageUrl = draft.file ? await uploadCommunityPicture(userId, draft.file, "post") : null;
+      await createPost(userId, draft.text, imageUrl, null, {
+        kind: draft.lifeEvent ? "life_event" : "post",
+        lifeEvent: draft.lifeEvent,
+      });
+      await refreshCommunity();
+      setNotice(draft.lifeEvent ? "Your life event is live." : "Your post is live.");
+      return true;
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Post did not go through. Try again.");
+      return false;
+    } finally { setBusy(false); }
+  }
 
-          <LineCard>
-            <Link
-              to="/community"
-              search={{ view: "saved" }}
-              className="flex items-center gap-3 border-b border-line py-3 first:pt-0 last:border-b-0 last:pb-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface text-foreground">
-                <Bookmark className="h-5 w-5" aria-hidden />
-              </span>
-              <span className="min-w-0 flex-1 text-base font-bold text-foreground">Saved posts</span>
-              <ChevronRight className="h-6 w-6 shrink-0 text-foreground" aria-hidden />
-            </Link>
-            {communityAdmin.data && (
-              <button
-                type="button"
-                aria-expanded={adminOpen}
-                onClick={() => setAdminOpen((open) => !open)}
-                className="flex w-full items-center gap-3 border-b border-line py-3 text-left last:border-b-0 last:pb-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              >
-                <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface text-foreground">
-                  <ChartNoAxesColumn className="h-5 w-5" aria-hidden />
-                </span>
-                <span className="min-w-0 flex-1 text-base font-bold text-foreground">Admin panel</span>
-                <ChevronRight className="h-6 w-6 shrink-0 text-foreground" aria-hidden />
-              </button>
-            )}
-            <LinkRow
-              to="/settings"
-              icon={<Settings className="h-5 w-5" aria-hidden />}
-              label="Settings"
-            />
-            <InstallAppButton variant="profile" />
-            <LinkRow
-              to="/privacy"
-              icon={<ShieldCheck className="h-5 w-5" aria-hidden />}
-              label="Privacy policy"
-            />
-            <LinkRow
-              to="/terms"
-              icon={<FileText className="h-5 w-5" aria-hidden />}
-              label="Terms of use"
-            />
-          </LineCard>
-
-          {communityAdmin.data && adminOpen && <AdminPanel />}
-
-          <OutlineButton type="button" onClick={() => void onLogOut()}>
-            Log out
-          </OutlineButton>
+  const timelinePosts = ownPosts.length ? ownPosts.map((post) => (
+    <article key={post.id} className="border-b border-black/10 px-4 py-3 dark:border-white/15">
+      <div className="flex items-center gap-3">
+        {avatar}
+        <div className="min-w-0">
+          <p className="truncate text-[15px] font-extrabold">
+            {profileName}
+            {post.kind === "profile_picture" && <span className="font-semibold"> updated profile picture</span>}
+            {post.kind === "cover_photo" && <span className="font-semibold"> updated cover photo</span>}
+            {post.kind === "life_event" && post.lifeEvent && <span className="font-semibold"> · Life event: {post.lifeEvent}</span>}
+          </p>
+          <p className="text-xs text-black/55 dark:text-white/55">{new Date(post.createdAt).toLocaleDateString()}</p>
         </div>
+      </div>
+      {post.body && <p className="mt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.body}</p>}
+      {post.imageUrl && <img src={post.imageUrl} alt="Your post picture" className="mt-2 max-h-[560px] w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]" />}
+      <p className="mt-2 flex items-center gap-4 text-sm font-semibold text-black/65 dark:text-white/65">
+        <span className="flex items-center gap-1.5"><Heart className="h-5 w-5" aria-hidden /> {post.likeCount}</span>
+        <span className="flex items-center gap-1.5"><MessageCircle className="h-5 w-5" aria-hidden /> {post.comments.length} Comment</span>
+      </p>
+    </article>
+  )) : <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">No posts yet.</p>;
+
+  if (view === "preview" && publicData) {
+    return (
+      <main className="-mx-4 -mt-4">
+        <SocialProfile
+          name={profileName}
+          initials={initialsFor(profileName)}
+          avatarUrl={publicData.avatar_url}
+          coverUrl={publicData.cover_url}
+          bio={publicData.bio}
+          location={publicData.location}
+          counts={counts}
+          friends={ownFriends}
+          photos={ownPhotos}
+          posts={timelinePosts}
+          onBack={() => setView("profile")}
+          onMenu={() => undefined}
+          previewExit={() => setView("profile")}
+          actions={(
+            <div className="grid grid-cols-2 gap-2.5" aria-label="Public profile actions preview">
+              <button type="button" disabled className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white opacity-70"><UserPlus className="h-5 w-5" aria-hidden /> Add friend</button>
+              <button type="button" disabled className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#fff3ec] text-sm font-extrabold text-[#7b1e2b] opacity-70 dark:bg-[#2b1116] dark:text-[#ffd3c0]"><UserCheck className="h-5 w-5" aria-hidden /> Follow</button>
+            </div>
+          )}
+        />
+      </main>
+    );
+  }
+
+  if (view === "pregnancy") {
+    return (
+      <main className="page-shell">
+        <button type="button" onClick={() => { setView("profile"); setEditing(false); }} className="flex items-center gap-2 font-extrabold text-[#7b1e2b]"><ArrowLeft className="h-5 w-5" aria-hidden /> Back</button>
+        <h1 className="mt-3 text-2xl font-black">My pregnancy details</h1>
+        <p className="mt-1 text-sm font-bold text-muted">Only you can see this.</p>
+        {editing ? (
+          <EditDetails data={data} today={today} onDone={() => { setEditing(false); void refresh(); }} onCancel={() => setEditing(false)} />
+        ) : (
+          <div className="mt-5 space-y-3.5">
+            <SurfaceCard>
+              {card.kind === "pregnancy" ? (
+                <>
+                  <p className="text-[20px] leading-tight font-extrabold">{weeksAndDays(card.age)}</p>
+                  <p className="mt-1">{trimesterName(card.age.trimester)} · Due {formatCalendarDate(card.dueDate)}</p>
+                </>
+              ) : card.kind === "baby" && data.baby_birth_date ? (
+                <p>Baby born {formatCalendarDate(parseIsoDate(data.baby_birth_date) ?? today)}</p>
+              ) : <p>Add your last period or due date to see your week.</p>}
+              <OutlineButton type="button" className="mt-4" onClick={() => void navigate({ to: "/pregnancy-date" })}>Edit date</OutlineButton>
+            </SurfaceCard>
+            <LineCard>
+              <DetailRow icon={<User className="h-5 w-5" aria-hidden />} label="Stage" value={stageLabel} />
+              <DetailRow icon={<MapPin className="h-5 w-5" aria-hidden />} label="State" value={data.state} />
+              <DetailRow icon={<Baby className="h-5 w-5" aria-hidden />} label="First baby" value={data.first_baby === null ? null : data.first_baby ? "Yes" : "No"} />
+              {data.baby_birth_date ? <DetailRow icon={<CalendarDays className="h-5 w-5" aria-hidden />} label="Baby's birth date" value={formatCalendarDate(parseIsoDate(data.baby_birth_date) ?? today)} /> : null}
+            </LineCard>
+            <PrimaryButton type="button" onClick={() => setEditing(true)}>Edit details</PrimaryButton>
+          </div>
+        )}
+      </main>
+    );
+  }
+
+  if (view === "admin") {
+    return (
+      <main className="page-shell">
+        <button type="button" onClick={() => setView("profile")} className="flex items-center gap-2 font-extrabold text-[#7b1e2b]"><ArrowLeft className="h-5 w-5" aria-hidden /> Back</button>
+        <h1 className="mt-3 text-2xl font-black">Admin panel</h1>
+        <div className="mt-4"><AdminPanel /></div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="-mx-4 -mt-4">
+      <input ref={storyInput} type="file" accept="image/*" aria-label="Choose story picture" className="hidden" onChange={(event) => {
+        const file = event.target.files?.[0]; event.target.value = "";
+        if (!file) return;
+        if (!publicData?.community_consent_at) { setNotice("Join Community first, then add a story."); return; }
+        setBusy(true);
+        void uploadCommunityPicture(userId, file, "story")
+          .then((url) => createStory(userId, url))
+          .then(refreshCommunity)
+          .then(() => setNotice("Your story is live for 24 hours."))
+          .catch(() => setNotice("Story did not go through. Try again."))
+          .finally(() => setBusy(false));
+      }} />
+      <input ref={postInput} type="file" accept="image/*" aria-label="Choose post picture" className="hidden" onChange={(event) => {
+        const file = event.target.files?.[0]; event.target.value = "";
+        if (file) { setComposerFile(file); setComposerLifeEvent(false); setComposerOpen(true); }
+      }} />
+      {notice && <p role="status" className="mx-4 mt-3 rounded-full bg-[#fff3ec] px-3 py-2 text-center text-sm font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{notice}</p>}
+      <SocialProfile
+        name={profileName}
+        initials={initialsFor(profileName)}
+        avatarUrl={publicData?.avatar_url ?? null}
+        coverUrl={publicData?.cover_url}
+        bio={publicData?.bio}
+        location={publicData?.location}
+        counts={counts}
+        friends={ownFriends}
+        photos={ownPhotos}
+        posts={timelinePosts}
+        onBack={() => void navigate({ to: "/community" })}
+        onMenu={() => setView("menu")}
+        onOpenFriend={() => void navigate({ to: "/community" })}
+        coverControl={<CoverPictureButton userId={userId} profile={publicData} onSaved={refreshCommunity} />}
+        avatarControl={(
+          <span className="block h-28 w-28 rounded-full border-4 border-white bg-white dark:border-black dark:bg-black">
+            <ProfilePictureButton userId={userId} profile={publicData} initials={initialsFor(profileName)} onSaved={refreshCommunity} size="h-full w-full text-3xl" />
+          </span>
+        )}
+        actions={(
+          <div className="grid grid-cols-2 gap-2.5">
+            <button type="button" onClick={() => setView("edit-public")} className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white"><Pencil className="h-5 w-5" aria-hidden /> Edit profile</button>
+            <button type="button" disabled={busy} onClick={() => storyInput.current?.click()} className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#fff3ec] text-sm font-extrabold text-[#7b1e2b] disabled:opacity-50 dark:bg-[#2b1116] dark:text-[#ffd3c0]"><Plus className="h-5 w-5" aria-hidden /> Add to story</button>
+          </div>
+        )}
+        composer={(
+          <ComposerBar
+            avatar={avatar}
+            onOpen={() => { setComposerFile(undefined); setComposerLifeEvent(false); setComposerOpen(true); }}
+            onPhoto={() => postInput.current?.click()}
+            onStory={() => storyInput.current?.click()}
+            onLifeEvent={() => { setComposerFile(undefined); setComposerLifeEvent(true); setComposerOpen(true); }}
+          />
+        )}
+      />
+
+      {view === "menu" && (
+        <div role="dialog" aria-modal="true" aria-label="Profile menu" className="fixed inset-0 z-[60] bg-black/50" onClick={() => setView("profile")}>
+          <div className="absolute right-0 bottom-0 left-0 mx-auto max-h-[92vh] w-full max-w-[430px] overflow-y-auto rounded-t-[28px] bg-white p-4 pb-8 text-black dark:bg-[#171717] dark:text-white" onClick={(event) => event.stopPropagation()}>
+            <h2 className="text-xl font-black">Profile menu</h2>
+            <div className="mt-3 divide-y divide-black/10 dark:divide-white/15">
+              <ProfileMenuRow icon={<Eye className="h-5 w-5" aria-hidden />} label="View as public" onClick={() => {
+                if (!publicData?.community_consent_at) { setNotice("Join Community first. Until then, other mothers cannot see a public profile for you."); setView("profile"); return; }
+                setView("preview");
+              }} />
+              <ProfileMenuRow icon={<Bookmark className="h-5 w-5" aria-hidden />} label="Saved posts" onClick={() => void navigate({ to: "/community", search: { view: "saved" } })} />
+              <ProfileMenuRow icon={<Heart className="h-5 w-5" aria-hidden />} label="My pregnancy details" onClick={() => setView("pregnancy")} />
+              {communityAdmin.data && <ProfileMenuRow icon={<ChartNoAxesColumn className="h-5 w-5" aria-hidden />} label="Admin panel" onClick={() => setView("admin")} />}
+              <ProfileMenuRow icon={<Settings className="h-5 w-5" aria-hidden />} label="Settings" onClick={() => void navigate({ to: "/settings" })} />
+              <ProfileMenuRow icon={<ShieldCheck className="h-5 w-5" aria-hidden />} label="Privacy policy" onClick={() => void navigate({ to: "/privacy" })} />
+              <ProfileMenuRow icon={<FileText className="h-5 w-5" aria-hidden />} label="Terms of use" onClick={() => void navigate({ to: "/terms" })} />
+              <ProfileMenuRow icon={<LogOut className="h-5 w-5" aria-hidden />} label="Log out" danger onClick={() => void onLogOut()} />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {view === "edit-public" && (
+        <EditPublicProfile
+          userId={userId}
+          profile={publicData}
+          fallbackName={data.full_name ?? ""}
+          backendMissing={publicProfile.data?.backendMissing ?? false}
+          onClose={() => setView("profile")}
+          onSaved={async () => { await refreshCommunity(); setView("profile"); setNotice("Profile saved."); }}
+        />
+      )}
+
+      {composerOpen && (
+        <FullCreatePostPage
+          name={profileName}
+          avatar={avatar}
+          busy={busy}
+          initialLifeEvent={composerLifeEvent}
+          initialFile={composerFile}
+          onClose={() => { setComposerOpen(false); setComposerFile(undefined); }}
+          onPublish={publish}
+        />
       )}
     </main>
   );
@@ -550,108 +656,61 @@ function EditDetails({
 }
 
 
-function PublicProfileCard({
+function ProfileMenuRow({ icon, label, onClick, danger = false }: { icon: ReactNode; label: string; onClick: () => void; danger?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} className={`flex min-h-14 w-full items-center gap-3 text-left font-extrabold ${danger ? "text-[#7b1e2b]" : ""}`}>
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#fff3ec] text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{icon}</span>
+      {label}
+    </button>
+  );
+}
+
+function EditPublicProfile({
   userId,
   profile,
-  backendMissing,
   fallbackName,
+  backendMissing,
+  onClose,
   onSaved,
 }: {
   userId: string;
   profile: OwnPublicProfile | null;
-  backendMissing: boolean;
   fallbackName: string;
-  onSaved: () => void;
+  backendMissing: boolean;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
   const [name, setName] = useState(profile?.display_name ?? fallbackName);
   const [bio, setBio] = useState(profile?.bio ?? "");
   const [location, setLocation] = useState(profile?.location ?? "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
-  const [previewOpen, setPreviewOpen] = useState(false);
-
-  useEffect(() => {
-    if (editing) return;
-    setName(profile?.display_name ?? fallbackName);
-    setBio(profile?.bio ?? "");
-    setLocation(profile?.location ?? "");
-  }, [editing, fallbackName, profile]);
+  useCommunityBackClose(true, onClose);
 
   async function save() {
-    if (backendMissing) {
-      setMessage("Community database is not ready yet.");
-      return;
-    }
-    setSaving(true);
-    setMessage("");
+    if (backendMissing) { setMessage("Community database is not ready yet."); return; }
+    setSaving(true); setMessage("");
     try {
       await savePublicProfile(userId, {
         display_name: name.trim() || fallbackName || "Mamagist mother",
         bio: bio.trim() || null,
         location: location.trim() || null,
-        avatar_url: profile?.avatar_url ?? null,
       });
-      setEditing(false);
-      setMessage("Name, bio and location saved.");
-      onSaved();
+      await onSaved();
     } catch {
       setMessage("Could not save. Please try again.");
-    } finally {
-      setSaving(false);
-    }
+    } finally { setSaving(false); }
   }
 
   return (
-    <LineCard>
-      <h2 className="text-[20px] leading-tight font-extrabold text-foreground">Profile picture, bio and location</h2>
-      <p className="mt-1 text-sm text-muted">
-        This is your one Mamagist profile. Name and picture show in Community. Bio and location show only if you add them.
-      </p>
-      {!editing ? (
-        <div className="mt-3 space-y-2">
-          {profile?.bio ? <p className="text-base text-foreground">{profile.bio}</p> : null}
-          {profile?.location ? (
-            <p className="flex items-center gap-2 text-base font-bold text-foreground">
-              <MapPin className="h-5 w-5" aria-hidden /> {profile.location}
-            </p>
-          ) : null}
-          {message ? <p className="font-bold text-primary">{message}</p> : null}
-          <div className="flex items-center gap-3">
-            <ProfilePictureButton
-              userId={userId}
-              profile={profile}
-              initials={initialsFor(profile?.display_name || fallbackName || "Mamagist mother")}
-              onSaved={onSaved}
-              size="h-16 w-16 text-xl"
-              label="Update profile picture from profile card"
-            />
-            <p className="text-sm font-bold text-muted">Tap picture or camera to change or remove it.</p>
-          </div>
-          <OutlineButton type="button" onClick={() => setEditing(true)}>
-            Edit name, bio and location
-          </OutlineButton>
-          <OutlineButton
-            type="button"
-            onClick={() => {
-              if (backendMissing) {
-                setMessage("Community database is not ready yet, so there is no public view yet.");
-                return;
-              }
-              if (!profile?.community_consent_at) {
-                setMessage("Join Community first. Until then, other mothers cannot see a public profile for you.");
-                return;
-              }
-              setMessage("");
-              setPreviewOpen(true);
-            }}
-          >
-            <Eye className="mr-2 h-5 w-5" aria-hidden /> View as public
-          </OutlineButton>
+    <div role="dialog" aria-modal="true" aria-label="Edit profile" className="fixed inset-0 z-[60] overflow-y-auto bg-white text-black dark:bg-black dark:text-white">
+      <div className="mx-auto w-full max-w-[430px] px-4 pt-4 pb-10">
+        <div className="flex items-center gap-2">
+          <button type="button" aria-label="Back from edit profile" onClick={onClose} className="grid h-11 w-11 place-items-center"><ArrowLeft className="h-6 w-6" aria-hidden /></button>
+          <h2 className="text-xl font-black">Edit profile</h2>
         </div>
-      ) : (
-        <div className="mt-4 space-y-4">
+        <p className="mt-2 text-sm font-bold text-black/60 dark:text-white/60">Name, profile picture, cover photo, bio and location show in Community. Bio and location show only if you add them.</p>
+        <div className="mt-5 space-y-4">
           <FormField id="communityName" label="Name other mothers will see">
             <TextInput id="communityName" value={name} onChange={(e) => setName(e.target.value)} />
           </FormField>
@@ -661,227 +720,10 @@ function PublicProfileCard({
           <FormField id="communityLocation" label="Location (optional)">
             <TextInput id="communityLocation" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Only if you want people to see it" />
           </FormField>
-          {message ? <p className="font-bold text-primary">{message}</p> : null}
-          <PrimaryButton type="button" disabled={saving} onClick={() => void save()}>
-            {saving ? "Saving..." : "Save name, bio and location"}
-          </PrimaryButton>
-          <OutlineButton type="button" disabled={saving} onClick={() => setEditing(false)}>
-            Cancel
-          </OutlineButton>
+          {message && <p role="alert" className="font-bold text-[#7b1e2b]">{message}</p>}
+          <PrimaryButton type="button" disabled={saving} onClick={() => void save()}>{saving ? "Saving..." : "Save profile"}</PrimaryButton>
+          <OutlineButton type="button" disabled={saving} onClick={onClose}>Cancel</OutlineButton>
         </div>
-      )}
-      {previewOpen && profile && (
-        <PublicProfilePreview
-          userId={userId}
-          profile={profile}
-          onClose={() => setPreviewOpen(false)}
-        />
-      )}
-    </LineCard>
-  );
-}
-
-function PublicProfilePreview({
-  userId,
-  profile,
-  onClose,
-}: {
-  userId: string;
-  profile: OwnPublicProfile;
-  onClose: () => void;
-}) {
-  const [data, setData] = useState<CommunityData | null>();
-  useCommunityBackClose(true, onClose);
-
-  useEffect(() => {
-    let cancelled = false;
-    void loadCommunity(userId)
-      .then((loaded) => {
-        if (!cancelled) setData(loaded.mode === "real" ? loaded : null);
-      })
-      .catch(() => {
-        if (!cancelled) setData(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
-
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onClose]);
-
-  const name = profile.display_name?.trim() || "Mamagist mother";
-  const posts = data
-    ? data.posts.filter((post) => post.userId === userId && post.circleId === null)
-    : [];
-  const photos = [
-    ...(profile.avatar_url ? [profile.avatar_url] : []),
-    ...posts.flatMap((post) => (post.imageUrl ? [post.imageUrl] : [])),
-    ...(data
-      ? data.stories.filter((story) => story.userId === userId).map((story) => story.imageUrl)
-      : []),
-  ].filter((url, index, urls) => urls.indexOf(url) === index);
-  const friends = data
-    ? data.publicFriendships.flatMap((item) => {
-        const friendId =
-          item.requesterId === userId
-            ? item.addresseeId
-            : item.addresseeId === userId
-              ? item.requesterId
-              : null;
-        const friend = friendId
-          ? data.allPeople.find((person) => person.id === friendId)
-          : undefined;
-        return friend ? [friend] : [];
-      })
-    : [];
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="View as public preview"
-      className="fixed inset-0 z-50 overflow-y-auto bg-white text-black dark:bg-black dark:text-white"
-    >
-      <div className="mx-auto min-h-full w-full max-w-[430px] px-4 pt-4 pb-10">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-11 items-center gap-2 rounded-full bg-[#fff3ec] px-4 font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
-          >
-            <ArrowLeft className="h-5 w-5" aria-hidden /> Back to my profile
-          </button>
-          <span className="min-w-0 flex-1" />
-          <button
-            type="button"
-            aria-label="Close public preview"
-            onClick={onClose}
-            className="grid h-11 w-11 place-items-center rounded-full bg-black/5 dark:bg-white/10"
-          >
-            <X className="h-6 w-6" aria-hidden />
-          </button>
-        </div>
-        <p className="mt-4 rounded-2xl bg-[#fff3ec] px-4 py-3 text-center text-sm font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
-          Public preview. This is what other joined mothers see. No week, due date, stage, state
-          or private details are here.
-        </p>
-
-        <div className="mt-6 flex flex-col items-center text-center">
-          <span className="relative grid h-24 w-24 place-items-center overflow-hidden rounded-full border-2 border-[#7b1e2b] bg-white text-2xl font-extrabold text-black dark:bg-[#fff3ec]">
-            {profile.avatar_url ? (
-              <img src={profile.avatar_url} alt="" className="absolute inset-0 h-full w-full object-cover" />
-            ) : (
-              initialsFor(name)
-            )}
-          </span>
-          <h2 className="mt-3 text-2xl font-black">{name}</h2>
-          {profile.bio && <p className="mt-2 max-w-sm text-[15px] leading-relaxed">{profile.bio}</p>}
-          {profile.location && (
-            <p className="mt-2 flex items-center gap-1.5 font-bold text-[#7b1e2b]">
-              <MapPin className="h-5 w-5" aria-hidden /> {profile.location}
-            </p>
-          )}
-        </div>
-
-        <div className="mt-5 grid grid-cols-2 gap-2.5" aria-label="Public profile actions preview">
-          <button type="button" disabled className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white opacity-70">
-            <UserPlus className="h-5 w-5" aria-hidden /> Add friend
-          </button>
-          <button type="button" disabled className="flex h-11 items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] opacity-70 dark:text-[#ffd3c0]">
-            <MessageCircle className="h-5 w-5" aria-hidden /> Message
-          </button>
-          <button type="button" disabled className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#fff3ec] text-sm font-extrabold text-[#7b1e2b] opacity-70 dark:bg-[#2b1116] dark:text-[#ffd3c0]">
-            <UserCheck className="h-5 w-5" aria-hidden /> Follow
-          </button>
-          <button type="button" disabled className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold opacity-70 dark:bg-white/10">
-            <Flag className="h-5 w-5" aria-hidden /> Report
-          </button>
-          <button type="button" disabled className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold text-[#7b1e2b] opacity-70 dark:bg-white/10">
-            <Ban className="h-5 w-5" aria-hidden /> Block
-          </button>
-        </div>
-        <p className="mt-2 text-center text-xs font-bold text-black/55 dark:text-white/55">
-          Preview only. These buttons work on another mother profile, not on your own.
-        </p>
-
-        {data === undefined ? (
-          <p className="mt-8 text-center font-bold text-black/55 dark:text-white/55">
-            Loading your public posts, photos and friends...
-          </p>
-        ) : (
-          <>
-            <h3 className="mt-7 text-[22px] font-black">Photos</h3>
-            {photos.length ? (
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                {photos.map((url) => (
-                  <img
-                    key={url}
-                    src={url}
-                    alt={`${name} photo`}
-                    className="aspect-square w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]"
-                  />
-                ))}
-              </div>
-            ) : (
-              <p className="mt-2 font-bold text-black/55 dark:text-white/55">No photos yet.</p>
-            )}
-
-            <h3 className="mt-7 text-[22px] font-black">Friends</h3>
-            <div className="mt-3 space-y-2.5">
-              {friends.length ? (
-                friends.map((friend) => (
-                  <div
-                    key={friend.id}
-                    className="flex items-center gap-2.5 rounded-2xl border border-black/10 bg-white p-2.5 dark:border-white/15 dark:bg-[#111111]"
-                  >
-                    <span className="relative grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-[#7b1e2b] bg-white text-sm font-extrabold text-black dark:bg-[#fff3ec]">
-                      {friend.avatarUrl ? (
-                        <img src={friend.avatarUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
-                      ) : (
-                        friend.initials
-                      )}
-                    </span>
-                    <span className="truncate text-[15px] font-extrabold">{friend.name}</span>
-                  </div>
-                ))
-              ) : (
-                <p className="font-bold text-black/55 dark:text-white/55">No friends to show.</p>
-              )}
-            </div>
-
-            <h3 className="mt-7 text-[22px] font-black">Posts</h3>
-            <div className="mt-3 space-y-3">
-              {posts.length ? (
-                posts.map((post) => (
-                  <article key={post.id} className="rounded-2xl border border-black/10 p-3 dark:border-white/15">
-                    {post.body && <p className="text-[15px] leading-relaxed">{post.body}</p>}
-                    {post.imageUrl && (
-                      <img
-                        src={post.imageUrl}
-                        alt="Your public post picture"
-                        className="mt-2 max-h-[560px] w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]"
-                      />
-                    )}
-                  </article>
-                ))
-              ) : (
-                <p className="font-bold text-black/55 dark:text-white/55">No posts yet.</p>
-              )}
-            </div>
-            {data === null && (
-              <p className="mt-4 text-center text-sm font-bold text-[#7b1e2b]">
-                Posts, photos and friends could not load just now. Name, picture, bio and location
-                above are still the public part.
-              </p>
-            )}
-          </>
-        )}
       </div>
     </div>
   );

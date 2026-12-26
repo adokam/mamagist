@@ -59,7 +59,8 @@ vi.mock("@/features/community/communityApi", () => ({
     id: "me",
     display_name: "Daniel Ameh",
     avatar_url: "https://example.com/me.jpg",
-    bio: "Hello mothers",
+    cover_url: "https://example.com/cover.jpg",
+    bio: "Mother",
     location: "Abuja",
     community_consent_at: "2026-12-25T00:00:00Z",
   })),
@@ -69,7 +70,7 @@ vi.mock("@/features/community/communityApi", () => ({
       id: "me",
       display_name: "Daniel Ameh",
       avatar_url: "https://example.com/me.jpg",
-      bio: "Hello mothers",
+      bio: "Mother",
       location: "Abuja",
       community_consent_at: "2026-12-25T00:00:00Z",
     },
@@ -106,13 +107,16 @@ vi.mock("@/features/community/communityApi", () => ({
       { id: "grace", name: "Grace Ade", avatarUrl: null, initials: "GA" },
     ],
     publicFriendships: [{ requesterId: "me", addresseeId: "grace" }],
-    followingIds: [],
+    followingIds: ["grace"],
+    follows: [{ followerId: "grace", followingId: "me" }, { followerId: "me", followingId: "grace" }],
     hiddenPostIds: [],
     notifications: [],
     isAdmin: false,
   })),
   loadCommunityAdminStatus: vi.fn(async () => false),
   savePublicProfile: vi.fn(async () => undefined),
+  createPost: vi.fn(async () => undefined),
+  createStory: vi.fn(async () => undefined),
   uploadCommunityPicture: vi.fn(async () => "https://example.com/upload.jpg"),
   deleteCommunityPicture: vi.fn(async () => undefined),
 }));
@@ -131,34 +135,68 @@ function renderProfile() {
 }
 
 describe("ProfilePage public preview", () => {
+  async function openMenu() {
+    fireEvent.click(await screen.findByRole("button", { name: "Profile menu" }));
+    return screen.getByRole("dialog", { name: "Profile menu" });
+  }
+
+  it("main profile is Facebook style and private details stay in menu", async () => {
+    renderProfile();
+    expect((await screen.findAllByRole("heading", { name: "Daniel Ameh" })).length).toBeGreaterThan(0);
+    expect(screen.getByText("Mother")).toBeTruthy();
+    expect(document.body.textContent).toContain("1 friends");
+    expect(document.body.textContent).toContain("1 followers");
+    expect(document.body.textContent).toContain("1 following");
+    expect(document.body.textContent).toContain("1 posts");
+    expect(screen.getByRole("button", { name: "Edit profile" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add to story" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Post a status update/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Photo" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Story" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Life event" })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Pregnant");
+    expect(document.body.textContent).not.toContain("Kano");
+    expect(document.body.textContent).not.toContain("First baby");
+    const menu = await openMenu();
+    expect(within(menu).getByRole("button", { name: /View as public/ })).toBeTruthy();
+    expect(within(menu).getByRole("button", { name: /Saved posts/ })).toBeTruthy();
+    expect(within(menu).getByRole("button", { name: /My pregnancy details/ })).toBeTruthy();
+    expect(within(menu).getByRole("button", { name: /Settings/ })).toBeTruthy();
+    expect(within(menu).getByRole("button", { name: /Privacy policy/ })).toBeTruthy();
+    expect(within(menu).getByRole("button", { name: /Terms of use/ })).toBeTruthy();
+    expect(within(menu).getByRole("button", { name: /Log out/ })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole("button", { name: /My pregnancy details/ }));
+    expect(await screen.findByRole("heading", { name: "My pregnancy details" })).toBeTruthy();
+    expect(screen.getByText("Pregnant")).toBeTruthy();
+    expect(screen.getByText("Kano")).toBeTruthy();
+    expect(screen.getByText("First baby")).toBeTruthy();
+  });
+
   it("View as public shows only the outsider profile and exits clearly", async () => {
     renderProfile();
-    fireEvent.click(await screen.findByRole("button", { name: /View as public/ }));
-
-    const preview = await screen.findByRole("dialog", { name: "View as public preview" });
-    expect(within(preview).getByRole("heading", { name: "Daniel Ameh" })).toBeTruthy();
-    expect(within(preview).getByText("Hello mothers")).toBeTruthy();
-    expect(within(preview).getByText("Abuja")).toBeTruthy();
-    expect(within(preview).getByText("My public post")).toBeTruthy();
-    expect(within(preview).getByText("Grace Ade")).toBeTruthy();
-    expect(within(preview).getAllByAltText("Daniel Ameh photo").length).toBeGreaterThan(0);
-    expect(preview.textContent).not.toContain("Private Full Name");
-    expect(preview.textContent).not.toContain("Kano");
-    expect(preview.textContent).not.toContain("Pregnant");
-    expect(preview.textContent).not.toContain("2027");
-    expect(preview.textContent).not.toContain("First baby");
-
-    fireEvent.click(within(preview).getByRole("button", { name: /Back to my profile/ }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "View as public preview" })).toBeNull(),
-    );
-    expect(screen.getByRole("button", { name: /View as public/ })).toBeTruthy();
+    const menu = await openMenu();
+    fireEvent.click(within(menu).getByRole("button", { name: /View as public/ }));
+    expect(await screen.findByText("This content on your profile is public to joined mothers.")).toBeTruthy();
+    expect(screen.getAllByRole("heading", { name: "Daniel Ameh" }).length).toBeGreaterThan(0);
+    expect(screen.getByText("Mother")).toBeTruthy();
+    expect(screen.getAllByText("Abuja").length).toBeGreaterThan(0);
+    expect(screen.getByText("My public post")).toBeTruthy();
+    expect(screen.getByText("Grace Ade")).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Add friend/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Follow/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(document.body.textContent).not.toContain("Private Full Name");
+    expect(document.body.textContent).not.toContain("Kano");
+    expect(document.body.textContent).not.toContain("Pregnant");
+    expect(document.body.textContent).not.toContain("First baby");
+    fireEvent.click(screen.getByRole("button", { name: "Exit" }));
+    await waitFor(() => expect(screen.queryByText("This content on your profile is public to joined mothers.")).toBeNull());
+    expect(screen.getByRole("button", { name: "Profile menu" })).toBeTruthy();
   });
 
   it("normal user does not see Admin panel", async () => {
     renderProfile();
-    expect(await screen.findByRole("button", { name: /View as public/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Admin panel/ })).toBeNull();
+    const menu = await openMenu();
+    expect(within(menu).queryByRole("button", { name: /Admin panel/ })).toBeNull();
   });
 
   it("tap profile picture or camera opens easy picture update", async () => {
@@ -171,12 +209,11 @@ describe("ProfilePage public preview", () => {
 
   it("phone back closes public preview and stays on own profile", async () => {
     renderProfile();
-    fireEvent.click(await screen.findByRole("button", { name: /View as public/ }));
-    expect(await screen.findByRole("dialog", { name: "View as public preview" })).toBeTruthy();
+    const menu = await openMenu();
+    fireEvent.click(within(menu).getByRole("button", { name: /View as public/ }));
+    expect(await screen.findByText("This content on your profile is public to joined mothers.")).toBeTruthy();
     window.history.back();
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "View as public preview" })).toBeNull(),
-    );
-    expect(screen.getByRole("button", { name: /View as public/ })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("This content on your profile is public to joined mothers.")).toBeNull());
+    expect(screen.getByRole("button", { name: "Profile menu" })).toBeTruthy();
   });
 });

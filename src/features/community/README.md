@@ -93,3 +93,14 @@ Run it once after the notifications and admin reports migration. It adds
 admin-only counts for total users, joined Community, posts, live stories,
 comments and reports waiting. The panel is hidden in Profile for an admin
 only. Community has no shield or Reports entry.
+
+
+## Community profile, cover and life events (2026-12-26)
+
+- Own Profile and public profile use one Facebook style social profile: back arrow, name, three dots, cover photo, overlapping profile picture, friends, followers, following and posts counts, user-written bio, optional location, All, Photos and Friends, Personal details with location only, Friends See all and timeline posts.
+- Private pregnancy week, due date, stage, state and first baby stay owner-only under My pregnancy details in the own profile menu. They are not copied into Community tables or public profile views.
+- Composer arrangement is avatar, status box, image icon, then Photo, Story and Life event. Tapping opens a full clean Create post page with large paragraph text. No Reels or video.
+- Life event is chosen by the user only. Choices are Baby born, Naming ceremony, Baby first steps, Back to work or her own words. Nothing is filled from pregnancy data.
+- Changing profile picture creates an updated profile picture post. Changing cover creates an updated cover photo post. Removing either creates no post.
+- Follow and friend stay separate. A new accepted friendship creates follow rows both ways by database trigger. Unfollowing a friend keeps the friendship.
+- Database change is `supabase/migrations/20261226160000_social_profile_cover_life_events.sql`: cover_url, post kind and life_event, 10000 character post body, public profile view and own profile RPCs with cover, and friend acceptance follow trigger. It must be run live once after push.

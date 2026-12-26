@@ -65,6 +65,8 @@ import {
   type Person,
   type PublicProfile,
 } from "./communityApi";
+import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
+import { SocialProfile } from "./SocialProfile";
 import {
   PictureViewer,
   PostImage,
@@ -128,8 +130,9 @@ export function CommunityConsent({
       <div className="mt-4 rounded-3xl bg-[#fff3ec] p-4 text-[15px] leading-relaxed dark:bg-[#2b1116]">
         <p className="font-bold">Community is public to signed-in mothers who join.</p>
         <p className="mt-2">
-          Your name, profile picture, posts, stories, comments and any bio or location you choose
-          to add can be seen by other joined mothers. Community pictures can be opened by anyone
+          Your name, profile picture, cover photo, posts, life events you choose to share,
+          profile and cover picture update posts, stories, comments and any bio or location you
+          choose to add can be seen by other joined mothers. Community pictures can be opened by anyone
           who has the picture link.
         </p>
         <p className="mt-2">
@@ -185,9 +188,9 @@ export function RealCommunityPage({
   const [tab, setTab] = useState<Tab>(initialView === "saved" ? "saved" : "home");
   const [notice, setNotice] = useState("");
   const [composerOpen, setComposerOpen] = useState(false);
-  const [postText, setPostText] = useState("");
-  const [postFile, setPostFile] = useState<File>();
-  const [postPreview, setPostPreview] = useState("");
+  const [composerLifeEvent, setComposerLifeEvent] = useState(false);
+  const [composerFile, setComposerFile] = useState<File>();
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [selectedCircleId, setSelectedCircleId] = useState<string | null>(null);
   const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
@@ -314,7 +317,7 @@ export function RealCommunityPage({
   }
 
   function showConversation(id: string) {
-    showConversation(id);
+    setOpenConversationId(id);
     void markConversationRead(userId, id).then(reload).catch(() => undefined);
   }
 
@@ -323,23 +326,28 @@ export function RealCommunityPage({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    setPostFile(file);
-    setPostPreview(URL.createObjectURL(file));
+    setComposerFile(file);
+    setComposerLifeEvent(false);
     setComposerOpen(true);
   }
 
-  async function publish() {
-    if (!postText.trim() && !postFile) return;
-    await act(async () => {
-      const imageUrl = postFile
-        ? await uploadCommunityPicture(userId, postFile, "post")
+  function openComposer(lifeEvent = false) {
+    setComposerFile(undefined);
+    setComposerLifeEvent(lifeEvent);
+    setComposerOpen(true);
+  }
+
+  async function publish(draft: CreatePostDraft) {
+    return act(async () => {
+      const imageUrl = draft.file
+        ? await uploadCommunityPicture(userId, draft.file, "post")
         : null;
-      await createPost(userId, postText, imageUrl, selectedCircleId);
-      setPostText("");
-      setPostFile(undefined);
-      setPostPreview("");
-      setComposerOpen(false);
-    }, "Your post is live in Community.");
+      await createPost(userId, draft.text, imageUrl, selectedCircleId, {
+        kind: draft.lifeEvent ? "life_event" : "post",
+        lifeEvent: draft.lifeEvent,
+      });
+      setComposerFile(undefined);
+    }, draft.lifeEvent ? "Your life event is live in Community." : "Your post is live in Community.");
   }
 
   async function sharePost(post: CommunityPost, choice: ShareChoice) {
@@ -382,7 +390,12 @@ export function RealCommunityPage({
           >
             <Avatar person={post.author} />
             <span className="min-w-0">
-              <span className="block truncate text-[15px] font-extrabold">{post.author.name}</span>
+              <span className="block truncate text-[15px] font-extrabold">
+                {post.author.name}
+                {post.kind === "profile_picture" && <span className="font-semibold"> updated profile picture</span>}
+                {post.kind === "cover_photo" && <span className="font-semibold"> updated cover photo</span>}
+                {post.kind === "life_event" && post.lifeEvent && <span className="font-semibold"> · Life event: {post.lifeEvent}</span>}
+              </span>
               <span className="block text-xs text-black/55 dark:text-white/55">
                 {timeAgo(post.createdAt)}
               </span>
@@ -540,7 +553,7 @@ export function RealCommunityPage({
             </div>
           </div>
         ) : (
-          post.body && <p className="mt-2 text-[15px] leading-relaxed">{post.body}</p>
+          post.body && <p className="mt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.body}</p>
         )}
         {post.imageUrl && (
           <PostImage src={post.imageUrl} alt="Community post picture" authorName={post.author.name} onOpen={() => setViewerPostId(post.id)} />
@@ -659,7 +672,7 @@ export function RealCommunityPage({
         className="hidden"
         onChange={(event) => setCircleFile(event.target.files?.[0])}
       />
-      <div className="px-4 pt-3">
+      {!selectedPerson && <div className="px-4 pt-3">
         <header className="flex items-center gap-1">
           <Heart className="h-6 w-6 shrink-0 text-[#7b1e2b]" aria-hidden />
           <h1 className="min-w-0 flex-1 truncate text-2xl font-black">Mamagist</h1>
@@ -706,52 +719,51 @@ export function RealCommunityPage({
             {notice}
           </p>
         )}
-      </div>
+      </div>}
 
+      {selectedPerson && notice && <p role="status" className="mx-4 mt-3 rounded-full bg-[#fff3ec] px-3 py-2 text-center text-sm font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{notice}</p>}
       {selectedPerson && (
-        <section aria-label={`${selectedPerson.name} profile`} className="pt-4">
-          <div className="px-4">
-            <button
-              type="button"
-              onClick={() => setSelectedPersonId(undefined)}
-              className="flex items-center gap-2 font-extrabold text-[#7b1e2b]"
-            >
-              <ArrowLeft className="h-5 w-5" aria-hidden /> Back
-            </button>
-            <div className="mt-4 flex flex-col items-center text-center">
-              <Avatar person={selectedPerson} size="h-24 w-24 text-2xl" />
-              <h2 className="mt-3 text-2xl font-black">{selectedPerson.name}</h2>
-              {selectedProfile === undefined ? (
-                <p className="mt-2 text-sm font-bold text-black/55 dark:text-white/55">
-                  Loading profile...
-                </p>
-              ) : (
-                <>
-                  {selectedProfile?.bio && (
-                    <p className="mt-2 max-w-sm text-[15px] leading-relaxed">
-                      {selectedProfile.bio}
-                    </p>
-                  )}
-                  {selectedProfile?.location && (
-                    <p className="mt-2 flex items-center gap-1.5 font-bold text-[#7b1e2b]">
-                      <MapPin className="h-5 w-5" aria-hidden /> {selectedProfile.location}
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
-
-            {selectedPerson.id === userId ? (
-              <div className="mt-5 grid grid-cols-2 gap-2.5">
+        <>
+        <SocialProfile
+          name={selectedPerson.name}
+          initials={selectedPerson.initials}
+          avatarUrl={selectedProfile?.avatar_url ?? selectedPerson.avatarUrl}
+          coverUrl={selectedProfile?.cover_url ?? selectedPerson.coverUrl}
+          bio={selectedProfile === undefined ? selectedPerson.bio : selectedProfile?.bio}
+          location={selectedProfile === undefined ? selectedPerson.location : selectedProfile?.location}
+          counts={{
+            friends: selectedFriends.length,
+            followers: (data.follows ?? []).filter((item) => item.followingId === selectedPerson.id).length,
+            following: (data.follows ?? []).filter((item) => item.followerId === selectedPerson.id).length,
+            posts: selectedPosts.length,
+          }}
+          friends={selectedFriends}
+          photos={selectedPhotos}
+          onBack={() => { setSelectedPersonId(undefined); setSelectedProfile(undefined); }}
+          onMenu={() => setProfileMenuOpen(true)}
+          onOpenFriend={openProfile}
+          composer={selectedPerson.id === userId ? (
+            <ComposerBar
+              avatar={<Avatar person={me} />}
+              onAvatar={() => openProfile(me)}
+              onOpen={() => openComposer()}
+              onPhoto={() => postInput.current?.click()}
+              onStory={() => storyInput.current?.click()}
+              onLifeEvent={() => openComposer(true)}
+            />
+          ) : undefined}
+          actions={
+            selectedPerson.id === userId ? (
+              <div className="grid grid-cols-2 gap-2.5">
                 <button type="button" onClick={() => void navigate({ to: "/profile" })} className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white">
                   <Pencil className="h-5 w-5" aria-hidden /> Edit profile
                 </button>
-                <button type="button" onClick={() => { setSelectedPersonId(undefined); setTab("saved"); }} className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#fff3ec] text-sm font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
-                  <Bookmark className="h-5 w-5" aria-hidden /> Saved posts
+                <button type="button" onClick={() => storyInput.current?.click()} className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#fff3ec] text-sm font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
+                  <Plus className="h-5 w-5" aria-hidden /> Add to story
                 </button>
               </div>
             ) : (
-            <div className="mt-5 grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
               {!selectedRelationship && (
                 <button
                   type="button"
@@ -907,47 +919,42 @@ export function RealCommunityPage({
                 <Ban className="h-5 w-5" aria-hidden /> Block
               </button>
             </div>
-            )}
-
-            <h3 className="mt-7 text-[22px] font-black">Photos</h3>
-            {selectedPhotos.length ? (
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                {selectedPhotos.map((url) => (
-                  <img
-                    key={url}
-                    src={url}
-                    alt={`${selectedPerson.name} photo`}
-                    className="aspect-square w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]"
-                  />
-                ))}
+            )
+          }
+          posts={selectedPosts.length ? selectedPosts.map(postCard) : (
+            <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">No posts yet.</p>
+          )}
+        />
+        {profileMenuOpen && (
+          <div role="dialog" aria-modal="true" aria-label="Profile menu" className="fixed inset-0 z-[60] bg-black/50" onClick={() => setProfileMenuOpen(false)}>
+            <div className="absolute right-0 bottom-0 left-0 mx-auto w-full max-w-[430px] rounded-t-[28px] bg-white p-4 pb-8 text-black dark:bg-[#171717] dark:text-white" onClick={(event) => event.stopPropagation()}>
+              <h3 className="text-xl font-black">Profile menu</h3>
+              <div className="mt-3 divide-y divide-black/10 dark:divide-white/15">
+                {selectedPerson.id === userId ? (
+                  <>
+                    <MenuButton icon={<Bookmark className="h-5 w-5" />} label="Saved posts" onClick={() => { setProfileMenuOpen(false); setSelectedPersonId(undefined); setTab("saved"); }} />
+                    <MenuButton icon={<Pencil className="h-5 w-5" />} label="Edit profile" onClick={() => void navigate({ to: "/profile" })} />
+                  </>
+                ) : (
+                  <>
+                    <MenuButton icon={<Flag className="h-5 w-5" />} label="Report" onClick={() => {
+                      const reason = window.prompt(`Why are you reporting ${selectedPerson.name}?`);
+                      setProfileMenuOpen(false);
+                      if (reason?.trim()) void act(() => reportContent(userId, { reportedUserId: selectedPerson.id, reason }), "Report sent. Thank you.");
+                    }} />
+                    <MenuButton icon={<Ban className="h-5 w-5" />} label={`Block ${selectedPerson.name}`} danger onClick={() => {
+                      setProfileMenuOpen(false);
+                      if (window.confirm(`Block ${selectedPerson.name}? You will not see each other in Community.`)) {
+                        void act(() => blockUser(userId, selectedPerson.id), `${selectedPerson.name} is blocked.`).then((ok) => { if (ok) setSelectedPersonId(undefined); });
+                      }
+                    }} />
+                  </>
+                )}
               </div>
-            ) : (
-              <p className="mt-2 font-bold text-black/55 dark:text-white/55">No photos yet.</p>
-            )}
-
-            <h3 className="mt-7 text-[22px] font-black">Friends</h3>
-            <div className="mt-3 space-y-2.5">
-              {selectedFriends.length ? (
-                selectedFriends.map((friend) => (
-                  <PersonRow key={friend.id} person={friend} onOpen={openProfile} />
-                ))
-              ) : (
-                <p className="font-bold text-black/55 dark:text-white/55">No friends to show.</p>
-              )}
             </div>
-
-            <h3 className="mt-7 text-[22px] font-black">Posts</h3>
           </div>
-          <div className="mt-3 border-t border-black/10 dark:border-white/15">
-            {selectedPosts.length ? (
-              selectedPosts.map(postCard)
-            ) : (
-              <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">
-                No posts yet.
-              </p>
-            )}
-          </div>
-        </section>
+        )}
+        </>
       )}
 
       {!selectedPerson && (tab === "home" || tab === "saved") && (
@@ -959,47 +966,15 @@ export function RealCommunityPage({
                   <ArrowLeft className="h-5 w-5" /> Back to main feed
                 </button>
               )}
-              <div className="flex items-center gap-3">
-                <button type="button" aria-label="Open your public profile" onClick={() => openProfile(me)}>
-                  <Avatar person={me} />
-                </button>
-                <button type="button" onClick={() => setComposerOpen(true)} className="h-10 min-w-0 flex-1 rounded-full bg-[#f7f0ed] px-4 text-left text-sm text-black/65 dark:bg-[#1c1c1e] dark:text-white/65">
-                  Share with mothers...
-                </button>
-                <button type="button" aria-label="Add post picture" onClick={() => postInput.current?.click()} className="grid h-10 w-10 place-items-center text-[#7b1e2b]">
-                  <ImageIcon className="h-6 w-6" aria-hidden />
-                </button>
-              </div>
-              {composerOpen && (
-                <div className="mt-3 rounded-2xl border border-black/10 p-3 dark:border-white/15">
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-black">Create post</h2>
-                    <button type="button" aria-label="Close post composer" onClick={() => setComposerOpen(false)} className="grid h-10 w-10 place-items-center">
-                      <X className="h-6 w-6" aria-hidden />
-                    </button>
-                  </div>
-                  <textarea
-                    aria-label="Post words"
-                    value={postText}
-                    onChange={(event) => setPostText(event.target.value)}
-                    placeholder="Share with mothers..."
-                    rows={3}
-                    className="mt-2 w-full resize-none rounded-2xl bg-[#fff3ec] p-3 text-[15px] outline-none dark:bg-[#1c1c1e]"
-                  />
-                  {postPreview && <img src={postPreview} alt="Your chosen post picture preview" className="mt-3 max-h-[560px] w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]" />}
-                  <div className="mt-3 flex gap-3">
-                    <button type="button" onClick={() => postInput.current?.click()} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]">
-                      <Camera className="h-5 w-5" aria-hidden /> Add picture
-                    </button>
-                    <button type="button" disabled={busy || (!postText.trim() && !postFile)} onClick={() => void publish()} className="h-11 flex-1 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white disabled:opacity-40">
-                      Post
-                    </button>
-                  </div>
-                  <p className="mt-3 text-center text-[13px] font-bold text-black/55 dark:text-white/55">
-                    Joined mothers can see this post.
-                  </p>
-                </div>
-              )}
+              <ComposerBar
+                avatar={<Avatar person={me} />}
+                label="Share with mothers..."
+                onAvatar={() => openProfile(me)}
+                onOpen={() => openComposer()}
+                onPhoto={() => postInput.current?.click()}
+                onStory={() => storyInput.current?.click()}
+                onLifeEvent={() => openComposer(true)}
+              />
               {!selectedCircleId && (
                 <div aria-label="Stories, scroll right for more" className="-mx-4 mt-4 flex snap-x gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   <div className="relative h-40 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-[#fff3ec] text-black dark:bg-[#2b1116] dark:text-white">
@@ -1034,14 +1009,6 @@ export function RealCommunityPage({
                         <img src={ownStories[0].imageUrl} alt="Your story" className="absolute inset-0 h-full w-full object-cover" />
                         <span className="absolute top-2 left-2"><Avatar person={me} size="h-9 w-9 text-[10px]" /></span>
                         <span className="absolute right-2 bottom-2 left-2 truncate text-sm font-extrabold">Your Story</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Add another story"
-                        onClick={() => storyInput.current?.click()}
-                        className="absolute right-2 bottom-9 grid h-8 w-8 place-items-center rounded-full bg-[#7b1e2b] text-white ring-2 ring-white"
-                      >
-                        <Plus className="h-5 w-5" aria-hidden />
                       </button>
                     </div>
                   )}
@@ -1293,6 +1260,17 @@ export function RealCommunityPage({
             )) : <p className="font-bold text-black/55 dark:text-white/55">No notifications yet.</p>}
           </div>
         </section>
+      )}
+      {composerOpen && (
+        <FullCreatePostPage
+          name={me.name}
+          avatar={<Avatar person={me} />}
+          busy={busy}
+          initialLifeEvent={composerLifeEvent}
+          initialFile={composerFile}
+          onClose={() => { setComposerOpen(false); setComposerFile(undefined); }}
+          onPublish={publish}
+        />
       )}
       {storyIndex !== undefined && storyItems.length > 0 && (
         <StoryViewer

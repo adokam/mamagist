@@ -62,12 +62,12 @@ describe("CommunityPage demo fallback", () => {
       target: { files: [file] },
     });
     expect(screen.getByAltText("Your chosen post picture preview")).toBeTruthy();
-    expect(screen.getByText(/Picture stays on this phone/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Create post" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Post words"), {
       target: { value: "My first demo post" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Post demo" }));
-    expect(screen.getByText("My first demo post")).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Post" })[1]);
+    expect(screen.getAllByText("My first demo post").length).toBeGreaterThan(0);
     expect(screen.getByAltText("Demo post picture preview")).toBeTruthy();
     expect(screen.getByText(/Nothing was uploaded/)).toBeTruthy();
   });
@@ -135,13 +135,13 @@ describe("CommunityPage tabs", () => {
     render(<CommunityPage />);
     await screen.findByRole("heading", { name: "Mamagist" });
     fireEvent.click(screen.getAllByRole("button", { name: "Open Blessing E. profile" })[0]);
-    expect(screen.getByRole("heading", { name: "Blessing E." })).toBeTruthy();
+    expect(screen.getAllByRole("heading", { name: "Blessing E." }).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /Add friend/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Message/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Follow/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Report/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Block/ })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Photos" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "photos" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Friends" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Posts" })).toBeTruthy();
     expect(screen.getByText(/What is your go-to food/)).toBeTruthy();
@@ -167,7 +167,7 @@ describe("CommunityPage tabs", () => {
     fireEvent.change(screen.getByLabelText("Post words"), {
       target: { value: "First words" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Post demo" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Post" })[1]);
     fireEvent.click(screen.getByRole("button", { name: "More options for You post" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit post" }));
     fireEvent.change(screen.getByLabelText("Edit post words"), {
@@ -193,7 +193,7 @@ describe("CommunityPage demo picture and share", () => {
     const file = new File(["picture"], "mother.jpg", { type: "image/jpeg" });
     fireEvent.change(screen.getByLabelText("Choose post picture"), { target: { files: [file] } });
     fireEvent.change(screen.getByLabelText("Post words"), { target: { value: "Full picture post" } });
-    fireEvent.click(screen.getByRole("button", { name: "Post demo" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Post" })[1]);
     const picture = screen.getByAltText("Demo post picture preview");
     expect(picture.className).toContain("object-contain");
     fireEvent.click(screen.getByRole("button", { name: "Open You post picture" }));

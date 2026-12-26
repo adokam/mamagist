@@ -34,7 +34,9 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 
 import { useAuth } from "@/features/auth/AuthProvider";
 
+import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
 import { loadCommunity, type CommunityLoad } from "./communityApi";
+import { SocialProfile } from "./SocialProfile";
 import {
   PictureViewer,
   PostImage,
@@ -56,7 +58,8 @@ type Post = {
   initials: string;
   text: string;
   likes: number;
-  imageUrl?: string;
+  imageUrl?: string | undefined;
+  lifeEvent?: string | null;
 };
 
 const WINE = "#7b1e2b";
@@ -193,9 +196,9 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
   const [chatDraft, setChatDraft] = useState("");
   const [chatMessages, setChatMessages] = useState<Record<string, string[]>>({});
   const [composerOpen, setComposerOpen] = useState(false);
-  const [postText, setPostText] = useState("");
+  const [composerLifeEvent, setComposerLifeEvent] = useState(false);
+  const [composerFile, setComposerFile] = useState<File>();
   const [profilePicture] = useState<string>();
-  const [postPicture, setPostPicture] = useState<string>();
   const [storyPicture, setStoryPicture] = useState<string>();
   const [circlePictures, setCirclePictures] = useState<Record<string, string>>({});
   const pictureUrls = useRef(new Set<string>());
@@ -297,7 +300,8 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
     const url = URL.createObjectURL(file);
     pictureUrls.current.add(url);
     if (kind === "post") {
-      setPostPicture(url);
+      setComposerFile(file);
+      setComposerLifeEvent(false);
       setComposerOpen(true);
     }
     if (kind === "story") setStoryPicture(url);
@@ -307,24 +311,25 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
     demo("Picture preview is on this phone only. Demo only, nothing was uploaded.");
   }
 
-  function publishDemoPost() {
-    if (!postText.trim() && !postPicture) return;
+  function publishDemoPost(draft: CreatePostDraft) {
+    const imageUrl = draft.file ? URL.createObjectURL(draft.file) : undefined;
+    if (imageUrl) pictureUrls.current.add(imageUrl);
     setPosts((old) => [
       {
         id: Date.now(),
         name: "You",
         time: "Now",
         initials: "M",
-        text: postText.trim() || "My demo picture post.",
+        text: draft.text.trim(),
         likes: 0,
-        imageUrl: postPicture,
+        imageUrl,
+        lifeEvent: draft.lifeEvent,
       },
       ...old,
     ]);
-    setPostText("");
-    setPostPicture(undefined);
-    setComposerOpen(false);
-    demo("Your demo post is showing on this phone only. Nothing was uploaded.");
+    setComposerFile(undefined);
+    demo(draft.lifeEvent ? "Your demo life event is showing on this phone only." : "Your demo post is showing on this phone only. Nothing was uploaded.");
+    return true;
   }
 
   async function shareDemoPost(post: Post, choice: ShareChoice) {
@@ -432,7 +437,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         onChange={(event) => pickPicture("circle", event)}
       />
 
-      <div className="px-4 pt-3">
+      {!selectedDemoName && <div className="px-4 pt-3">
         <header className="flex items-center gap-2">
           <Heart className="h-6 w-6 shrink-0 text-[#7b1e2b]" strokeWidth={2.4} aria-hidden />
           <h1 className="min-w-0 flex-1 truncate text-2xl leading-none font-black tracking-tight">
@@ -486,26 +491,28 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         >
           {notice}
         </p>
-      </div>
+      </div>}
 
+      {selectedDemoName && notice && <p role="status" className="mx-4 mt-3 rounded-full bg-[#fff3ec] px-3 py-2 text-center text-sm font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{notice}</p>}
       {selectedDemoName && (
-        <section aria-label={`${selectedDemoName} profile`} className="pt-4">
-          <div className="px-4">
-            <button
-              type="button"
-              onClick={() => setSelectedDemoName(undefined)}
-              className="flex items-center gap-2 font-extrabold text-[#7b1e2b]"
-            >
-              <ArrowLeft className="h-5 w-5" aria-hidden /> Back
-            </button>
-            <div className="mt-4 flex flex-col items-center text-center">
-              <Avatar initials={demoInitials(selectedDemoName)} size="h-24 w-24 text-2xl" />
-              <h2 className="mt-3 text-2xl font-black">{selectedDemoName}</h2>
-              <p className="mt-2 max-w-sm text-sm font-bold text-black/55 dark:text-white/55">
-                Demo profile. Bio and location will show only if she adds them herself.
-              </p>
-            </div>
-            <div className="mt-5 grid grid-cols-2 gap-2.5">
+        <SocialProfile
+          name={selectedDemoName}
+          initials={demoInitials(selectedDemoName)}
+          avatarUrl={null}
+          bio="Demo profile. Bio and location will show only if she adds them herself."
+          counts={{
+            friends: 4,
+            followers: followingNames[selectedDemoName] ? 1 : 0,
+            following: 0,
+            posts: posts.filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id]).length,
+          }}
+          friends={[...REQUESTS, ...PEOPLE].filter((person) => person.name !== selectedDemoName).slice(0, 4).map((person) => ({ id: String(person.id), name: person.name, avatarUrl: null, initials: person.initials }))}
+          photos={posts.filter((post) => post.name === selectedDemoName && post.imageUrl).map((post) => post.imageUrl!)}
+          onBack={() => setSelectedDemoName(undefined)}
+          onMenu={() => demo("Profile menu will open here in the real Community.")}
+          onOpenFriend={(person) => openDemoProfile(person.name)}
+          actions={(
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => {
@@ -581,153 +588,29 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
               </button>
             </div>
 
-            <h3 className="mt-7 text-[22px] font-black">Photos</h3>
-            {posts.some((post) => post.name === selectedDemoName && post.imageUrl) ? (
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                {posts
-                  .filter((post) => post.name === selectedDemoName && post.imageUrl)
-                  .map((post) => (
-                    <img
-                      key={post.id}
-                      src={post.imageUrl}
-                      alt={`${selectedDemoName} photo`}
-                      className="aspect-square w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]"
-                    />
-                  ))}
-              </div>
-            ) : (
-              <p className="mt-2 font-bold text-black/55 dark:text-white/55">No demo photos yet.</p>
-            )}
-
-            <h3 className="mt-7 text-[22px] font-black">Friends</h3>
-            <div className="mt-3 space-y-2.5">
-              {[...REQUESTS, ...PEOPLE]
-                .filter((person) => person.name !== selectedDemoName)
-                .slice(0, 4)
-                .map((person) => (
-                  <button
-                    key={person.id}
-                    type="button"
-                    aria-label={`Open ${person.name} profile`}
-                    onClick={() => openDemoProfile(person.name)}
-                    className="flex w-full items-center gap-2.5 rounded-2xl border border-black/10 p-2.5 text-left dark:border-white/15"
-                  >
-                    <Avatar initials={person.initials} size="h-12 w-12 text-sm" />
-                    <span className="font-extrabold">{person.name}</span>
-                  </button>
-                ))}
-            </div>
-
-            <h3 className="mt-7 text-[22px] font-black">Posts</h3>
-          </div>
-          <div className="mt-3 border-t border-black/10 dark:border-white/15">
-            {posts.filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id])
-              .length ? (
-              posts
-                .filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id])
-                .map((post) => (
-                  <article
-                    key={post.id}
-                    className="border-b border-black/10 px-4 py-3 dark:border-white/15"
-                  >
-                    <p className="text-xs font-bold text-black/55 dark:text-white/55">
-                      {post.time} · Demo
-                    </p>
-                    <p className="mt-1 text-[15px] leading-relaxed">{post.text}</p>
-                    {post.imageUrl && (
-                      <PostImage src={post.imageUrl} alt="Demo post picture preview" authorName={post.name} onOpen={() => setViewerPostId(post.id)} />
-                    )}
-                  </article>
-                ))
-            ) : (
-              <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">
-                No demo posts yet.
-              </p>
-            )}
-          </div>
-        </section>
+          )}
+          posts={posts.filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id]).length ? posts.filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id]).map((post) => (
+            <article key={post.id} className="border-b border-black/10 px-4 py-3 dark:border-white/15">
+              <p className="text-xs font-bold text-black/55 dark:text-white/55">{post.time} · Demo{post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""}</p>
+              {post.text && <p className="mt-1 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.text}</p>}
+              {post.imageUrl && <PostImage src={post.imageUrl} alt="Demo post picture preview" authorName={post.name} onOpen={() => setViewerPostId(post.id)} />}
+            </article>
+          )) : <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">No demo posts yet.</p>}
+        />
       )}
 
       {!selectedDemoName && tab === "home" && (
         <section aria-label="Community feed">
           <div className="px-4 pt-4">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                aria-label="Open your profile"
-                onClick={() => void navigate({ to: "/profile" })}
-              >
-                <Avatar initials="M" imageUrl={profilePicture} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setComposerOpen(true)}
-                className="h-10 min-w-0 flex-1 rounded-full bg-[#f7f0ed] px-4 text-left text-sm text-black/65 dark:bg-[#1c1c1e] dark:text-white/65"
-              >
-                Share with mothers...
-              </button>
-              <button
-                type="button"
-                aria-label="Add post picture"
-                onClick={() => postInput.current?.click()}
-                className="grid h-10 w-10 shrink-0 place-items-center text-[#7b1e2b]"
-              >
-                <ImageIcon className="h-6 w-6" aria-hidden />
-              </button>
-            </div>
-
-            {composerOpen && (
-              <div className="mt-3 rounded-2xl border border-black/10 bg-white p-3 dark:border-white/15 dark:bg-[#111111]">
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-base font-black">Create demo post</h2>
-                  <button
-                    type="button"
-                    aria-label="Close post composer"
-                    onClick={() => setComposerOpen(false)}
-                    className="grid h-10 w-10 place-items-center"
-                  >
-                    <X className="h-6 w-6" aria-hidden />
-                  </button>
-                </div>
-                <label className="mt-3 block">
-                  <span className="sr-only">Post words</span>
-                  <textarea
-                    value={postText}
-                    onChange={(event) => setPostText(event.target.value)}
-                    placeholder="Share with mothers..."
-                    rows={3}
-                    className="w-full resize-none rounded-2xl bg-[#fff3ec] p-3 text-[15px] text-black outline-none placeholder:text-black/50 dark:bg-[#1c1c1e] dark:text-white dark:placeholder:text-white/50"
-                  />
-                </label>
-                {postPicture && (
-                  <img
-                    src={postPicture}
-                    alt="Your chosen post picture preview"
-                    className="mt-3 max-h-[560px] w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]"
-                  />
-                )}
-                <div className="mt-3 flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => postInput.current?.click()}
-                    className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]"
-                  >
-                    <Camera className="h-5 w-5" aria-hidden /> Add picture
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!postText.trim() && !postPicture}
-                    onClick={publishDemoPost}
-                    className="h-11 flex-1 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white disabled:opacity-40"
-                  >
-                    Post demo
-                  </button>
-                </div>
-                <p className="mt-3 text-center text-[13px] font-bold text-black/55 dark:text-white/55">
-                  Demo only. Picture stays on this phone and is not uploaded.
-                </p>
-              </div>
-            )}
+            <ComposerBar
+              avatar={<Avatar initials="M" imageUrl={profilePicture} />}
+              label="Share with mothers..."
+              onAvatar={() => void navigate({ to: "/profile" })}
+              onOpen={() => { setComposerFile(undefined); setComposerLifeEvent(false); setComposerOpen(true); }}
+              onPhoto={() => postInput.current?.click()}
+              onStory={() => storyInput.current?.click()}
+              onLifeEvent={() => { setComposerFile(undefined); setComposerLifeEvent(true); setComposerOpen(true); }}
+            />
 
             <div
               aria-label="Stories, scroll right for more"
@@ -762,9 +645,6 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                   <button type="button" aria-label="Open your story" onClick={() => setStoryIndex(0)} className="absolute inset-0 text-left">
                     <img src={storyPicture} alt="Your chosen story picture preview" className="absolute inset-0 h-full w-full object-cover" />
                     <span className="absolute right-2 bottom-2 left-2 truncate text-sm font-extrabold">Your Story</span>
-                  </button>
-                  <button type="button" aria-label="Add another story" onClick={() => storyInput.current?.click()} className="absolute right-2 bottom-9 grid h-8 w-8 place-items-center rounded-full bg-[#7b1e2b] text-white ring-2 ring-white">
-                    <Plus className="h-5 w-5" aria-hidden />
                   </button>
                 </div>
               )}
@@ -827,7 +707,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                           {post.name}
                         </span>
                         <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
-                          {post.time} · Demo <Globe2 className="h-3.5 w-3.5" aria-hidden />
+                          {post.time} · Demo{post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""} <Globe2 className="h-3.5 w-3.5" aria-hidden />
                         </span>
                       </span>
                     </button>
@@ -895,7 +775,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                       </div>
                     </div>
                   ) : (
-                    <p className="mt-2 text-[15px] leading-relaxed">{post.text}</p>
+                    <p className="mt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.text}</p>
                   )}
                   {post.imageUrl && (
                     <PostImage src={post.imageUrl} alt="Demo post picture preview" authorName={post.name} onOpen={() => setViewerPostId(post.id)} />
@@ -1173,6 +1053,16 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
             Demo only. Nothing is sent to a real mother yet.
           </p>
         </section>
+      )}
+      {composerOpen && (
+        <FullCreatePostPage
+          name="You"
+          avatar={<Avatar initials="M" imageUrl={profilePicture} />}
+          initialLifeEvent={composerLifeEvent}
+          initialFile={composerFile}
+          onClose={() => { setComposerOpen(false); setComposerFile(undefined); }}
+          onPublish={publishDemoPost}
+        />
       )}
       {storyIndex !== undefined && storyItems.length > 0 && (
         <StoryViewer
