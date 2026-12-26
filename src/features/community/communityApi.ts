@@ -123,6 +123,15 @@ export type CommunityReport = {
   reportedUserBlocked: boolean;
   resolutionNote: string | null;
 };
+export type CommunityAdminCounts = {
+  totalUsers: number;
+  joinedCommunity: number;
+  posts: number;
+  stories: number;
+  comments: number;
+  reportsWaiting: number;
+};
+
 export type CommunityLoad =
   | CommunityData
   | { mode: "demo"; reason: "missing-backend" | "signed-out" | "error" }
@@ -665,6 +674,24 @@ export async function loadCommunityReports(): Promise<CommunityReport[]> {
       resolutionNote: nullableText(row.resolution_note),
     };
   });
+}
+
+export async function loadCommunityAdminCounts(): Promise<CommunityAdminCounts> {
+  const { data, error } = await db.rpc("social_admin_counts");
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as Row | undefined;
+  const count = (value: unknown) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : 0;
+  };
+  return {
+    totalUsers: count(row?.total_users),
+    joinedCommunity: count(row?.joined_community),
+    posts: count(row?.posts),
+    stories: count(row?.stories),
+    comments: count(row?.comments),
+    reportsWaiting: count(row?.reports_waiting),
+  };
 }
 
 export const actOnCommunityReport = (

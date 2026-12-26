@@ -18,7 +18,6 @@ import {
   Plus,
   Send,
   Share2,
-  ShieldCheck,
   Trash2,
   User,
   UserCheck,
@@ -31,7 +30,6 @@ import {
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
 import {
-  actOnCommunityReport,
   addComment,
   answerFriendRequest,
   blockUser,
@@ -45,7 +43,6 @@ import {
   joinCircle,
   joinCommunity,
   leaveCircle,
-  loadCommunityReports,
   loadPublicProfile,
   markConversationRead,
   markNotificationsRead,
@@ -63,7 +60,6 @@ import {
   uploadCommunityPicture,
   type CommunityData,
   type CommunityPost,
-  type CommunityReport,
   type CommunityStory,
   type OwnPublicProfile,
   type Person,
@@ -79,9 +75,9 @@ import {
   type StoryViewerItem,
 } from "./PostMedia";
 
-type Tab = "home" | "friends" | "circles" | "chat" | "saved" | "notifications" | "reports";
+type Tab = "home" | "friends" | "circles" | "chat" | "saved" | "notifications";
 
-export type CommunityInitialView = "saved" | "reports";
+export type CommunityInitialView = "saved";
 
 function CountBadge({ count, label }: { count: number; label: string }) {
   if (!count) return null;
@@ -186,7 +182,7 @@ export function RealCommunityPage({
   initialView?: CommunityInitialView;
 }) {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<Tab>(initialView === "saved" ? "saved" : initialView === "reports" && data.isAdmin ? "reports" : "home");
+  const [tab, setTab] = useState<Tab>(initialView === "saved" ? "saved" : "home");
   const [notice, setNotice] = useState("");
   const [composerOpen, setComposerOpen] = useState(false);
   const [postText, setPostText] = useState("");
@@ -208,8 +204,6 @@ export function RealCommunityPage({
   const [circleName, setCircleName] = useState("");
   const [circleDescription, setCircleDescription] = useState("");
   const [circleFile, setCircleFile] = useState<File>();
-  const [reports, setReports] = useState<CommunityReport[]>();
-  const [reportsError, setReportsError] = useState("");
   const [busy, setBusy] = useState(false);
   const postInput = useRef<HTMLInputElement>(null);
   const storyInput = useRef<HTMLInputElement>(null);
@@ -305,19 +299,6 @@ export function RealCommunityPage({
     }
   }
 
-  async function actOnReport(report: CommunityReport, action: "resolve" | "dismiss" | "hide_content" | "block_user") {
-    const labels = {
-      resolve: "Report resolved. The reporter has been answered.",
-      dismiss: "Report dismissed. The reporter has been answered.",
-      hide_content: "Content hidden. The reporter has been answered.",
-      block_user: "User blocked from Community. The reporter has been answered.",
-    };
-    const ok = await act(() => actOnCommunityReport(report.id, action), labels[action]);
-    if (ok) {
-      try { setReports(await loadCommunityReports()); } catch { setReportsError("Reports could not reload."); }
-    }
-  }
-
   function openProfile(person: Person) {
     setSelectedPersonId(person.id);
     setSelectedProfile(undefined);
@@ -337,15 +318,6 @@ export function RealCommunityPage({
     void markConversationRead(userId, id).then(reload).catch(() => undefined);
   }
 
-  useEffect(() => {
-    if (tab !== "reports" || !data.isAdmin) return;
-    let live = true;
-    setReportsError("");
-    void loadCommunityReports()
-      .then((items) => { if (live) setReports(items); })
-      .catch(() => { if (live) setReportsError("Reports could not load. Run the new Community SQL, then try again."); });
-    return () => { live = false; };
-  }, [tab, data.isAdmin]);
 
   function choosePostPicture(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -691,11 +663,6 @@ export function RealCommunityPage({
         <header className="flex items-center gap-1">
           <Heart className="h-6 w-6 shrink-0 text-[#7b1e2b]" aria-hidden />
           <h1 className="min-w-0 flex-1 truncate text-2xl font-black">Mamagist</h1>
-          {data.isAdmin && (
-            <button type="button" aria-label="Community reports" onClick={() => { setSelectedPersonId(undefined); setTab("reports"); }} className="grid h-10 w-10 place-items-center text-[#7b1e2b]">
-              <ShieldCheck className="h-6 w-6" aria-hidden />
-            </button>
-          )}
           <button
             type="button"
             aria-label={unreadNotifications ? `Notifications, ${unreadNotifications} unread` : "Notifications"}
@@ -1293,52 +1260,6 @@ export function RealCommunityPage({
             <input aria-label={`Message ${openConversation.person.name}`} value={chatDraft} onChange={(event) => setChatDraft(event.target.value)} placeholder="Write a message..." className="h-11 min-w-0 flex-1 rounded-full bg-[#f7f0ed] px-4 text-[15px] outline-none dark:bg-[#1c1c1e]" />
             <button type="submit" aria-label="Send message" className="grid h-11 w-11 place-items-center rounded-full bg-[#7b1e2b] text-white"><Send className="h-5 w-5" aria-hidden /></button>
           </form>
-        </section>
-      )}
-
-      {!selectedPerson && tab === "reports" && data.isAdmin && (
-        <section aria-label="Community reports" className="px-4 pt-4">
-          <h2 className="text-2xl font-black">Reports</h2>
-          <p className="mt-1 text-sm font-bold text-black/55 dark:text-white/55">Admin only. Normal mothers cannot see this list.</p>
-          {reportsError && <p className="mt-4 rounded-2xl bg-[#fff3ec] p-3 font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{reportsError}</p>}
-          {!reports && !reportsError && <p className="mt-4 font-bold text-black/55 dark:text-white/55">Loading reports...</p>}
-          {reports && reports.length === 0 && <p className="mt-4 font-bold text-black/55 dark:text-white/55">No reports yet.</p>}
-          <div className="mt-4 space-y-3">
-            {reports?.map((report) => (
-              <article key={report.id} className="rounded-2xl border border-black/10 p-3 dark:border-white/15">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="font-black">{report.postId ? "Post report" : report.commentId ? "Comment report" : "Profile report"}</h3>
-                    <p className="text-xs font-bold text-black/55 dark:text-white/55">{timeAgo(report.createdAt)} ago · {report.status}</p>
-                  </div>
-                  <span className="rounded-full bg-[#fff3ec] px-2.5 py-1 text-xs font-black text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{report.status}</span>
-                </div>
-                <p className="mt-3 text-[15px]"><strong>Reason:</strong> {report.reason}</p>
-                <p className="mt-2 text-sm"><strong>Reporter:</strong> {report.reporter.name}</p>
-                {report.reportedUser && <p className="mt-1 text-sm"><strong>Reported:</strong> {report.reportedUser.name}{report.reportedUserBlocked ? " · blocked from Community" : ""}</p>}
-                {(report.postBody || report.commentBody) && (
-                  <div className="mt-3 rounded-2xl bg-[#fff3ec] p-3 text-[15px] dark:bg-[#1c1c1e]">
-                    {report.postBody || report.commentBody}
-                    {report.contentHidden && <p className="mt-2 text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]">Content is hidden from other mothers.</p>}
-                  </div>
-                )}
-                {report.postImageUrl && <img src={report.postImageUrl} alt="Reported post picture" className="mt-3 max-h-80 w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]" />}
-                {report.resolutionNote && <p className="mt-2 text-sm"><strong>Admin note:</strong> {report.resolutionNote}</p>}
-                {report.status === "open" && (
-                  <div className="mt-4 grid grid-cols-2 gap-2">
-                    <button type="button" disabled={busy} onClick={() => void actOnReport(report, "resolve")} className="h-11 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white disabled:opacity-40">Resolve</button>
-                    <button type="button" disabled={busy} onClick={() => void actOnReport(report, "dismiss")} className="h-11 rounded-full bg-black/5 text-sm font-extrabold disabled:opacity-40 dark:bg-white/10">Dismiss</button>
-                    {(report.postId || report.commentId) && !report.contentHidden && (
-                      <button type="button" disabled={busy} onClick={() => void actOnReport(report, "hide_content")} className="flex h-11 items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] disabled:opacity-40 dark:text-[#ffd3c0]"><EyeOff className="h-5 w-5" aria-hidden /> Hide content</button>
-                    )}
-                    {report.reportedUser && !report.reportedUserBlocked && (
-                      <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Block ${report.reportedUser?.name} from Community?`)) void actOnReport(report, "block_user"); }} className="flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-extrabold text-[#7b1e2b] disabled:opacity-40 dark:bg-white/10"><Ban className="h-5 w-5" aria-hidden /> Block user</button>
-                    )}
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
         </section>
       )}
 

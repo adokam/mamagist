@@ -86,3 +86,10 @@ circle_post and report_answer. There is no mention system. Reports are admin
 only through `public.user_roles` role `admin`: list, resolve, dismiss, hide
 reported post or comment, and block reported user from Community. Normal
 mothers cannot read reports.
+
+Admin panel migration:
+`supabase/migrations/20261226120000_social_admin_panel_counts.sql`.
+Run it once after the notifications and admin reports migration. It adds
+admin-only counts for total users, joined Community, posts, live stories,
+comments and reports waiting. The panel is hidden in Profile for an admin
+only. Community has no shield or Reports entry.

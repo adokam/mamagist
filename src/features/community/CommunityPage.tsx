@@ -1220,7 +1220,7 @@ export function CommunityPage() {
   const { user, loading } = useAuth();
   const [initialView] = useState<CommunityInitialView | undefined>(() => {
     const view = new URLSearchParams(window.location.search).get("view");
-    return view === "saved" || view === "reports" ? view : undefined;
+    return view === "saved" ? view : undefined;
   });
   const [state, setState] = useState<CommunityLoad>();
   const reload = useCallback(async () => {

@@ -6,6 +6,7 @@ import {
   Ban,
   Bookmark,
   CalendarDays,
+  ChartNoAxesColumn,
   ChevronRight,
   Eye,
   FileText,
@@ -56,6 +57,7 @@ import {
 } from "@/features/community/communityApi";
 import { useCommunityBackClose } from "@/features/community/PostMedia";
 import { ProfilePictureButton } from "@/features/community/ProfilePictureEditor";
+import { AdminPanel } from "./AdminPanel";
 
 import { LIFE_STAGES, detailsUpdate } from "./details";
 import { privateProfileKey, updateMyPrivateProfile, type LifeStage } from "./privateProfile";
@@ -84,6 +86,7 @@ export function ProfilePage() {
   const queryClient = useQueryClient();
   const [today] = useState(() => todayInLocalTimeZone());
   const [editing, setEditing] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
 
   const profile = useQuery({
     queryKey: [...privateProfileKey(userId), "full"],
@@ -301,17 +304,18 @@ export function ProfilePage() {
               <ChevronRight className="h-6 w-6 shrink-0 text-foreground" aria-hidden />
             </Link>
             {communityAdmin.data && (
-              <Link
-                to="/community"
-                search={{ view: "reports" }}
-                className="flex items-center gap-3 border-b border-line py-3 last:border-b-0 last:pb-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              <button
+                type="button"
+                aria-expanded={adminOpen}
+                onClick={() => setAdminOpen((open) => !open)}
+                className="flex w-full items-center gap-3 border-b border-line py-3 text-left last:border-b-0 last:pb-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface text-foreground">
-                  <ShieldCheck className="h-5 w-5" aria-hidden />
+                  <ChartNoAxesColumn className="h-5 w-5" aria-hidden />
                 </span>
-                <span className="min-w-0 flex-1 text-base font-bold text-foreground">Community reports</span>
+                <span className="min-w-0 flex-1 text-base font-bold text-foreground">Admin panel</span>
                 <ChevronRight className="h-6 w-6 shrink-0 text-foreground" aria-hidden />
-              </Link>
+              </button>
             )}
             <LinkRow
               to="/settings"
@@ -330,6 +334,8 @@ export function ProfilePage() {
               label="Terms of use"
             />
           </LineCard>
+
+          {communityAdmin.data && adminOpen && <AdminPanel />}
 
           <OutlineButton type="button" onClick={() => void onLogOut()}>
             Log out
@@ -558,6 +564,7 @@ function PublicProfileCard({
   onSaved: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [name, setName] = useState(profile?.display_name ?? fallbackName);
   const [bio, setBio] = useState(profile?.bio ?? "");
   const [location, setLocation] = useState(profile?.location ?? "");

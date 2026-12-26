@@ -5,7 +5,7 @@ import { CommunityPage } from "@/features/community/CommunityPage";
 export const Route = createFileRoute("/_tabs/community")({
   validateSearch: (search: Record<string, unknown>) => ({
     view:
-      search.view === "saved" || search.view === "reports"
+      search.view === "saved"
         ? search.view
         : undefined,
   }),

@@ -155,6 +155,12 @@ describe("ProfilePage public preview", () => {
     expect(screen.getByRole("button", { name: /View as public/ })).toBeTruthy();
   });
 
+  it("normal user does not see Admin panel", async () => {
+    renderProfile();
+    expect(await screen.findByRole("button", { name: /View as public/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Admin panel/ })).toBeNull();
+  });
+
   it("tap profile picture or camera opens easy picture update", async () => {
     renderProfile();
     fireEvent.click(await screen.findByRole("button", { name: "Update profile picture" }));

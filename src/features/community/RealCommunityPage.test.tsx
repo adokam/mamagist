@@ -199,13 +199,10 @@ describe("RealCommunityPage", () => {
     expect(screen.getByLabelText("1 unread notifications").className).toContain("bg-red-600");
   });
 
-  it("admin can open reports and hide reported content", async () => {
+  it("admin sees no shield or reports entry in Community", () => {
     render(<RealCommunityPage userId="me" data={{ ...data, isAdmin: true }} reload={vi.fn(async () => undefined)} />);
-    fireEvent.click(screen.getByRole("button", { name: "Community reports" }));
-    expect(await screen.findByText(/Bad words/)).toBeTruthy();
-    expect(screen.getByText(/Reporter:/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Hide content/ }));
-    expect(api.actOnCommunityReport).toHaveBeenCalledWith("report-1", "hide_content");
+    expect(screen.queryByRole("button", { name: "Community reports" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Reports" })).toBeNull();
   });
 
   it("three dot menu hides unfollows and edits own post", async () => {

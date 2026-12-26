@@ -74,3 +74,23 @@ describe("notifications and admin reports migration", () => {
     expect(sql).not.toMatch(/social_reports[\s\S]*for select to authenticated\s*using \(true\)/);
   });
 });
+
+describe("admin panel counts migration", () => {
+  it("returns counts only and keeps the RPC admin only", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261226120000_social_admin_panel_counts.sql",
+      "utf8",
+    );
+    expect(sql).toContain("create or replace function public.social_admin_counts()");
+    expect(sql).toContain("social_is_community_admin()");
+    expect(sql).toContain("raise exception 'Admin only'");
+    expect(sql).toContain("count(*) from auth.users");
+    expect(sql).toContain("community_consent_at is not null");
+    expect(sql).toContain("count(*) from public.social_posts");
+    expect(sql).toContain("from public.social_stories");
+    expect(sql).toContain("count(*) from public.social_comments");
+    expect(sql).toContain("status = 'open'");
+    expect(sql).not.toMatch(/private_profiles|due_date|first_baby|chat_messages|email/);
+    expect(sql).toContain("revoke all on function public.social_admin_counts() from anon");
+  });
+});
