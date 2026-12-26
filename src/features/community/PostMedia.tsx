@@ -1,12 +1,16 @@
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
   Heart,
   House,
+  Image as ImageIcon,
   MessageCircle,
+  MoreHorizontal,
   Plus,
   Send,
   Share2,
+  Trash2,
   UsersRound,
   X,
 } from "lucide-react";
@@ -288,6 +292,39 @@ export function PostImage({
   );
 }
 
+export type PictureViewerAction = {
+  label: string;
+  danger?: boolean;
+  onClick: () => void | boolean | Promise<void | boolean>;
+};
+
+export async function savePhotoToPhone(src: string, authorName = "mamagist"): Promise<void> {
+  const safeName = authorName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "mamagist";
+  try {
+    const response = await fetch(src);
+    if (!response.ok) throw new Error("Picture could not be downloaded.");
+    const blob = await response.blob();
+    const ext = blob.type.split("/")[1]?.replace(/[^a-z0-9]/g, "") || "jpg";
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${safeName}-photo.${ext}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    const link = document.createElement("a");
+    link.href = src;
+    link.download = `${safeName}-photo.jpg`;
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+}
+
 export function PictureViewer({
   src,
   authorName,
@@ -298,16 +335,18 @@ export function PictureViewer({
   onClose,
   onLike,
   onComment,
+  actions = [],
 }: {
   src: string;
   authorName: string;
-  caption: string;
-  likeCount: number;
-  liked: boolean;
-  commentCount: number;
+  caption?: string;
+  likeCount?: number;
+  liked?: boolean;
+  commentCount?: number;
   onClose: () => void;
-  onLike: () => void;
-  onComment: () => void;
+  onLike?: () => void;
+  onComment?: () => void;
+  actions?: PictureViewerAction[];
 }) {
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -318,7 +357,10 @@ export function PictureViewer({
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [dragY, setDragY] = useState(0);
   const suppressClick = useRef(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuBusy, setMenuBusy] = useState(false);
   useCommunityBackClose(true, onClose);
+  useCommunityBackClose(menuOpen, () => setMenuOpen(false));
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
@@ -416,6 +458,15 @@ export function PictureViewer({
         <p className="min-w-0 flex-1 truncate font-extrabold">{authorName}</p>
         <button
           type="button"
+          aria-label="Picture options"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen(true)}
+          className="grid h-11 w-11 place-items-center rounded-full bg-white/15"
+        >
+          <MoreHorizontal className="h-6 w-6" aria-hidden />
+        </button>
+        <button
+          type="button"
           aria-label="Close picture viewer"
           onClick={onClose}
           className="grid h-11 w-11 place-items-center rounded-full bg-white/15"
@@ -443,8 +494,8 @@ export function PictureViewer({
       </div>
       <div className="px-4 py-3">
         {caption && <p className="text-[15px] leading-relaxed">{caption}</p>}
-        <div className="mt-2 grid grid-cols-2 text-sm font-bold">
-          <button
+        {(onLike || onComment) && <div className="mt-2 grid grid-cols-2 text-sm font-bold">
+          {onLike && <button
             type="button"
             aria-label={`Like ${authorName} post in picture viewer`}
             aria-pressed={liked}
@@ -452,20 +503,68 @@ export function PictureViewer({
             className="flex min-h-11 items-center gap-2"
           >
             <Heart className="h-6 w-6" fill={liked ? "#ffd3c0" : "none"} aria-hidden />
-            {likeCount} Like
-          </button>
-          <button
+            {likeCount ?? 0} Like
+          </button>}
+          {onComment && <button
             type="button"
             aria-label={`Comment on ${authorName} post in picture viewer`}
             onClick={onComment}
             className="flex min-h-11 items-center justify-end gap-2"
           >
             <MessageCircle className="h-6 w-6" aria-hidden />
-            {commentCount} Comment
-          </button>
-        </div>
+            {commentCount ?? 0} Comment
+          </button>}
+        </div>}
         <p className="text-center text-xs text-white/65">Pinch or double tap to zoom. Phone back closes.</p>
       </div>
+      {menuOpen && (
+        <div className="fixed inset-0 z-[70] flex items-end bg-black/55" role="dialog" aria-modal="true" aria-label="Picture options">
+          <button type="button" aria-label="Close picture options" onClick={() => setMenuOpen(false)} className="absolute inset-0" />
+          <section className="relative w-full rounded-t-3xl bg-white px-4 pt-3 pb-6 text-black dark:bg-[#171717] dark:text-white">
+            <div className="mx-auto h-1.5 w-12 rounded-full bg-black/20 dark:bg-white/25" />
+            <h2 className="mt-3 text-xl font-black">Picture options</h2>
+            <div className="mt-2 divide-y divide-black/10 dark:divide-white/15">
+              {actions.map((action) => (
+                <button
+                  key={action.label}
+                  type="button"
+                  disabled={menuBusy}
+                  onClick={async () => {
+                    setMenuBusy(true);
+                    try {
+                      const result = await action.onClick();
+                      setMenuOpen(false);
+                      if (result !== false) onClose();
+                    } finally {
+                      setMenuBusy(false);
+                    }
+                  }}
+                  className={`flex min-h-12 w-full items-center gap-3 text-left font-extrabold disabled:opacity-40 ${action.danger ? "text-[#7b1e2b]" : ""}`}
+                >
+                  {action.label.startsWith("Delete") ? <Trash2 className="h-5 w-5" aria-hidden /> : <ImageIcon className="h-5 w-5" aria-hidden />}
+                  {action.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled={menuBusy}
+                onClick={async () => {
+                  setMenuBusy(true);
+                  try {
+                    await savePhotoToPhone(src, authorName);
+                    setMenuOpen(false);
+                  } finally {
+                    setMenuBusy(false);
+                  }
+                }}
+                className="flex min-h-12 w-full items-center gap-3 text-left font-extrabold disabled:opacity-40"
+              >
+                <Download className="h-5 w-5" aria-hidden /> Save photo to phone
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

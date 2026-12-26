@@ -1,6 +1,7 @@
 // Community loads the real social backend after the migration is applied.
 // Until then, or if loading fails, it clearly falls back to the approved
 // demo design so the app does not break.
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -8,6 +9,7 @@ import {
   Bell,
   Bookmark,
   Camera,
+  Download,
   Eye,
   EyeOff,
   Flag,
@@ -35,11 +37,18 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import { useAuth } from "@/features/auth/AuthProvider";
 
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
-import { loadCommunity, type CommunityLoad } from "./communityApi";
+import {
+  cacheCommunityForSession,
+  communityQueryKey,
+  loadCommunity,
+  readCommunitySessionCache,
+  type CommunityLoad,
+} from "./communityApi";
 import { SocialProfile } from "./SocialProfile";
 import {
   PictureViewer,
   PostImage,
+  savePhotoToPhone,
   ShareSheet,
   StoryViewer,
   useCommunityBackClose,
@@ -48,7 +57,7 @@ import {
 } from "./PostMedia";
 import { CommunityConsent, RealCommunityPage, type CommunityInitialView } from "./RealCommunityPage";
 
-type Tab = "home" | "friends" | "circles" | "chat" | "profile";
+type Tab = "home" | "friends" | "circles" | "chat" | "notifications";
 type PictureKind = "post" | "story" | "circle";
 
 type Post = {
@@ -242,7 +251,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
     { id: "friends" as Tab, label: "Friends", Icon: Users, badge: requests.length },
     { id: "circles" as Tab, label: "Circles", Icon: UsersRound, badge: 0 },
     { id: "chat" as Tab, label: "Chat", Icon: MessageCircle, badge: CHATS.length },
-    { id: "profile" as Tab, label: "Profile", Icon: User, badge: 0 },
+    { id: "notifications" as Tab, label: "Notifications", Icon: Bell, badge: 0 },
   ];
 
   function demo(message: string) {
@@ -443,14 +452,6 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           <h1 className="min-w-0 flex-1 truncate text-2xl leading-none font-black tracking-tight">
             Mamagist
           </h1>
-          <button
-            type="button"
-            aria-label="Notifications"
-            onClick={() => demo("Notifications will come with the real community. This is a demo.")}
-            className="grid h-10 w-10 place-items-center text-[#7b1e2b]"
-          >
-            <Bell className="h-6 w-6" aria-hidden />
-          </button>
         </header>
 
         <nav
@@ -464,8 +465,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
               aria-label={badge ? `${label}, ${badge} unread` : label}
               aria-current={tab === id ? "page" : undefined}
               onClick={() => {
-                if (id === "profile") void navigate({ to: "/profile" });
-                else { setSelectedDemoName(undefined); setTab(id); setShowSaved(false); }
+                setSelectedDemoName(undefined); setTab(id); setShowSaved(false);
               }}
               className={`relative flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] ${
                 tab === id
@@ -724,6 +724,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                   {menuPostId === post.id && (
                     <div className="absolute top-12 right-4 z-20 w-56 overflow-hidden rounded-2xl border border-black/10 bg-white shadow-xl dark:border-white/15 dark:bg-[#171717]">
                       <button type="button" onClick={() => { setSaved((old) => ({ ...old, [post.id]: !old[post.id] })); setMenuPostId(undefined); demo(saved[post.id] ? "Removed from Saved." : "Saved in this demo. Find Saved posts on your Profile."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Bookmark className="h-5 w-5" aria-hidden />{saved[post.id] ? "Remove from Saved" : "Save post"}</button>
+                      {post.imageUrl && <button type="button" onClick={() => { setMenuPostId(undefined); void savePhotoToPhone(post.imageUrl!, post.name).then(() => demo("Photo saved to your phone.")); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Download className="h-5 w-5" aria-hidden />Save photo to phone</button>}
                       <button type="button" aria-label="Share post" onClick={() => { setMenuPostId(undefined); setSharePostId(post.id); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Share2 className="h-5 w-5" aria-hidden />Share</button>
                       {post.name !== "You" && <>
                         <button type="button" onClick={() => { setHiddenPosts((old) => ({ ...old, [post.id]: !old[post.id] })); setMenuPostId(undefined); demo(hiddenPosts[post.id] ? "Post is back in your demo feed." : "Post hidden from your demo feed."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold">{hiddenPosts[post.id] ? <Eye className="h-5 w-5" aria-hidden /> : <EyeOff className="h-5 w-5" aria-hidden />}{hiddenPosts[post.id] ? "Unhide this post" : "Hide this post"}</button>
@@ -1054,6 +1055,14 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           </p>
         </section>
       )}
+      {!selectedDemoName && tab === "notifications" && (
+        <section aria-label="Notifications" className="px-4 pt-4">
+          <h2 className="text-2xl leading-none font-black">Notifications</h2>
+          <p className="mt-3 rounded-2xl border border-black/10 p-3 font-bold text-black/55 dark:border-white/15 dark:text-white/55">
+            No demo notifications yet. Real notifications will show here.
+          </p>
+        </section>
+      )}
       {composerOpen && (
         <FullCreatePostPage
           name="You"
@@ -1087,6 +1096,15 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           likeCount={viewerPost.likes + (liked[viewerPost.id] ? 1 : 0)}
           liked={Boolean(liked[viewerPost.id])}
           commentCount={0}
+          actions={viewerPost.name === "You" ? [{
+            label: "Delete",
+            danger: true,
+            onClick: () => {
+              if (!window.confirm("Delete this picture for good?")) return false;
+              setPosts((old) => old.filter((item) => item.id !== viewerPost.id));
+              demo("Demo picture deleted.");
+            },
+          }] : []}
           onClose={() => setViewerPostId(undefined)}
           onLike={() => setLiked((old) => ({ ...old, [viewerPost.id]: !old[viewerPost.id] }))}
           onComment={() => { setViewerPostId(undefined); demo("Comments open when the real community starts."); }}
@@ -1112,30 +1130,47 @@ export function CommunityPage() {
     const view = new URLSearchParams(window.location.search).get("view");
     return view === "saved" ? view : undefined;
   });
-  const [state, setState] = useState<CommunityLoad>();
+  const userId = user?.id ?? "";
+  const community = useQuery({
+    queryKey: communityQueryKey(userId),
+    enabled: Boolean(userId) && !loading,
+    queryFn: async (): Promise<CommunityLoad> => {
+      const load = await loadCommunity(userId);
+      cacheCommunityForSession(userId, load);
+      return load;
+    },
+    placeholderData: () => readCommunitySessionCache(userId),
+    staleTime: 0,
+    gcTime: 10 * 60 * 1000,
+    refetchOnMount: "always",
+  });
+  const { refetch } = community;
   const reload = useCallback(async () => {
-    if (!user) {
-      setState({ mode: "demo", reason: "signed-out" });
-      return;
-    }
-    setState(await loadCommunity(user.id));
-  }, [user]);
+    await refetch();
+  }, [refetch]);
 
-  useEffect(() => {
-    if (!loading) void reload();
-  }, [loading, reload]);
-
-  if (loading || !state) {
+  if (loading || (user && !community.data)) {
     return (
-      <main className="grid min-h-screen place-items-center bg-white text-black dark:bg-black dark:text-white">
-        <p className="font-extrabold text-[#7b1e2b]">Loading Community...</p>
+      <main aria-label="Loading Community" aria-busy="true" className="min-h-screen bg-white px-4 pt-4 text-black dark:bg-black dark:text-white">
+        <div className="h-8 w-40 animate-pulse rounded-full bg-[#fff3ec] dark:bg-[#2b1116]" />
+        <div className="mt-4 grid grid-cols-5 gap-2">
+          {Array.from({ length: 5 }).map((_, index) => (
+            <div key={index} className="h-12 animate-pulse rounded-2xl bg-[#fff3ec] dark:bg-[#2b1116]" />
+          ))}
+        </div>
+        <div className="mt-5 space-y-3">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <div key={index} className="h-36 animate-pulse rounded-3xl bg-[#fff3ec] dark:bg-[#2b1116]" />
+          ))}
+        </div>
       </main>
     );
   }
-  if (state.mode === "consent" && user) {
+  const state = community.data;
+  if (state?.mode === "consent" && user) {
     return <CommunityConsent userId={user.id} me={state.me} onJoined={reload} />;
   }
-  if (state.mode === "real" && user) {
+  if (state?.mode === "real" && user) {
     return <RealCommunityPage userId={user.id} data={state} reload={reload} initialView={initialView} />;
   }
   return <DemoCommunityPage initialView={initialView} />;

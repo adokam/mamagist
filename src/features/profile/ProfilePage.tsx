@@ -8,6 +8,7 @@ import {
   CalendarDays,
   ChartNoAxesColumn,
   ChevronRight,
+  Download,
   Eye,
   FileText,
   Flag,
@@ -20,7 +21,9 @@ import {
   Pencil,
   Plus,
   Settings,
+  Share2,
   ShieldCheck,
+  Trash2,
   User,
   UserCheck,
   UserPlus,
@@ -52,20 +55,28 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   createPost,
   createStory,
+  deletePost,
+  editPost,
   initialsFor,
   isMissingBackendError,
+  cacheCommunityForSession,
+  communityQueryKey,
   loadCommunity,
   loadCommunityAdminStatus,
   loadOwnPublicProfile,
+  readCommunitySessionCache,
   savePublicProfile,
+  setLike,
+  setSavedPost,
+  sharedPostMessage,
   uploadCommunityPicture,
   type CommunityData,
   type OwnPublicProfile,
 } from "@/features/community/communityApi";
-import { useCommunityBackClose } from "@/features/community/PostMedia";
+import { PictureViewer, PostImage, savePhotoToPhone, useCommunityBackClose } from "@/features/community/PostMedia";
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "@/features/community/CreatePost";
 import { CoverPictureButton, ProfilePictureButton } from "@/features/community/ProfilePictureEditor";
-import { SocialProfile } from "@/features/community/SocialProfile";
+import { buildPhotoAlbums, SocialProfile, type CommunityPhoto } from "@/features/community/SocialProfile";
 import { AdminPanel } from "./AdminPanel";
 
 import { LIFE_STAGES, detailsUpdate } from "./details";
@@ -101,6 +112,8 @@ export function ProfilePage() {
   const [composerFile, setComposerFile] = useState<File>();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [menuPostId, setMenuPostId] = useState<string>();
+  const [viewerPhoto, setViewerPhoto] = useState<CommunityPhoto>();
   useCommunityBackClose(view === "preview" || view === "menu", () => setView("profile"));
   const storyInput = useRef<HTMLInputElement>(null);
   const postInput = useRef<HTMLInputElement>(null);
@@ -152,9 +165,17 @@ export function ProfilePage() {
   });
 
   const community = useQuery({
-    queryKey: ["community-profile-data", userId],
+    queryKey: communityQueryKey(userId),
     enabled: Boolean(userId),
-    queryFn: () => loadCommunity(userId),
+    queryFn: async () => {
+      const load = await loadCommunity(userId);
+      cacheCommunityForSession(userId, load);
+      return load;
+    },
+    placeholderData: () => readCommunitySessionCache(userId),
+    staleTime: 0,
+    gcTime: 10 * 60 * 1000,
+    refetchOnMount: "always",
   });
 
   if (profile.isError) {
@@ -214,12 +235,22 @@ export function ProfilePage() {
     const friend = friendId ? communityData.allPeople.find((person) => person.id === friendId) : undefined;
     return friend ? [friend] : [];
   }) : [];
-  const ownPhotos = [
-    ...(publicData?.cover_url ? [publicData.cover_url] : []),
-    ...(publicData?.avatar_url ? [publicData.avatar_url] : []),
-    ...ownPosts.flatMap((post) => post.imageUrl ? [post.imageUrl] : []),
-    ...(communityData ? communityData.stories.filter((story) => story.userId === userId).map((story) => story.imageUrl) : []),
-  ].filter((url, index, urls) => urls.indexOf(url) === index);
+  const ownPhotoAlbums = buildPhotoAlbums({
+    posts: ownPosts,
+    stories: communityData ? communityData.stories.filter((story) => story.userId === userId) : [],
+    avatarUrl: publicData?.avatar_url,
+    coverUrl: publicData?.cover_url,
+    authorName: profileName,
+    own: true,
+  });
+  const previewPhotoAlbums = buildPhotoAlbums({
+    posts: ownPosts,
+    stories: communityData ? communityData.stories.filter((story) => story.userId === userId) : [],
+    avatarUrl: publicData?.avatar_url,
+    coverUrl: publicData?.cover_url,
+    authorName: profileName,
+    own: false,
+  });
   const counts = {
     friends: ownFriends.length,
     followers: (communityData?.follows ?? []).filter((item) => item.followingId === userId).length,
@@ -234,6 +265,67 @@ export function ProfilePage() {
 
   async function refreshCommunity() {
     await Promise.all([publicProfile.refetch(), community.refetch()]);
+  }
+
+  async function runPhotoAction(work: () => Promise<void>, success: string) {
+    if (busy) return false;
+    setBusy(true);
+    try {
+      await work();
+      await refreshCommunity();
+      setNotice(success);
+      return true;
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Something did not work. Try again.");
+      return false;
+    } finally { setBusy(false); }
+  }
+
+  function ownPhotoActions(photo: CommunityPhoto) {
+    if (!photo.own) return [];
+    return [
+      {
+        label: "Make Profile Picture",
+        onClick: async () => {
+          if (photo.currentAvatar) { setNotice("This is already your profile picture."); return false; }
+          return runPhotoAction(async () => {
+            await savePublicProfile(userId, { avatar_url: photo.url });
+            await createPost(userId, "", photo.url, null, { kind: "profile_picture" });
+          }, "Profile picture updated.");
+        },
+      },
+      {
+        label: "Make cover photo",
+        onClick: async () => {
+          if (photo.currentCover) { setNotice("This is already your cover photo."); return false; }
+          return runPhotoAction(async () => {
+            await savePublicProfile(userId, { cover_url: photo.url });
+            await createPost(userId, "", photo.url, null, { kind: "cover_photo" });
+          }, "Cover photo updated.");
+        },
+      },
+      {
+        label: "Delete",
+        danger: true,
+        onClick: async () => {
+          if (!window.confirm("Delete this picture for good?")) return false;
+          return runPhotoAction(async () => {
+            if (photo.currentAvatar) await savePublicProfile(userId, { avatar_url: null });
+            if (photo.currentCover) await savePublicProfile(userId, { cover_url: null });
+            if (photo.postId) await deletePost(photo.postId);
+          }, "Picture deleted.");
+        },
+      },
+    ];
+  }
+
+  async function savePhoto(url: string) {
+    try {
+      await savePhotoToPhone(url, profileName);
+      setNotice("Photo saved to your phone.");
+    } catch {
+      setNotice("Photo could not be saved. Try again.");
+    }
   }
 
   async function publish(draft: CreatePostDraft) {
@@ -254,28 +346,84 @@ export function ProfilePage() {
     } finally { setBusy(false); }
   }
 
-  const timelinePosts = ownPosts.length ? ownPosts.map((post) => (
-    <article key={post.id} className="border-b border-black/10 px-4 py-3 dark:border-white/15">
-      <div className="flex items-center gap-3">
-        {avatar}
-        <div className="min-w-0">
-          <p className="truncate text-[15px] font-extrabold">
-            {profileName}
-            {post.kind === "profile_picture" && <span className="font-semibold"> updated profile picture</span>}
-            {post.kind === "cover_photo" && <span className="font-semibold"> updated cover photo</span>}
-            {post.kind === "life_event" && post.lifeEvent && <span className="font-semibold"> · Life event: {post.lifeEvent}</span>}
-          </p>
-          <p className="text-xs text-black/55 dark:text-white/55">{new Date(post.createdAt).toLocaleDateString()}</p>
+  function timelinePosts(preview = false) {
+    if (!ownPosts.length) return <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">No posts yet.</p>;
+    return ownPosts.map((post) => (
+      <article key={post.id} className="relative border-b border-black/10 px-4 py-3 dark:border-white/15">
+        <div className="flex items-center gap-3">
+          {avatar}
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[15px] font-extrabold">
+              {profileName}
+              {post.kind === "profile_picture" && <span className="font-semibold"> updated profile picture</span>}
+              {post.kind === "cover_photo" && <span className="font-semibold"> updated cover photo</span>}
+              {post.kind === "life_event" && post.lifeEvent && <span className="font-semibold"> · Life event: {post.lifeEvent}</span>}
+            </p>
+            <p className="text-xs text-black/55 dark:text-white/55">{new Date(post.createdAt).toLocaleDateString()}</p>
+          </div>
+          {!preview && (
+            <button type="button" aria-label={`More options for ${profileName} post`} aria-expanded={menuPostId === post.id} onClick={() => setMenuPostId(menuPostId === post.id ? undefined : post.id)} className="grid h-10 w-10 place-items-center">
+              <MoreHorizontal className="h-6 w-6" aria-hidden />
+            </button>
+          )}
         </div>
-      </div>
-      {post.body && <p className="mt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.body}</p>}
-      {post.imageUrl && <img src={post.imageUrl} alt="Your post picture" className="mt-2 max-h-[560px] w-full rounded-2xl bg-[#fff3ec] object-contain dark:bg-[#2b1116]" />}
-      <p className="mt-2 flex items-center gap-4 text-sm font-semibold text-black/65 dark:text-white/65">
-        <span className="flex items-center gap-1.5"><Heart className="h-5 w-5" aria-hidden /> {post.likeCount}</span>
-        <span className="flex items-center gap-1.5"><MessageCircle className="h-5 w-5" aria-hidden /> {post.comments.length} Comment</span>
-      </p>
-    </article>
-  )) : <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">No posts yet.</p>;
+        {!preview && menuPostId === post.id && (
+          <div className="absolute top-12 right-4 z-20 w-56 overflow-hidden rounded-2xl border border-black/10 bg-white shadow-xl dark:border-white/15 dark:bg-[#171717]">
+            <button type="button" onClick={() => { setMenuPostId(undefined); void runPhotoAction(() => setSavedPost(userId, post.id, !post.savedByMe), post.savedByMe ? "Removed from Saved." : "Saved. Find it in Saved posts on your Profile."); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Bookmark className="h-5 w-5" aria-hidden />{post.savedByMe ? "Remove from Saved" : "Save post"}</button>
+            {post.imageUrl && <button type="button" onClick={() => { setMenuPostId(undefined); void savePhoto(post.imageUrl!); }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Download className="h-5 w-5" aria-hidden />Save photo to phone</button>}
+            <button type="button" aria-label="Share post" onClick={async () => {
+              setMenuPostId(undefined);
+              const text = sharedPostMessage(post);
+              try {
+                if (navigator.share) await navigator.share({ title: "Mamagist Community", text, url: window.location.href });
+                else await navigator.clipboard.writeText(`${text}\n${window.location.href}`);
+                setNotice("Post is ready to share.");
+              } catch { setNotice("Sharing was cancelled."); }
+            }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Share2 className="h-5 w-5" aria-hidden />Share</button>
+            <button type="button" onClick={() => {
+              setMenuPostId(undefined);
+              const body = window.prompt("Edit post words", post.body);
+              if (body !== null && (body.trim() || post.imageUrl)) void runPhotoAction(() => editPost(post.id, body), "Post updated.");
+            }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"><Pencil className="h-5 w-5" aria-hidden />Edit post</button>
+            <button type="button" onClick={() => {
+              setMenuPostId(undefined);
+              if (window.confirm("Delete this post for good?")) void runPhotoAction(async () => {
+                if (post.imageUrl && post.imageUrl === publicData?.avatar_url) await savePublicProfile(userId, { avatar_url: null });
+                if (post.imageUrl && post.imageUrl === publicData?.cover_url) await savePublicProfile(userId, { cover_url: null });
+                await deletePost(post.id);
+              }, "Post deleted.");
+            }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold text-[#7b1e2b]"><Trash2 className="h-5 w-5" aria-hidden />Delete post</button>
+          </div>
+        )}
+        {post.body && <p className="mt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.body}</p>}
+        {post.imageUrl && (
+          <PostImage
+            src={post.imageUrl}
+            alt="Your post picture"
+            authorName={profileName}
+            onOpen={() => setViewerPhoto({
+              id: `post-${post.id}`,
+              url: post.imageUrl!,
+              authorName: profileName,
+              caption: post.body,
+              kind: post.kind === "profile_picture" ? "profile" : post.kind === "cover_photo" ? "cover" : "upload",
+              postId: post.id,
+              own: !preview,
+              currentAvatar: post.imageUrl === publicData?.avatar_url,
+              currentCover: post.imageUrl === publicData?.cover_url,
+              likeCount: post.likeCount,
+              liked: post.likedByMe,
+              commentCount: post.comments.length,
+            })}
+          />
+        )}
+        <p className="mt-2 flex items-center gap-4 text-sm font-semibold text-black/65 dark:text-white/65">
+          <span className="flex items-center gap-1.5"><Heart className="h-5 w-5" aria-hidden /> {post.likeCount}</span>
+          <span className="flex items-center gap-1.5"><MessageCircle className="h-5 w-5" aria-hidden /> {post.comments.length} Comment</span>
+        </p>
+      </article>
+    ));
+  }
 
   if (view === "preview" && publicData) {
     return (
@@ -289,8 +437,9 @@ export function ProfilePage() {
           location={publicData.location}
           counts={counts}
           friends={ownFriends}
-          photos={ownPhotos}
-          posts={timelinePosts}
+          photoAlbums={previewPhotoAlbums}
+          photoActions={ownPhotoActions}
+          posts={timelinePosts(true)}
           onBack={() => setView("profile")}
           onMenu={() => undefined}
           previewExit={() => setView("profile")}
@@ -301,6 +450,18 @@ export function ProfilePage() {
             </div>
           )}
         />
+        {viewerPhoto && (
+          <PictureViewer
+            src={viewerPhoto.url}
+            authorName={viewerPhoto.authorName}
+            caption={viewerPhoto.caption}
+            likeCount={viewerPhoto.likeCount}
+            liked={viewerPhoto.liked}
+            commentCount={viewerPhoto.commentCount}
+            actions={ownPhotoActions(viewerPhoto)}
+            onClose={() => setViewerPhoto(undefined)}
+          />
+        )}
       </main>
     );
   }
@@ -377,15 +538,32 @@ export function ProfilePage() {
         location={publicData?.location}
         counts={counts}
         friends={ownFriends}
-        photos={ownPhotos}
-        posts={timelinePosts}
+        photoAlbums={ownPhotoAlbums}
+        onPostPhotos={() => postInput.current?.click()}
+        photoActions={ownPhotoActions}
+        onPhotoLike={(photo) => {
+          const post = ownPosts.find((item) => item.id === photo.postId);
+          if (post) void runPhotoAction(() => setLike(userId, post.id, !post.likedByMe), post.likedByMe ? "Like removed." : "Post liked.");
+        }}
+        posts={timelinePosts()}
         onBack={() => void navigate({ to: "/community" })}
         onMenu={() => setView("menu")}
         onOpenFriend={() => void navigate({ to: "/community" })}
         coverControl={<CoverPictureButton userId={userId} profile={publicData} onSaved={refreshCommunity} />}
         avatarControl={(
           <span className="block h-28 w-28 rounded-full border-4 border-white bg-white dark:border-black dark:bg-black">
-            <ProfilePictureButton userId={userId} profile={publicData} initials={initialsFor(profileName)} onSaved={refreshCommunity} size="h-full w-full text-3xl" />
+            <ProfilePictureButton
+              userId={userId}
+              profile={publicData}
+              initials={initialsFor(profileName)}
+              onSaved={refreshCommunity}
+              size="h-full w-full text-3xl"
+              pictureLabel={`Open ${profileName} profile picture`}
+              onOpenPicture={() => {
+                const photo = ownPhotoAlbums.flatMap((album) => album.photos).find((item) => item.currentAvatar);
+                if (photo) setViewerPhoto(photo);
+              }}
+            />
           </span>
         )}
         actions={(
@@ -437,6 +615,22 @@ export function ProfilePage() {
         />
       )}
 
+      {viewerPhoto && (
+        <PictureViewer
+          src={viewerPhoto.url}
+          authorName={viewerPhoto.authorName}
+          caption={viewerPhoto.caption}
+          likeCount={viewerPhoto.likeCount}
+          liked={viewerPhoto.liked}
+          commentCount={viewerPhoto.commentCount}
+          actions={ownPhotoActions(viewerPhoto)}
+          onClose={() => setViewerPhoto(undefined)}
+          onLike={viewerPhoto.postId ? () => {
+            const post = ownPosts.find((item) => item.id === viewerPhoto.postId);
+            if (post) void runPhotoAction(() => setLike(userId, post.id, !post.likedByMe), post.likedByMe ? "Like removed." : "Post liked.");
+          } : undefined}
+        />
+      )}
       {composerOpen && (
         <FullCreatePostPage
           name={profileName}

@@ -141,6 +141,51 @@ export type CommunityLoad =
   | { mode: "demo"; reason: "missing-backend" | "signed-out" | "error" }
   | { mode: "consent"; me: OwnPublicProfile };
 
+export const communityQueryKey = (userId: string) => ["community", userId] as const;
+
+const COMMUNITY_CACHE_KEY = "mamagist-community-public-cache-v1";
+
+/**
+ * Session cache for instant Community return. Only data already public to
+ * joined mothers is stored. Chats, notifications, hidden posts, saved state,
+ * pending friend requests, admin state and private pregnancy or Debby data
+ * are never written here.
+ */
+export function cacheCommunityForSession(userId: string, load: CommunityLoad): void {
+  if (typeof window === "undefined" || load.mode !== "real") return;
+  const safe: CommunityData = {
+    ...load,
+    me: { ...load.me, community_consent_at: "cached" },
+    posts: load.posts.map((post) => ({ ...post, savedByMe: false })),
+    friendships: load.friendships.filter((item) => item.status === "accepted"),
+    conversations: [],
+    hiddenPostIds: [],
+    notifications: [],
+    isAdmin: false,
+  };
+  try {
+    window.sessionStorage.setItem(
+      COMMUNITY_CACHE_KEY,
+      JSON.stringify({ userId, savedAt: Date.now(), data: safe }),
+    );
+  } catch {
+    // Storage can be full or blocked. Community still works without cache.
+  }
+}
+
+export function readCommunitySessionCache(userId: string): CommunityData | undefined {
+  if (typeof window === "undefined" || !userId) return undefined;
+  try {
+    const raw = window.sessionStorage.getItem(COMMUNITY_CACHE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as { userId?: string; data?: CommunityData };
+    if (parsed.userId !== userId || parsed.data?.mode !== "real") return undefined;
+    return parsed.data;
+  } catch {
+    return undefined;
+  }
+}
+
 type Row = Record<string, unknown>;
 
 function text(value: unknown): string {
@@ -379,8 +424,8 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
   if (!me.community_consent_at) return { mode: "consent", me };
 
   try {
-    const profileRows = await loadPeopleRows();
     const [
+      profileRows,
       postRows,
       likeRows,
       savedRows,
@@ -396,42 +441,45 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       messageRows,
       notificationRows,
       blockRows,
+      isAdmin,
     ] = await Promise.all([
+      loadPeopleRows(),
       rows("social_posts", (q) =>
-        q.select("*").order("created_at", { ascending: false }).limit(50),
+        q.select("id, user_id, circle_id, body, image_url, created_at, kind, life_event").order("created_at", { ascending: false }).limit(50),
       ),
       rows("social_likes", (q) => q.select("post_id, user_id").limit(1000)),
       rows("social_saved_posts", (q) => q.select("post_id").eq("user_id", userId)),
       rows("social_follows", (q) => q.select("follower_id, following_id").limit(2000)),
       rows("social_hidden_posts", (q) => q.select("post_id").eq("user_id", userId)),
       rows("social_comments", (q) =>
-        q.select("*").order("created_at", { ascending: true }).limit(500),
+        q.select("id, post_id, user_id, body, created_at").order("created_at", { ascending: true }).limit(500),
       ),
       rows("social_stories", (q) =>
         q
-          .select("*")
+          .select("id, user_id, image_url, caption")
           .gt("expires_at", new Date().toISOString())
           .order("created_at", { ascending: false })
           .limit(50),
       ),
       rows("social_friendships", (q) =>
-        q.select("*").order("created_at", { ascending: false }).limit(200),
+        q.select("id, requester_id, addressee_id, status").order("created_at", { ascending: false }).limit(200),
       ),
-      rows("social_circles", (q) => q.select("*").order("created_at", { ascending: true })),
+      rows("social_circles", (q) => q.select("id, slug, name, description, image_url").order("created_at", { ascending: true })),
       rows("social_circle_members", (q) => q.select("circle_id, user_id").limit(2000)),
       rows("social_conversations", (q) =>
-        q.select("*").order("updated_at", { ascending: false }).limit(50),
+        q.select("id, updated_at").order("updated_at", { ascending: false }).limit(50),
       ),
       rows("social_conversation_members", (q) =>
         q.select("conversation_id, user_id, last_read_at").limit(500),
       ),
       rows("social_messages", (q) =>
-        q.select("*").order("created_at", { ascending: true }).limit(1000),
+        q.select("id, conversation_id, sender_id, body, created_at").order("created_at", { ascending: true }).limit(1000),
       ),
       rows("social_notifications", (q) =>
-        q.select("*").order("created_at", { ascending: false }).limit(50),
+        q.select("id, kind, body, actor_id, read_at, created_at").order("created_at", { ascending: false }).limit(50),
       ),
       rows("social_blocks", (q) => q.select("blocked_id").eq("blocker_id", userId)),
+      loadCommunityAdminStatus(),
     ]);
 
     const blocked = new Set(blockRows.map((row) => text(row.blocked_id)));
@@ -572,7 +620,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
         .map((row) => text(row.following_id)),
       follows: followRows.map((row) => ({ followerId: text(row.follower_id), followingId: text(row.following_id) })),
       hiddenPostIds,
-      isAdmin: await loadCommunityAdminStatus(),
+      isAdmin,
       notifications: notificationRows.map((row) => ({
         id: text(row.id),
         kind: text(row.kind),

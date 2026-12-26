@@ -43,6 +43,7 @@ const api = vi.hoisted(() => ({
   removeFriendship: vi.fn(async () => undefined),
   reportContent: vi.fn(async () => undefined),
   sendFriendRequest: vi.fn(async () => undefined),
+  savePublicProfile: vi.fn(async () => undefined),
   sendMessage: vi.fn(async () => undefined),
   setFollowing: vi.fn(async () => undefined),
   setLike: vi.fn(async () => undefined),
@@ -193,6 +194,7 @@ describe("RealCommunityPage", () => {
     expect(screen.getByRole("button", { name: "Friends, 1 friend requests" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Chat, 3 unread chats" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Notifications, 1 unread" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Profile" })).toBeNull();
     expect(screen.getByLabelText("1 friend requests").className).toContain("bg-red-600");
     expect(screen.getByLabelText("3 unread chats").className).toContain("bg-red-600");
     expect(screen.getByLabelText("1 unread notifications").className).toContain("bg-red-600");
@@ -326,5 +328,38 @@ describe("RealCommunityPage story and phone back", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Blessing E. post picture viewer" })).toBeNull(),
     );
+  });
+});
+
+describe("RealCommunityPage photo albums and save photo", () => {
+  it("post menu and viewer menu save photo to phone beside Save post", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, blob: async () => new Blob(["photo"], { type: "image/jpeg" }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:photo"), revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    render(<RealCommunityPage userId="me" data={data} reload={vi.fn(async () => undefined)} />);
+    fireEvent.click(screen.getByRole("button", { name: "More options for Blessing E. post" }));
+    expect(screen.getByRole("button", { name: "Save post" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save photo to phone" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("https://example.com/food.jpg"));
+    expect(click).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open Blessing E. post picture" }));
+    fireEvent.click(screen.getByRole("button", { name: "Picture options" }));
+    expect(screen.getByRole("button", { name: "Save photo to phone" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make Profile Picture" })).toBeNull();
+    click.mockRestore();
+  });
+
+  it("public profile photos use albums and pictures open viewer", async () => {
+    render(<RealCommunityPage userId="me" data={data} reload={vi.fn(async () => undefined)} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Open Blessing E. profile" })[0]);
+    await screen.findByText(/Hello mothers/);
+    fireEvent.click(screen.getByRole("button", { name: "photos" }));
+    expect(screen.getByRole("button", { name: "Open Uploads album, 2 photos" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Cover photos album, 0 photos" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Profile pictures album, 1 photo" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open Uploads album, 2 photos" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Open Blessing E. photo" })[0]);
+    expect(screen.getByRole("dialog", { name: "Blessing E. post picture viewer" })).toBeTruthy();
   });
 });

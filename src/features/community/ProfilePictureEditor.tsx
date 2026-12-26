@@ -35,6 +35,8 @@ export function ProfilePictureButton({
   size = "h-[84px] w-[84px] text-[32px]",
   label = "Update profile picture",
   showCamera = true,
+  onOpenPicture,
+  pictureLabel,
 }: {
   userId: string;
   profile: OwnPublicProfile | null;
@@ -43,6 +45,8 @@ export function ProfilePictureButton({
   size?: string;
   label?: string;
   showCamera?: boolean;
+  onOpenPicture?: () => void;
+  pictureLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File>();
@@ -98,12 +102,24 @@ export function ProfilePictureButton({
 
   return (
     <>
-      <button type="button" aria-label={label} onClick={() => { setOpen(true); setError(""); setMessage(""); }} className={`relative grid shrink-0 place-items-center overflow-visible rounded-full bg-primary font-extrabold text-primary-contrast ${size}`}>
-        <span className="absolute inset-0 grid place-items-center overflow-hidden rounded-full">
+      <span className={`relative grid shrink-0 place-items-center overflow-visible rounded-full bg-primary font-extrabold text-primary-contrast ${size}`}>
+        <button
+          type="button"
+          aria-label={profile?.avatar_url ? pictureLabel ?? "Open profile picture" : label}
+          onClick={() => {
+            if (onOpenPicture && profile?.avatar_url) onOpenPicture();
+            else { setOpen(true); setError(""); setMessage(""); }
+          }}
+          className="absolute inset-0 grid place-items-center overflow-hidden rounded-full"
+        >
           {profile?.avatar_url ? <img src={profile.avatar_url} alt="" className="h-full w-full object-cover" /> : initials}
-        </span>
-        {showCamera && <span className="absolute -right-1 -bottom-1 grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-[#7b1e2b] text-white shadow"><Camera className="h-4 w-4" aria-hidden /></span>}
-      </button>
+        </button>
+        {showCamera && (
+          <button type="button" aria-label={label} onClick={() => { setOpen(true); setError(""); setMessage(""); }} className="absolute -right-1 -bottom-1 z-10 grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-[#7b1e2b] text-white shadow">
+            <Camera className="h-4 w-4" aria-hidden />
+          </button>
+        )}
+      </span>
       {open && (
         <div role="dialog" aria-modal="true" aria-label="Update profile picture" className="fixed inset-0 z-[80] grid place-items-end bg-black/60 p-0 text-black sm:place-items-center sm:p-4 dark:text-white">
           <div className="max-h-[94vh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-white p-5 shadow-2xl sm:rounded-[28px] dark:bg-[#171717]">
@@ -179,7 +195,7 @@ export function CoverPictureButton({
   }
 
   return (
-    <div className="absolute right-3 bottom-3 flex flex-col items-end gap-1">
+    <div className="absolute right-3 bottom-3 z-10 flex flex-col items-end gap-1">
       <input ref={input} type="file" accept="image/*" aria-label="Choose cover photo" className="hidden" onChange={(event) => { void choose(event.target.files?.[0]); event.target.value = ""; }} />
       <div className="flex gap-2">
         {profile?.cover_url && (

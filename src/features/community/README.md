@@ -21,7 +21,7 @@ block, edit or delete own post, saved posts from Profile, friend requests,
 people you may know, friends, circles, friend chat and notifications. Tapping a
 mother name or photo opens her public profile with Add friend, Message, Follow
 or Unfollow, Report, Block, photos, friends and posts. Bio and location show
-there only if she added them. The Profile tab opens the existing Mamagist
+there only if she added them. Bottom Profile opens the existing Mamagist
 profile route, where name, picture, bio and optional location can be edited.
 There is no separate community profile.
 
@@ -104,3 +104,11 @@ only. Community has no shield or Reports entry.
 - Changing profile picture creates an updated profile picture post. Changing cover creates an updated cover photo post. Removing either creates no post.
 - Follow and friend stay separate. A new accepted friendship creates follow rows both ways by database trigger. Unfollowing a friend keeps the friendship.
 - Database change is `supabase/migrations/20261226160000_social_profile_cover_life_events.sql`: cover_url, post kind and life_event, 10000 character post body, public profile view and own profile RPCs with cover, and friend acceptance follow trigger. It must be run live once after push.
+
+## Community notifications, photo albums and load speed (2026-12-26)
+
+- Community top row is Home, Friends, Circles, Chat and Notifications. There is no top Profile and no duplicate bell. Notifications carries the red unread badge and marks notifications read when opened. Bottom Profile remains the own profile.
+- Profile header back, name and three dots sit a little lower. Cover, profile picture, timeline and feed post pictures and Photos grid pictures open the full picture viewer with zoom and phone back. Own camera badges still update profile or cover.
+- Photos uses Post Photos on own profile and albums Uploads, Cover photos and Profile pictures with counts and grids. Albums derive from post kind, story pictures and current avatar or cover. No fake album data and no Create Album.
+- Feed and profile post three-dot menus show Save photo to phone beside Save post when the post has a picture. Picture viewer three dots also has Save photo to phone. Own picture viewer menu has Make Profile Picture, Make cover photo and Delete. Other mothers pictures only get Save photo to phone. Making profile or cover creates the matching update post. Deleting a current avatar or cover clears it before deleting its post.
+- Community load was serial: own profile, then people, then the main table batch, then admin status, with no cache on return. People, tables and admin status now load in parallel after consent is known, selected columns replace star selects, Community and Profile share one React Query cache, and a session cache renders public Community data at once while fresh data loads behind it. Session cache excludes chats, notifications, hidden posts, saved state, pending requests, admin state, private pregnancy data and Debby data. Skeleton shows only before first data.

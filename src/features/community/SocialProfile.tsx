@@ -1,5 +1,7 @@
-import { ArrowLeft, MapPin, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, ChevronRight, ImagePlus, MapPin, MoreHorizontal } from "lucide-react";
 import { useState, type ReactNode } from "react";
+
+import { PictureViewer, type PictureViewerAction } from "./PostMedia";
 
 export type SocialProfilePerson = {
   id: string;
@@ -9,6 +11,87 @@ export type SocialProfilePerson = {
 };
 
 type ProfileTab = "all" | "photos" | "friends";
+
+export type CommunityPhoto = {
+  id: string;
+  url: string;
+  authorName: string;
+  caption?: string;
+  kind: "upload" | "profile" | "cover" | "story";
+  postId?: string;
+  own?: boolean;
+  currentAvatar?: boolean;
+  currentCover?: boolean;
+  likeCount?: number;
+  liked?: boolean;
+  commentCount?: number;
+};
+
+export type PhotoAlbum = {
+  id: "uploads" | "cover" | "profile";
+  title: string;
+  photos: CommunityPhoto[];
+};
+
+type AlbumPost = {
+  id: string;
+  body?: string;
+  imageUrl: string | null;
+  kind?: string;
+  likeCount?: number;
+  likedByMe?: boolean;
+  comments?: unknown[];
+};
+
+export function buildPhotoAlbums({
+  posts,
+  stories = [],
+  avatarUrl,
+  coverUrl,
+  authorName,
+  own = false,
+}: {
+  posts: AlbumPost[];
+  stories?: { id: string; imageUrl: string; caption?: string }[];
+  avatarUrl?: string | null;
+  coverUrl?: string | null;
+  authorName: string;
+  own?: boolean;
+}): PhotoAlbum[] {
+  const fromPost = (post: AlbumPost, kind: CommunityPhoto["kind"]): CommunityPhoto => ({
+    id: `post-${post.id}`,
+    url: post.imageUrl!,
+    authorName,
+    caption: post.body,
+    kind,
+    postId: post.id,
+    own,
+    currentAvatar: Boolean(avatarUrl && post.imageUrl === avatarUrl),
+    currentCover: Boolean(coverUrl && post.imageUrl === coverUrl),
+    likeCount: post.likeCount,
+    liked: post.likedByMe,
+    commentCount: post.comments?.length,
+  });
+  const unique = (photos: CommunityPhoto[]) =>
+    photos.filter((photo, index) => photos.findIndex((item) => item.url === photo.url) === index);
+  const uploads = unique([
+    ...posts.filter((post) => post.imageUrl && post.kind !== "profile_picture" && post.kind !== "cover_photo").map((post) => fromPost(post, "upload")),
+    ...stories.map((story) => ({ id: `story-${story.id}`, url: story.imageUrl, authorName, caption: story.caption, kind: "story" as const, own })),
+  ]);
+  const cover = unique([
+    ...posts.filter((post) => post.imageUrl && post.kind === "cover_photo").map((post) => fromPost(post, "cover")),
+    ...(coverUrl ? [{ id: "current-cover", url: coverUrl, authorName, kind: "cover" as const, own, currentCover: true }] : []),
+  ]);
+  const profile = unique([
+    ...posts.filter((post) => post.imageUrl && post.kind === "profile_picture").map((post) => fromPost(post, "profile")),
+    ...(avatarUrl ? [{ id: "current-avatar", url: avatarUrl, authorName, kind: "profile" as const, own, currentAvatar: true }] : []),
+  ]);
+  return [
+    { id: "uploads", title: "Uploads", photos: uploads },
+    { id: "cover", title: "Cover photos", photos: cover },
+    { id: "profile", title: "Profile pictures", photos: profile },
+  ];
+}
 
 export function SocialProfile({
   name,
@@ -21,6 +104,11 @@ export function SocialProfile({
   actions,
   friends,
   photos,
+  photoAlbums,
+  onPostPhotos,
+  photoActions,
+  onPhotoLike,
+  onPhotoComment,
   posts,
   composer,
   avatarControl,
@@ -39,7 +127,12 @@ export function SocialProfile({
   counts: { friends: number; followers: number; following: number; posts: number };
   actions?: ReactNode;
   friends: SocialProfilePerson[];
-  photos: string[];
+  photos?: string[];
+  photoAlbums?: PhotoAlbum[];
+  onPostPhotos?: () => void;
+  photoActions?: (photo: CommunityPhoto) => PictureViewerAction[];
+  onPhotoLike?: (photo: CommunityPhoto) => void;
+  onPhotoComment?: (photo: CommunityPhoto) => void;
   posts: ReactNode;
   composer?: ReactNode;
   avatarControl?: ReactNode;
@@ -50,9 +143,20 @@ export function SocialProfile({
   previewExit?: () => void;
 }) {
   const [tab, setTab] = useState<ProfileTab>("all");
+  const [albumId, setAlbumId] = useState<PhotoAlbum["id"]>();
+  const [selectedPhoto, setSelectedPhoto] = useState<CommunityPhoto>();
+  const albums = photoAlbums ?? buildPhotoAlbums({
+    posts: (photos ?? []).map((url, index) => ({ id: `photo-${index}`, imageUrl: url })),
+    avatarUrl,
+    coverUrl,
+    authorName: name,
+  });
+  const openAlbum = albums.find((album) => album.id === albumId);
+  const currentAvatarPhoto = albums.flatMap((album) => album.photos).find((photo) => photo.currentAvatar);
+  const currentCoverPhoto = albums.flatMap((album) => album.photos).find((photo) => photo.currentCover);
   return (
     <section aria-label={`${name} profile`} className="bg-white pb-24 text-black dark:bg-black dark:text-white">
-      <header className="flex h-12 items-center gap-2 px-2">
+      <header className="flex h-14 items-end gap-2 px-2 pb-1">
         {onBack ? (
           <button type="button" aria-label="Back" onClick={onBack} className="grid h-10 w-10 place-items-center">
             <ArrowLeft className="h-6 w-6" aria-hidden />
@@ -67,16 +171,20 @@ export function SocialProfile({
       </header>
 
       <div className="relative h-40 overflow-hidden bg-gradient-to-br from-[#fff3ec] via-[#ffd3c0] to-[#f4b183] dark:from-[#2b1116] dark:via-[#4a1720] dark:to-[#7b1e2b]">
-        {coverUrl && <img src={coverUrl} alt={`${name} cover photo`} className="absolute inset-0 h-full w-full object-cover" />}
+        {coverUrl && currentCoverPhoto ? (
+          <button type="button" aria-label={`Open ${name} cover photo`} onClick={() => setSelectedPhoto(currentCoverPhoto)} className="absolute inset-0">
+            <img src={coverUrl} alt={`${name} cover photo`} className="h-full w-full object-cover" />
+          </button>
+        ) : coverUrl ? <img src={coverUrl} alt={`${name} cover photo`} className="absolute inset-0 h-full w-full object-cover" /> : null}
         {coverControl}
       </div>
 
       <div className="px-4">
         <div className="-mt-12">
           {avatarControl ?? (
-            <span className="relative grid h-28 w-28 place-items-center overflow-hidden rounded-full border-4 border-white bg-[#fff3ec] text-3xl font-black text-[#7b1e2b] dark:border-black">
+            <button type="button" disabled={!avatarUrl || !currentAvatarPhoto} aria-label={`Open ${name} profile picture`} onClick={() => currentAvatarPhoto && setSelectedPhoto(currentAvatarPhoto)} className="relative grid h-28 w-28 place-items-center overflow-hidden rounded-full border-4 border-white bg-[#fff3ec] text-3xl font-black text-[#7b1e2b] disabled:cursor-default dark:border-black">
               {avatarUrl ? <img src={avatarUrl} alt={`${name} profile picture`} className="absolute inset-0 h-full w-full object-cover" /> : initials}
-            </span>
+            </button>
           )}
         </div>
         <h3 className="mt-2 text-[28px] leading-tight font-black">{name}</h3>
@@ -146,12 +254,43 @@ export function SocialProfile({
 
       {tab === "photos" && (
         <div className="px-4 pt-5">
-          <h4 className="text-lg font-black">Photos</h4>
-          {photos.length ? (
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              {photos.map((url) => <img key={url} src={url} alt={`${name} photo`} className="aspect-square w-full rounded-2xl bg-[#fff3ec] object-cover dark:bg-[#2b1116]" />)}
+          <div className="flex items-center gap-3">
+            {openAlbum && (
+              <button type="button" aria-label="Back to photo albums" onClick={() => setAlbumId(undefined)} className="grid h-10 w-10 place-items-center rounded-full bg-[#fff3ec] text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
+                <ArrowLeft className="h-5 w-5" aria-hidden />
+              </button>
+            )}
+            <h4 className="min-w-0 flex-1 text-lg font-black">{openAlbum ? openAlbum.title : "Photos"}</h4>
+            {onPostPhotos && (
+              <button type="button" onClick={onPostPhotos} className="flex h-10 items-center gap-1.5 rounded-full bg-[#7b1e2b] px-3 text-sm font-extrabold text-white">
+                <ImagePlus className="h-5 w-5" aria-hidden /> Post Photos
+              </button>
+            )}
+          </div>
+          {!openAlbum ? (
+            <div className="mt-4 space-y-2.5">
+              {albums.map((album) => (
+                <button key={album.id} type="button" aria-label={`Open ${album.title} album, ${album.photos.length} ${album.photos.length === 1 ? "photo" : "photos"}`} onClick={() => setAlbumId(album.id)} className="flex w-full items-center gap-3 rounded-2xl border border-black/10 p-2.5 text-left dark:border-white/15">
+                  <span className="relative grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-2xl bg-[#fff3ec] font-black text-[#7b1e2b] dark:bg-[#2b1116]">
+                    {album.photos[0] ? <img src={album.photos[0].url} alt="" className="absolute inset-0 h-full w-full object-cover" /> : album.title.slice(0, 1)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-extrabold">{album.title}</span>
+                    <span className="block text-sm font-semibold text-black/55 dark:text-white/55">{album.photos.length} {album.photos.length === 1 ? "photo" : "photos"}</span>
+                  </span>
+                  <ChevronRight className="h-5 w-5 shrink-0" aria-hidden />
+                </button>
+              ))}
             </div>
-          ) : <p className="mt-2 font-bold text-black/55 dark:text-white/55">No photos yet.</p>}
+          ) : openAlbum.photos.length ? (
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              {openAlbum.photos.map((photo) => (
+                <button key={photo.id} type="button" aria-label={`Open ${name} photo`} onClick={() => setSelectedPhoto(photo)} className="overflow-hidden rounded-2xl bg-[#fff3ec] dark:bg-[#2b1116]">
+                  <img src={photo.url} alt={`${name} photo`} className="aspect-square w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          ) : <p className="mt-3 font-bold text-black/55 dark:text-white/55">No photos in this album yet.</p>}
         </div>
       )}
 
@@ -171,6 +310,20 @@ export function SocialProfile({
         </div>
       )}
 
+      {selectedPhoto && (
+        <PictureViewer
+          src={selectedPhoto.url}
+          authorName={selectedPhoto.authorName}
+          caption={selectedPhoto.caption}
+          likeCount={selectedPhoto.likeCount}
+          liked={selectedPhoto.liked}
+          commentCount={selectedPhoto.commentCount}
+          actions={photoActions?.(selectedPhoto) ?? []}
+          onClose={() => setSelectedPhoto(undefined)}
+          onLike={selectedPhoto.postId && onPhotoLike ? () => onPhotoLike(selectedPhoto) : undefined}
+          onComment={selectedPhoto.postId && onPhotoComment ? () => { setSelectedPhoto(undefined); onPhotoComment(selectedPhoto); } : undefined}
+        />
+      )}
       {previewExit && (
         <div className="fixed right-0 bottom-16 left-0 z-40 mx-auto flex w-full max-w-[430px] items-center gap-3 border-t border-black/10 bg-white px-4 py-3 text-sm font-bold shadow-lg dark:border-white/15 dark:bg-[#171717]">
           <span className="min-w-0 flex-1">This content on your profile is public to joined mothers.</span>

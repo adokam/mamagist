@@ -113,7 +113,15 @@ vi.mock("@/features/community/communityApi", () => ({
     notifications: [],
     isAdmin: false,
   })),
+  cacheCommunityForSession: vi.fn(),
+  communityQueryKey: (userId: string) => ["community", userId],
+  readCommunitySessionCache: vi.fn(() => undefined),
   loadCommunityAdminStatus: vi.fn(async () => false),
+  deletePost: vi.fn(async () => undefined),
+  editPost: vi.fn(async () => undefined),
+  setLike: vi.fn(async () => undefined),
+  setSavedPost: vi.fn(async () => undefined),
+  sharedPostMessage: vi.fn(() => "Shared post"),
   savePublicProfile: vi.fn(async () => undefined),
   createPost: vi.fn(async () => undefined),
   createStory: vi.fn(async () => undefined),
@@ -205,6 +213,26 @@ describe("ProfilePage public preview", () => {
     expect(screen.getByRole("dialog", { name: "Update profile picture" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Choose another picture/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Remove picture/ })).toBeTruthy();
+  });
+
+  it("own profile has photo albums, Post Photos and Save photo in post menu", async () => {
+    renderProfile();
+    await screen.findAllByRole("heading", { name: "Daniel Ameh" });
+    fireEvent.click(screen.getByRole("button", { name: "More options for Daniel Ameh post" }));
+    expect(screen.getByRole("button", { name: "Save post" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save photo to phone" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "photos" }));
+    expect(screen.getByRole("button", { name: "Post Photos" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Uploads album, 2 photos" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Cover photos album, 1 photo" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Profile pictures album, 1 photo" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open Cover photos album, 1 photo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Daniel Ameh photo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Picture options" }));
+    expect(screen.getByRole("button", { name: "Make Profile Picture" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Make cover photo" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save photo to phone" })).toBeTruthy();
   });
 
   it("phone back closes public preview and stays on own profile", async () => {

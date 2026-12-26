@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const navigate = vi.fn();
@@ -9,8 +11,16 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   useAuth: () => ({ user: { id: "user-1" }, loading: false }),
 }));
 vi.mock("./communityApi", () => ({
+  cacheCommunityForSession: vi.fn(),
+  communityQueryKey: (userId: string) => ["community", userId],
   loadCommunity: vi.fn(async () => ({ mode: "demo", reason: "missing-backend" })),
+  readCommunitySessionCache: vi.fn(() => undefined),
 }));
+
+function render(ui: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return rtlRender(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
 
 import { CommunityPage } from "./CommunityPage";
 
@@ -177,12 +187,13 @@ describe("CommunityPage tabs", () => {
     expect(screen.getByText("Edited words")).toBeTruthy();
   });
 
-  it("profile tab opens the existing Mamagist profile route", async () => {
+  it("top row uses Notifications instead of Profile", async () => {
     render(<CommunityPage />);
     await screen.findByRole("heading", { name: "Mamagist" });
-    fireEvent.click(screen.getByRole("button", { name: "Profile" }));
-    expect(navigate).toHaveBeenCalledWith({ to: "/profile" });
-    expect(screen.queryByText("Your Profile")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Profile" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(screen.getByRole("heading", { name: "Notifications" })).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalledWith({ to: "/profile" });
   });
 });
 

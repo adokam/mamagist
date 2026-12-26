@@ -5,6 +5,7 @@ import {
   Bell,
   Bookmark,
   Camera,
+  Download,
   Eye,
   EyeOff,
   Flag,
@@ -19,7 +20,6 @@ import {
   Send,
   Share2,
   Trash2,
-  User,
   UserCheck,
   UserMinus,
   UserPlus,
@@ -49,6 +49,7 @@ import {
   removeFriendship,
   reportContent,
   sendFriendRequest,
+  savePublicProfile,
   sendMessage,
   setFollowing,
   setLike,
@@ -66,10 +67,11 @@ import {
   type PublicProfile,
 } from "./communityApi";
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
-import { SocialProfile } from "./SocialProfile";
+import { buildPhotoAlbums, SocialProfile, type CommunityPhoto } from "./SocialProfile";
 import {
   PictureViewer,
   PostImage,
+  savePhotoToPhone,
   ShareSheet,
   StoryViewer,
   useCommunityBackClose,
@@ -243,14 +245,15 @@ export function RealCommunityPage({
           !hiddenPostIds.has(post.id),
       )
     : [];
-  const selectedPhotos = selectedPerson
-    ? [
-        ...(selectedPerson.avatarUrl ? [selectedPerson.avatarUrl] : []),
-        ...selectedPosts.flatMap((post) => (post.imageUrl ? [post.imageUrl] : [])),
-        ...data.stories
-          .filter((story) => story.userId === selectedPerson.id)
-          .map((story) => story.imageUrl),
-      ].filter((url, index, urls) => urls.indexOf(url) === index)
+  const selectedPhotoAlbums = selectedPerson
+    ? buildPhotoAlbums({
+        posts: selectedPosts,
+        stories: data.stories.filter((story) => story.userId === selectedPerson.id),
+        avatarUrl: selectedProfile?.avatar_url ?? selectedPerson.avatarUrl,
+        coverUrl: selectedProfile?.cover_url ?? selectedPerson.coverUrl,
+        authorName: selectedPerson.name,
+        own: selectedPerson.id === userId,
+      })
     : [];
   const viewerPost = data.posts.find((post) => post.id === viewerPostId);
   const shareTarget = data.posts.find((post) => post.id === sharePostId);
@@ -300,6 +303,53 @@ export function RealCommunityPage({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function savePhoto(url: string, authorName: string) {
+    try {
+      await savePhotoToPhone(url, authorName);
+      setNotice("Photo saved to your phone.");
+    } catch {
+      setNotice("Photo could not be saved. Try again.");
+    }
+  }
+
+  function ownPhotoActions(photo: CommunityPhoto) {
+    if (!photo.own) return [];
+    return [
+      {
+        label: "Make Profile Picture",
+        onClick: async () => {
+          if (photo.currentAvatar) { setNotice("This is already your profile picture."); return false; }
+          return act(async () => {
+            await savePublicProfile(userId, { avatar_url: photo.url });
+            await createPost(userId, "", photo.url, null, { kind: "profile_picture" });
+          }, "Profile picture updated.");
+        },
+      },
+      {
+        label: "Make cover photo",
+        onClick: async () => {
+          if (photo.currentCover) { setNotice("This is already your cover photo."); return false; }
+          return act(async () => {
+            await savePublicProfile(userId, { cover_url: photo.url });
+            await createPost(userId, "", photo.url, null, { kind: "cover_photo" });
+          }, "Cover photo updated.");
+        },
+      },
+      {
+        label: "Delete",
+        danger: true,
+        onClick: async () => {
+          if (!window.confirm("Delete this picture for good?")) return false;
+          return act(async () => {
+            if (photo.currentAvatar) await savePublicProfile(userId, { avatar_url: null });
+            if (photo.currentCover) await savePublicProfile(userId, { cover_url: null });
+            if (photo.postId) await deletePost(photo.postId);
+          }, "Picture deleted.");
+        },
+      },
+    ];
   }
 
   function openProfile(person: Person) {
@@ -423,6 +473,13 @@ export function RealCommunityPage({
                 ).then(() => setMenuPostId(undefined))
               }
             />
+            {post.imageUrl && (
+              <MenuButton
+                icon={<Download className="h-5 w-5" />}
+                label="Save photo to phone"
+                onClick={() => { setMenuPostId(undefined); void savePhoto(post.imageUrl!, post.author.name); }}
+              />
+            )}
             <MenuButton
               icon={<Share2 className="h-5 w-5" />}
               label="Share"
@@ -642,6 +699,7 @@ export function RealCommunityPage({
     { id: "friends" as Tab, label: "Friends", Icon: Users, badge: incoming.length, badgeLabel: "friend requests" },
     { id: "circles" as Tab, label: "Circles", Icon: UsersRound, badge: 0, badgeLabel: "" },
     { id: "chat" as Tab, label: "Chat", Icon: MessageCircle, badge: unreadChats, badgeLabel: "unread chats" },
+    { id: "notifications" as Tab, label: "Notifications", Icon: Bell, badge: unreadNotifications, badgeLabel: "unread notifications" },
   ];
 
   return (
@@ -676,27 +734,19 @@ export function RealCommunityPage({
         <header className="flex items-center gap-1">
           <Heart className="h-6 w-6 shrink-0 text-[#7b1e2b]" aria-hidden />
           <h1 className="min-w-0 flex-1 truncate text-2xl font-black">Mamagist</h1>
-          <button
-            type="button"
-            aria-label={unreadNotifications ? `Notifications, ${unreadNotifications} unread` : "Notifications"}
-            onClick={() => {
-              setSelectedPersonId(undefined); setTab("notifications");
-              void markNotificationsRead(userId).then(reload).catch(() => undefined);
-            }}
-            className="relative grid h-10 w-10 place-items-center text-[#7b1e2b]"
-          >
-            <Bell className="h-6 w-6" aria-hidden />
-            <CountBadge count={unreadNotifications} label="unread notifications" />
-          </button>
         </header>
         <nav aria-label="Community" className="mt-2 grid grid-cols-5 border-b border-black/10 dark:border-white/15">
           {tabs.map(({ id, label, Icon, badge, badgeLabel }) => (
             <button
               key={id}
               type="button"
-              aria-label={badge ? `${label}, ${badge} ${badgeLabel}` : label}
+              aria-label={badge ? id === "notifications" ? `${label}, ${badge} unread` : `${label}, ${badge} ${badgeLabel}` : label}
               aria-current={tab === id ? "page" : undefined}
-              onClick={() => { setSelectedPersonId(undefined); setTab(id); }}
+              onClick={() => {
+                setSelectedPersonId(undefined);
+                setTab(id);
+                if (id === "notifications") void markNotificationsRead(userId).then(reload).catch(() => undefined);
+              }}
               className={`relative flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] ${tab === id ? "border-[#7b1e2b] text-[#7b1e2b]" : "border-transparent"}`}
             >
               <Icon className="h-[22px] w-[22px]" fill={id === "home" && tab === id ? "#7b1e2b" : "none"} aria-hidden />
@@ -704,15 +754,6 @@ export function RealCommunityPage({
               <span className="text-[10px] font-bold">{label}</span>
             </button>
           ))}
-          <button
-            type="button"
-            aria-label="Profile"
-            onClick={() => void navigate({ to: "/profile" })}
-            className="flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] border-transparent"
-          >
-            {me.avatarUrl ? <img src={me.avatarUrl} alt="" className="h-[26px] w-[26px] rounded-full object-cover ring-2 ring-[#7b1e2b]" /> : <User className="h-[22px] w-[22px]" aria-hidden />}
-            <span className="text-[10px] font-bold">Profile</span>
-          </button>
         </nav>
         {notice && (
           <p role="status" className="mt-2 rounded-full bg-[#fff3ec] px-3 py-1.5 text-center text-xs font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
@@ -738,7 +779,19 @@ export function RealCommunityPage({
             posts: selectedPosts.length,
           }}
           friends={selectedFriends}
-          photos={selectedPhotos}
+          photoAlbums={selectedPhotoAlbums}
+          onPostPhotos={selectedPerson.id === userId ? () => postInput.current?.click() : undefined}
+          photoActions={ownPhotoActions}
+          onPhotoLike={(photo) => {
+            const post = data.posts.find((item) => item.id === photo.postId);
+            if (post) void act(() => setLike(userId, post.id, !post.likedByMe), post.likedByMe ? "Like removed." : "Post liked.");
+          }}
+          onPhotoComment={(photo) => {
+            if (!photo.postId) return;
+            setSelectedPersonId(undefined);
+            setTab("home");
+            setOpenComments((old) => ({ ...old, [photo.postId!]: true }));
+          }}
           onBack={() => { setSelectedPersonId(undefined); setSelectedProfile(undefined); }}
           onMenu={() => setProfileMenuOpen(true)}
           onOpenFriend={openProfile}
@@ -1296,6 +1349,17 @@ export function RealCommunityPage({
           likeCount={viewerPost.likeCount}
           liked={viewerPost.likedByMe}
           commentCount={viewerPost.comments.length}
+          actions={ownPhotoActions({
+            id: `post-${viewerPost.id}`,
+            url: viewerPost.imageUrl,
+            authorName: viewerPost.author.name,
+            caption: viewerPost.body,
+            kind: viewerPost.kind === "profile_picture" ? "profile" : viewerPost.kind === "cover_photo" ? "cover" : "upload",
+            postId: viewerPost.id,
+            own: viewerPost.userId === userId,
+            currentAvatar: viewerPost.userId === userId && viewerPost.imageUrl === data.me.avatar_url,
+            currentCover: viewerPost.userId === userId && viewerPost.imageUrl === data.me.cover_url,
+          })}
           onClose={() => setViewerPostId(undefined)}
           onLike={() => void act(() => setLike(userId, viewerPost.id, !viewerPost.likedByMe), viewerPost.likedByMe ? "Like removed." : "Post liked.")}
           onComment={() => {

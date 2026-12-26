@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { initialsFor, isMissingBackendError, personFromProfile, sharedPostBody, sharedPostMessage } from "./communityApi";
+import { cacheCommunityForSession, initialsFor, isMissingBackendError, personFromProfile, readCommunitySessionCache, sharedPostBody, sharedPostMessage, type CommunityData } from "./communityApi";
 
 describe("communityApi helpers", () => {
   it("detects missing table and column errors for demo fallback", () => {
@@ -129,5 +129,33 @@ describe("profile cover and life events migration", () => {
     expect(sql).toContain("grant select on public.social_public_profiles to authenticated");
     expect(sql).toContain("grant all on public.social_public_profiles to service_role");
     expect(view).not.toMatch(/due_date|first_baby|private_profiles|stage|state/);
+  });
+});
+
+describe("community session cache", () => {
+  it("stores public community data only for the same user", () => {
+    window.sessionStorage.clear();
+    const person = { id: "me", name: "Daniel Ameh", avatarUrl: null, initials: "DA" };
+    const data: CommunityData = {
+      mode: "real",
+      me: { id: "me", display_name: "Daniel Ameh", avatar_url: null, cover_url: null, bio: "Mother", location: "Abuja", community_consent_at: "2026-12-25T00:00:00Z" },
+      posts: [{ id: "p1", userId: "me", circleId: null, body: "Hello", imageUrl: null, createdAt: "2026-12-26T00:00:00Z", author: person, likeCount: 0, likedByMe: false, savedByMe: true, comments: [] }],
+      stories: [], people: [], friendships: [{ id: "f1", requesterId: "grace", addresseeId: "me", status: "pending", person }],
+      circles: [], conversations: [{ id: "c1", person, messages: [{ id: "m1", conversationId: "c1", senderId: "grace", body: "private chat", createdAt: "2026-12-26T00:00:00Z" }], updatedAt: "2026-12-26T00:00:00Z", unreadCount: 1 }],
+      allPeople: [person], publicFriendships: [], followingIds: [], follows: [], hiddenPostIds: ["p1"],
+      notifications: [{ id: "n1", kind: "message", body: "private notice", actor: person, readAt: null, createdAt: "2026-12-26T00:00:00Z" }],
+      isAdmin: true,
+    };
+    cacheCommunityForSession("me", data);
+    const cached = readCommunitySessionCache("me");
+    expect(cached?.posts[0]?.body).toBe("Hello");
+    expect(cached?.posts[0]?.savedByMe).toBe(false);
+    expect(cached?.conversations).toEqual([]);
+    expect(cached?.notifications).toEqual([]);
+    expect(cached?.friendships).toEqual([]);
+    expect(cached?.hiddenPostIds).toEqual([]);
+    expect(cached?.isAdmin).toBe(false);
+    expect(readCommunitySessionCache("other")).toBeUndefined();
+    expect(window.sessionStorage.getItem("mamagist-community-public-cache-v1")).not.toContain("private chat");
   });
 });
