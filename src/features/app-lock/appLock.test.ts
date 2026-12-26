@@ -2,13 +2,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   APP_LOCK_HIDDEN_MS,
+  APP_LOCK_INACTIVITY_MS,
+  clearAppLockSession,
   fingerprintAvailable,
   hasAnyAppLock,
   isAppLockExemptPath,
+  isAppLockSessionValid,
+  markAppLockHidden,
+  markAppLockUnlocked,
   readAppLock,
+  readAppLockSession,
   removeAppLock,
   saveAppLock,
   shouldLockAfterHidden,
+  touchAppLockSession,
+  updateAppLockFingerprint,
   verifyAccountPassword,
   verifyFingerprint,
   verifyPin,
@@ -66,6 +74,81 @@ describe("app lock timing and wrong PIN delay", () => {
     expect(wrongPinDelayMs(3)).toBe(2_000);
     expect(wrongPinDelayMs(4)).toBe(4_000);
     expect(wrongPinDelayMs(20)).toBe(30_000);
+  });
+});
+
+describe("remembered app lock unlock", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("stays valid for a quick refresh and stores no PIN", async () => {
+    const record = await saveAppLock("user-1", "2580");
+    const unlockedAt = 1_000_000;
+    markAppLockUnlocked(record, unlockedAt);
+    markAppLockHidden(record, unlockedAt + 5_000);
+    const raw = window.localStorage.getItem("mamagist:app-lock-session:v1:user-1") ?? "";
+    expect(raw).not.toContain("2580");
+    expect(isAppLockSessionValid(record, readAppLockSession("user-1"), unlockedAt + 10_000)).toBe(
+      true,
+    );
+  });
+
+  it("locks after 30 seconds hidden", async () => {
+    const record = await saveAppLock("user-1", "2580");
+    const unlockedAt = 1_000_000;
+    markAppLockUnlocked(record, unlockedAt);
+    markAppLockHidden(record, unlockedAt + 1_000);
+    expect(
+      isAppLockSessionValid(
+        record,
+        readAppLockSession("user-1"),
+        unlockedAt + 1_000 + APP_LOCK_HIDDEN_MS,
+      ),
+    ).toBe(false);
+  });
+
+  it("locks after five minutes without activity and activity extends it", async () => {
+    const record = await saveAppLock("user-1", "2580");
+    const unlockedAt = 1_000_000;
+    markAppLockUnlocked(record, unlockedAt);
+    expect(
+      isAppLockSessionValid(
+        record,
+        readAppLockSession("user-1"),
+        unlockedAt + APP_LOCK_INACTIVITY_MS,
+      ),
+    ).toBe(false);
+    touchAppLockSession(record, unlockedAt + APP_LOCK_INACTIVITY_MS - 1_000);
+    expect(
+      isAppLockSessionValid(
+        record,
+        readAppLockSession("user-1"),
+        unlockedAt + APP_LOCK_INACTIVITY_MS + 1_000,
+      ),
+    ).toBe(true);
+  });
+
+  it("does not carry an unlock to another user", async () => {
+    const first = await saveAppLock("user-1", "2580");
+    const second = await saveAppLock("user-2", "2580");
+    markAppLockUnlocked(first, 1_000_000);
+    expect(readAppLockSession("user-2")).toBeNull();
+    expect(isAppLockSessionValid(second, readAppLockSession("user-1"), 1_001_000)).toBe(false);
+    clearAppLockSession("user-1");
+    expect(readAppLockSession("user-1")).toBeNull();
+  });
+
+  it("settings changes clear the remembered unlock", async () => {
+    const record = await saveAppLock("user-1", "2580");
+    markAppLockUnlocked(record, 1_000_000);
+    updateAppLockFingerprint(record, true, "credential-1");
+    expect(readAppLockSession("user-1")).toBeNull();
+
+    const changed = await saveAppLock("user-1", "2581");
+    markAppLockUnlocked(changed, 1_100_000);
+    removeAppLock("user-1");
+    expect(readAppLockSession("user-1")).toBeNull();
   });
 });
 

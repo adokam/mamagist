@@ -1,14 +1,28 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppLockGate } from "./AppLock";
-import { readAppLock, saveAppLock } from "./appLock";
+import {
+  APP_LOCK_HIDDEN_MS,
+  APP_LOCK_INACTIVITY_MS,
+  markAppLockHidden,
+  markAppLockUnlocked,
+  readAppLock,
+  readAppLockSession,
+  saveAppLock,
+} from "./appLock";
 
 const signInWithPassword = vi.fn();
+const authState = vi.hoisted(() => ({
+  user: { id: "user-1", email: "ada@example.com" } as {
+    id: string;
+    email: string;
+  } | null,
+}));
 
 vi.mock("@/features/auth/AuthProvider", () => ({
   useAuth: () => ({
-    user: { id: "user-1", email: "ada@example.com" },
+    user: authState.user,
     loading: false,
     session: null,
     signOut: vi.fn(),
@@ -30,7 +44,12 @@ function renderGate(pathname = "/home") {
 describe("AppLockGate", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    authState.user = { id: "user-1", email: "ada@example.com" };
     signInWithPassword.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("renders children when app lock is off", () => {
@@ -61,6 +80,71 @@ describe("AppLockGate", () => {
       fireEvent.click(screen.getByRole("button", { name: `PIN number ${digit}` }));
     }
     expect(await screen.findByText("Private pregnancy screen")).toBeInTheDocument();
+  });
+
+  it("does not ask again on a quick refresh after the right PIN", async () => {
+    await saveAppLock("user-1", "2580");
+    const first = renderGate();
+    await screen.findByText("Mamagist is locked");
+    for (const digit of ["2", "5", "8", "0"]) {
+      fireEvent.click(screen.getByRole("button", { name: `PIN number ${digit}` }));
+    }
+    expect(await screen.findByText("Private pregnancy screen")).toBeInTheDocument();
+    expect(readAppLockSession("user-1")).not.toBeNull();
+
+    first.unmount();
+    renderGate();
+    expect(await screen.findByText("Private pregnancy screen")).toBeInTheDocument();
+    expect(screen.queryByText("Mamagist is locked")).not.toBeInTheDocument();
+  });
+
+  it("locks again when the app was hidden for 30 seconds", async () => {
+    const record = await saveAppLock("user-1", "2580");
+    const now = Date.now();
+    markAppLockUnlocked(record, now - APP_LOCK_HIDDEN_MS - 1_000);
+    markAppLockHidden(record, now - APP_LOCK_HIDDEN_MS);
+    renderGate();
+    expect(await screen.findByText("Mamagist is locked")).toBeInTheDocument();
+    expect(screen.queryByText("Private pregnancy screen")).not.toBeInTheDocument();
+    expect(readAppLockSession("user-1")).toBeNull();
+  });
+
+  it("locks after five minutes without activity", async () => {
+    vi.useFakeTimers();
+    const record = await saveAppLock("user-1", "2580");
+    markAppLockUnlocked(record, Date.now());
+    renderGate();
+    expect(screen.getByText("Private pregnancy screen")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(APP_LOCK_INACTIVITY_MS);
+    });
+    expect(screen.getByText("Mamagist is locked")).toBeInTheDocument();
+    expect(screen.queryByText("Private pregnancy screen")).not.toBeInTheDocument();
+  });
+
+  it("logout and user switch do not carry the remembered unlock", async () => {
+    const firstRecord = await saveAppLock("user-1", "2580");
+    await saveAppLock("user-2", "2580");
+    markAppLockUnlocked(firstRecord, Date.now());
+    const view = renderGate();
+    expect(await screen.findByText("Private pregnancy screen")).toBeInTheDocument();
+
+    authState.user = null;
+    view.rerender(
+      <AppLockGate pathname="/home">
+        <p>Private pregnancy screen</p>
+      </AppLockGate>,
+    );
+    expect(readAppLockSession("user-1")).toBeNull();
+
+    authState.user = { id: "user-2", email: "grace@example.com" };
+    view.rerender(
+      <AppLockGate pathname="/home">
+        <p>Private pregnancy screen</p>
+      </AppLockGate>,
+    );
+    expect(await screen.findByText("Mamagist is locked")).toBeInTheDocument();
+    expect(screen.queryByText("Private pregnancy screen")).not.toBeInTheDocument();
   });
 
   it("forgot PIN checks the password then offers a new PIN or turning lock off", async () => {

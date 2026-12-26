@@ -8,7 +8,18 @@ export type AppLockRecord = {
 };
 
 const KEY_PREFIX = "mamagist:app-lock:v1:";
+const SESSION_KEY_PREFIX = "mamagist:app-lock-session:v1:";
 export const APP_LOCK_HIDDEN_MS = 30_000;
+export const APP_LOCK_INACTIVITY_MS = 5 * 60_000;
+
+export type AppLockSession = {
+  version: 1;
+  userId: string;
+  settingsKey: string;
+  unlockedAt: number;
+  lastActiveAt: number;
+  hiddenAt: number | null;
+};
 
 /**
  * Public and recovery pages never sit behind the PIN. A mother who forgot
@@ -151,6 +162,7 @@ export async function saveAppLock(
     credentialId,
   };
   storage()?.setItem(`${KEY_PREFIX}${userId}`, JSON.stringify(record));
+  clearAppLockSession(userId);
   return record;
 }
 
@@ -161,11 +173,110 @@ export function updateAppLockFingerprint(
 ): AppLockRecord {
   const next = { ...record, fingerprintEnabled, credentialId };
   storage()?.setItem(`${KEY_PREFIX}${record.userId}`, JSON.stringify(next));
+  clearAppLockSession(record.userId);
   return next;
 }
 
 export function removeAppLock(userId: string): void {
   storage()?.removeItem(`${KEY_PREFIX}${userId}`);
+  clearAppLockSession(userId);
+}
+
+function appLockSettingsKey(record: AppLockRecord): string {
+  return [
+    record.salt,
+    record.hash,
+    record.fingerprintEnabled ? "fingerprint-on" : "fingerprint-off",
+    record.credentialId ?? "",
+  ].join(".");
+}
+
+function writeAppLockSession(session: AppLockSession): void {
+  try {
+    storage()?.setItem(`${SESSION_KEY_PREFIX}${session.userId}`, JSON.stringify(session));
+  } catch {
+    // A refresh will simply ask for the PIN if the phone refuses storage.
+  }
+}
+
+export function readAppLockSession(userId: string): AppLockSession | null {
+  if (!userId) return null;
+  try {
+    const raw = storage()?.getItem(`${SESSION_KEY_PREFIX}${userId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AppLockSession;
+    return parsed.version === 1 &&
+      parsed.userId === userId &&
+      typeof parsed.settingsKey === "string" &&
+      Number.isFinite(parsed.unlockedAt) &&
+      Number.isFinite(parsed.lastActiveAt) &&
+      (parsed.hiddenAt === null || Number.isFinite(parsed.hiddenAt))
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearAppLockSession(userId: string): void {
+  if (!userId) return;
+  try {
+    storage()?.removeItem(`${SESSION_KEY_PREFIX}${userId}`);
+  } catch {
+    // Nothing else can be done if browser storage is unavailable.
+  }
+}
+
+/**
+ * Remember only that this account unlocked recently. No PIN is stored.
+ * The settings key ties the unlock to the current PIN and fingerprint
+ * setup, so changing either one makes the next load ask again.
+ */
+export function markAppLockUnlocked(record: AppLockRecord, now = Date.now()): AppLockSession {
+  const session: AppLockSession = {
+    version: 1,
+    userId: record.userId,
+    settingsKey: appLockSettingsKey(record),
+    unlockedAt: now,
+    lastActiveAt: now,
+    hiddenAt: null,
+  };
+  writeAppLockSession(session);
+  return session;
+}
+
+export function isAppLockSessionValid(
+  record: AppLockRecord,
+  session: AppLockSession | null,
+  now = Date.now(),
+): boolean {
+  if (!session) return false;
+  if (session.userId !== record.userId) return false;
+  if (session.settingsKey !== appLockSettingsKey(record)) return false;
+  if (session.unlockedAt > session.lastActiveAt) return false;
+  if (session.lastActiveAt > now) return false;
+  if (now - session.lastActiveAt >= APP_LOCK_INACTIVITY_MS) return false;
+  if (shouldLockAfterHidden(session.hiddenAt, now)) return false;
+  return true;
+}
+
+export function touchAppLockSession(
+  record: AppLockRecord,
+  now = Date.now(),
+): AppLockSession | null {
+  const session = readAppLockSession(record.userId);
+  if (!isAppLockSessionValid(record, session, now)) return null;
+  const next = { ...session!, lastActiveAt: now, hiddenAt: null };
+  writeAppLockSession(next);
+  return next;
+}
+
+export function markAppLockHidden(record: AppLockRecord, now = Date.now()): AppLockSession | null {
+  const session = readAppLockSession(record.userId);
+  if (!session || session.settingsKey !== appLockSettingsKey(record)) return null;
+  const next = { ...session, hiddenAt: session.hiddenAt ?? now };
+  writeAppLockSession(next);
+  return next;
 }
 
 export async function verifyPin(record: AppLockRecord, pin: string): Promise<boolean> {

@@ -343,8 +343,12 @@ Community place lives in validated address search values: tab, Circles subtab, c
 - A Mamagist helper role can see reported content only, so reports can
   be checked without giving a helper open access to posts or messages.
 - Optional app lock in Settings. A 4 number PIN is stored on the phone
-  only as a salted hash. The app locks on fresh load and after 30
-  seconds hidden. Private screens are not rendered while locked.
+  only as a salted hash. A correct PIN or fingerprint stores only a
+  per-account unlock timestamp tied to the current lock settings, so a
+  quick refresh or app update reload does not ask again. The app locks
+  again after 30 seconds hidden, five minutes without activity, logout,
+  account switch or an app lock settings change. Private screens are
+  not rendered while locked.
   Fingerprint unlock works where the phone has a platform authenticator
   and PIN always remains as fallback. Forgot PIN checks the account
   password, then offers a new PIN or turning lock off. Log in, signup,

@@ -7,14 +7,21 @@ import { PasswordInput } from "@/features/auth/PasswordInput";
 import { supabase } from "@/integrations/supabase/client";
 
 import {
+  APP_LOCK_INACTIVITY_MS,
+  clearAppLockSession,
   fingerprintAvailable,
   hasAnyAppLock,
   isAppLockExemptPath,
+  isAppLockSessionValid,
+  markAppLockHidden,
+  markAppLockUnlocked,
   readAppLock,
+  readAppLockSession,
   registerFingerprint,
   removeAppLock,
   saveAppLock,
   shouldLockAfterHidden,
+  touchAppLockSession,
   updateAppLockFingerprint,
   verifyAccountPassword,
   verifyFingerprint,
@@ -89,48 +96,137 @@ export function AppLockGate({ children, pathname }: { children: ReactNode; pathn
   const [password, setPassword] = useState("");
   const [canFingerprint, setCanFingerprint] = useState(false);
   const hiddenAt = useRef<number | null>(null);
+  const lastActiveAt = useRef<number | null>(null);
+  const lastTouchSavedAt = useRef(0);
+  const previousUserId = useRef<string | null>(null);
 
   const currentPath = pathname ?? (typeof window === "undefined" ? "/" : window.location.pathname);
   const exempt = isAppLockExemptPath(currentPath);
 
   const userId = user?.id;
+
+  const lockNow = useCallback(
+    (freshRecord?: AppLockRecord | null) => {
+      if (userId) clearAppLockSession(userId);
+      if (freshRecord !== undefined) setRecord(freshRecord);
+      hiddenAt.current = null;
+      lastActiveAt.current = null;
+      setUnlockedFor(null);
+      setStage("pin");
+      setPin("");
+      setFirstPin("");
+      setPassword("");
+      setError("");
+    },
+    [userId],
+  );
+
   useEffect(() => {
     if (loading) return;
     if (!userId) {
+      // Logout ends the remembered unlock for the account that left.
+      if (previousUserId.current) clearAppLockSession(previousUserId.current);
+      previousUserId.current = null;
+      hiddenAt.current = null;
+      lastActiveAt.current = null;
       setRecord(null);
       setUnlockedFor(null);
       setCheckedFor(null);
       return;
     }
-    setRecord(readAppLock(userId));
+    if (previousUserId.current && previousUserId.current !== userId) {
+      clearAppLockSession(previousUserId.current);
+      setUnlockedFor(null);
+    }
+    previousUserId.current = userId;
+    const fresh = readAppLock(userId);
+    setRecord(fresh);
+    if (fresh && isAppLockSessionValid(fresh, readAppLockSession(userId))) {
+      // A quick refresh or app update reload stays unlocked. The stored
+      // unlock is only a timestamp for this account and current settings.
+      const touched = touchAppLockSession(fresh);
+      lastActiveAt.current = touched?.lastActiveAt ?? Date.now();
+      hiddenAt.current = null;
+      setUnlockedFor(userId);
+    } else {
+      if (fresh) clearAppLockSession(userId);
+      lastActiveAt.current = null;
+      setUnlockedFor(null);
+    }
     setCheckedFor(userId);
   }, [loading, userId]);
 
   // Return after the app was hidden for 30 seconds or more: lock again.
   // The record is read fresh here so a PIN changed or turned off in
-  // Settings is the one that counts.
+  // Settings is the one that counts. Page hide also covers refresh,
+  // app close and the service worker update reload.
   useEffect(() => {
     if (!userId) return;
+    function onHidden() {
+      if (unlockedFor !== userId) return;
+      const now = Date.now();
+      hiddenAt.current = hiddenAt.current ?? now;
+      const fresh = readAppLock(userId);
+      if (fresh) markAppLockHidden(fresh, hiddenAt.current);
+    }
     function onVisibility() {
       if (document.visibilityState === "hidden") {
-        hiddenAt.current = Date.now();
+        onHidden();
         return;
       }
-      if (!shouldLockAfterHidden(hiddenAt.current, Date.now())) return;
-      hiddenAt.current = null;
+      const now = Date.now();
       const fresh = readAppLock(userId);
       setRecord(fresh);
-      if (fresh) {
-        setUnlockedFor(null);
-        setStage("pin");
-        setPin("");
-        setPassword("");
-        setError("");
+      if (!fresh) {
+        hiddenAt.current = null;
+        return;
       }
+      const session = readAppLockSession(userId);
+      const hiddenSince = hiddenAt.current ?? session?.hiddenAt ?? null;
+      if (shouldLockAfterHidden(hiddenSince, now) || !isAppLockSessionValid(fresh, session, now)) {
+        if (unlockedFor === userId) lockNow(fresh);
+        else clearAppLockSession(userId);
+        return;
+      }
+      hiddenAt.current = null;
+      const touched = touchAppLockSession(fresh, now);
+      lastActiveAt.current = touched?.lastActiveAt ?? now;
     }
     document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [userId]);
+    window.addEventListener("pagehide", onHidden);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onHidden);
+    };
+  }, [lockNow, unlockedFor, userId]);
+
+  // Five quiet minutes while the app stays open locks it again. Normal
+  // taps, typing and scrolling count as activity and refresh the stored
+  // timestamp at most every 15 seconds.
+  useEffect(() => {
+    if (!userId || unlockedFor !== userId) return;
+    if (lastActiveAt.current === null) lastActiveAt.current = Date.now();
+    function onActivity() {
+      const now = Date.now();
+      lastActiveAt.current = now;
+      if (now - lastTouchSavedAt.current < 15_000) return;
+      lastTouchSavedAt.current = now;
+      const fresh = readAppLock(userId!);
+      if (fresh) touchAppLockSession(fresh, now);
+    }
+    const events = ["pointerdown", "keydown", "touchstart", "scroll"] as const;
+    events.forEach((event) => window.addEventListener(event, onActivity, { passive: true }));
+    const timer = window.setInterval(() => {
+      const last = lastActiveAt.current;
+      if (last !== null && Date.now() - last >= APP_LOCK_INACTIVITY_MS) {
+        lockNow(readAppLock(userId));
+      }
+    }, 15_000);
+    return () => {
+      events.forEach((event) => window.removeEventListener(event, onActivity));
+      window.clearInterval(timer);
+    };
+  }, [lockNow, unlockedFor, userId]);
 
   const locked = Boolean(user && record && unlockedFor !== user.id);
 
@@ -148,16 +244,29 @@ export function AppLockGate({ children, pathname }: { children: ReactNode; pathn
     return () => window.clearTimeout(timer);
   }, [waitUntil]);
 
-  const unlock = useCallback(() => {
-    if (!userId) return;
-    setUnlockedFor(userId);
-    setStage("pin");
-    setPin("");
-    setFirstPin("");
-    setPassword("");
-    setError("");
-    setFailures(0);
-  }, [userId]);
+  const unlock = useCallback(
+    (unlockedRecord?: AppLockRecord | null) => {
+      if (!userId) return;
+      const current = unlockedRecord === undefined ? record : unlockedRecord;
+      if (current) {
+        const session = markAppLockUnlocked(current);
+        lastActiveAt.current = session.lastActiveAt;
+        lastTouchSavedAt.current = session.lastActiveAt;
+      } else {
+        clearAppLockSession(userId);
+        lastActiveAt.current = null;
+      }
+      hiddenAt.current = null;
+      setUnlockedFor(userId);
+      setStage("pin");
+      setPin("");
+      setFirstPin("");
+      setPassword("");
+      setError("");
+      setFailures(0);
+    },
+    [record, userId],
+  );
 
   const submitPin = useCallback(
     async (candidate: string) => {
@@ -186,7 +295,7 @@ export function AppLockGate({ children, pathname }: { children: ReactNode; pathn
             record.credentialId,
           );
           setRecord(next);
-          unlock();
+          unlock(next);
         } finally {
           setBusy(false);
         }
@@ -257,7 +366,7 @@ export function AppLockGate({ children, pathname }: { children: ReactNode; pathn
     if (!user) return;
     removeAppLock(user.id);
     setRecord(null);
-    unlock();
+    unlock(null);
   }
 
   // While the saved session loads, hold private screens if this phone has
@@ -459,7 +568,9 @@ export function AppLockSettings() {
           record?.credentialId,
         );
         setRecord(next);
-        setNotice("App lock is on. Mamagist will ask for this PIN when you return.");
+        setNotice(
+          "App lock is on. A quick refresh will not ask again. Mamagist will ask when you return after leaving it.",
+        );
         setMode("idle");
         setPin("");
         setFirstPin("");
