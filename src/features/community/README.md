@@ -126,3 +126,7 @@ only. Community has no shield or Reports entry.
 Feed, circle, saved, profile timeline and demo posts sit in white sections separated by a thick light gray band like Facebook. Dark mode uses black sections with a dark gray band.
 
 Timestamps read Just now under one minute, then 1m to 59m, 1h to 23h, 1d to 6d, then month and day, with the year added for earlier years. Values round down. Exact date and time are in the title and aria label. Posts, comments, replies, stories, notifications and chats use the same helper.
+
+## Sticky header
+
+The Mamagist title row and Home, Friends, Circles, Chat and Notifications tab row stay fixed at the top while Community content scrolls under them, in real Community and the demo fallback. Composer, stories and posts are not sticky.

@@ -224,3 +224,7 @@ Multi-chat design (like Claude and ChatGPT, but Mamagist's own look):
 
 - Feed, circle, saved, profile timeline and demo posts are white sections in light mode and black sections in dark mode, separated by one thick light gray band like Facebook. Post pictures stay edge to edge, with header, text and actions padded.
 - Community timestamps use one helper: under one minute is Just now, then rounded-down minutes, hours and days, then month and day in the current year, with year added for earlier years. The exact date and time stay in the time element title and aria label. It is used for posts, comments, replies, stories, notifications, chat list and chat messages.
+
+## Community sticky header (2026-12-26)
+
+- The Community title row and Home, Friends, Circles, Chat and Notifications tab row stay sticky at the top while the composer, stories and posts scroll under them, in real Community and the demo fallback. The header background is opaque white in light mode and black in dark mode, below overlays and sheets.

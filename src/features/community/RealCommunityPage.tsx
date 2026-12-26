@@ -678,7 +678,7 @@ export function RealCommunityPage({
         className="hidden"
         onChange={(event) => setCircleFile(event.target.files?.[0])}
       />
-      {!selectedPerson && <div className="px-4 pt-3">
+      {!selectedPerson && <div data-testid="community-sticky-header" className="sticky top-0 z-30 bg-white px-4 pt-3 dark:bg-black">
         <header className="flex items-center gap-1">
           <Heart className="h-6 w-6 shrink-0 text-[#7b1e2b]" aria-hidden />
           <h1 className="min-w-0 flex-1 truncate text-2xl font-black">Mamagist</h1>
@@ -703,12 +703,12 @@ export function RealCommunityPage({
             </button>
           ))}
         </nav>
-        {notice && (
-          <p role="status" className="mt-2 rounded-full bg-[#fff3ec] px-3 py-1.5 text-center text-xs font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
-            {notice}
-          </p>
-        )}
       </div>}
+      {!selectedPerson && notice && (
+        <p role="status" className="mx-4 mt-2 rounded-full bg-[#fff3ec] px-3 py-1.5 text-center text-xs font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">
+          {notice}
+        </p>
+      )}
 
       {selectedPerson && notice && <p role="status" className="mx-4 mt-3 rounded-full bg-[#fff3ec] px-3 py-2 text-center text-sm font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{notice}</p>}
       {selectedPerson && (

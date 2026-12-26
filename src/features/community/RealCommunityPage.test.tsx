@@ -205,6 +205,19 @@ describe("RealCommunityPage", () => {
     expect(screen.getByLabelText("1 unread notifications").className).toContain("bg-red-600");
   });
 
+  it("keeps the Community title and tab row sticky while content scrolls under it", () => {
+    render(<RealCommunityPage userId="me" data={data} reload={vi.fn(async () => undefined)} />);
+    const header = screen.getByTestId("community-sticky-header");
+    expect(header.className).toContain("sticky");
+    expect(header.className).toContain("top-0");
+    expect(header.className).toContain("z-30");
+    expect(header.className).toContain("bg-white");
+    expect(header.className).toContain("dark:bg-black");
+    expect(header.contains(screen.getByRole("heading", { name: "Mamagist" }))).toBe(true);
+    expect(header.contains(screen.getByRole("button", { name: "Notifications" }))).toBe(true);
+    expect(header.contains(screen.getByRole("button", { name: "Share with mothers..." }))).toBe(false);
+  });
+
   it("admin sees no shield or reports entry in Community", () => {
     render(<RealCommunityPage userId="me" data={{ ...data, isAdmin: true }} reload={vi.fn(async () => undefined)} />);
     expect(screen.queryByRole("button", { name: "Community reports" })).toBeNull();

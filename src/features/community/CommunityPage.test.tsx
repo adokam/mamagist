@@ -50,6 +50,19 @@ describe("CommunityPage demo fallback", () => {
     expect(screen.queryByText("Updates")).toBeNull();
   });
 
+  it("keeps the demo Community title and tab row sticky while content scrolls under it", async () => {
+    render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
+    const header = screen.getByTestId("community-sticky-header");
+    expect(header.className).toContain("sticky");
+    expect(header.className).toContain("top-0");
+    expect(header.className).toContain("z-30");
+    expect(header.className).toContain("bg-white");
+    expect(header.className).toContain("dark:bg-black");
+    expect(header.contains(screen.getByRole("button", { name: "Notifications" }))).toBe(true);
+    expect(header.contains(screen.getByRole("button", { name: "Share with mothers..." }))).toBe(false);
+  });
+
   it("shows mock friend requests and people you may know", async () => {
     render(<CommunityPage />);
     await screen.findByRole("heading", { name: "Mamagist" });

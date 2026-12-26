@@ -491,7 +491,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
         onChange={(event) => pickPicture("circle", event)}
       />
 
-      {!selectedDemoName && <div className="px-4 pt-3">
+      {!selectedDemoName && <div data-testid="community-sticky-header" className="sticky top-0 z-30 bg-white px-4 pt-3 dark:bg-black">
         <header className="flex items-center gap-2">
           <Heart className="h-6 w-6 shrink-0 text-[#7b1e2b]" strokeWidth={2.4} aria-hidden />
           <h1 className="min-w-0 flex-1 truncate text-2xl leading-none font-black tracking-tight">
@@ -529,14 +529,16 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
             </button>
           ))}
         </nav>
+      </div>}
 
+      {!selectedDemoName && (
         <p
           role="status"
-          className="mt-2 rounded-full bg-[#fff3ec] px-3 py-1.5 text-center text-xs font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
+          className="mx-4 mt-2 rounded-full bg-[#fff3ec] px-3 py-1.5 text-center text-xs font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
         >
           {notice}
         </p>
-      </div>}
+      )}
 
       {selectedDemoName && notice && <p role="status" className="mx-4 mt-3 rounded-full bg-[#fff3ec] px-3 py-2 text-center text-sm font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{notice}</p>}
       {selectedDemoName && (
