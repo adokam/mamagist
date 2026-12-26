@@ -22,10 +22,13 @@ const api = vi.hoisted(() => ({
       .join("")
       .toUpperCase(),
   ),
+  claimInviteAttribution: vi.fn(async () => "claimed"),
+  completeInviteAttribution: vi.fn(async () => null),
   checkUsernameAvailability: vi.fn(async (username: string) =>
     username === "maryamsule" ? "taken" : "available",
   ),
   joinCircle: vi.fn(async () => undefined),
+  removePeopleSuggestion: vi.fn(async () => undefined),
   joinCommunity: vi.fn(async () => undefined),
   leaveCircle: vi.fn(async () => undefined),
   loadCommunityReports: vi.fn(async () => [
@@ -379,8 +382,10 @@ describe("RealCommunityPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "More options for Blessing E. post" }));
     expect(screen.getByRole("button", { name: "Share post" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Hide this post" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Unfollow Blessing E." })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Unfollow Blessing E." }));
+    expect(screen.getAllByRole("button", { name: "Unfollow Blessing E." }).length).toBeGreaterThan(
+      0,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Unfollow Blessing E." })[0]);
     expect(api.setFollowing).toHaveBeenCalledWith("me", "blessing", false);
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toContain("You unfollowed Blessing E."),
@@ -498,7 +503,7 @@ describe("RealCommunityPage shared post card", () => {
       <RealCommunityPage userId="me" data={sharedData} reload={vi.fn(async () => undefined)} />,
     );
     expect(screen.getByText("This helped me")).toBeTruthy();
-    expect(screen.getByText("@blessinge")).toBeTruthy();
+    expect(screen.getAllByText("@blessinge").length).toBeGreaterThan(0);
     expect(screen.getByAltText("Original post picture")).toBeTruthy();
     expect(screen.getByText("Post unavailable")).toBeTruthy();
     expect(screen.queryByText(/Shared from/)).toBeNull();
@@ -805,7 +810,10 @@ describe("RealCommunityPage Circles", () => {
     render(
       <RealCommunityPage userId="me" data={circleData} reload={vi.fn(async () => undefined)} />,
     );
-    expect(screen.queryByText("Daily Help circle post.")).toBeNull();
+    expect(screen.getByText("Daily Help circle post.")).toBeTruthy();
+    expect(
+      screen.getAllByRole("button", { name: "Open Daily Help circle" }).length,
+    ).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Circles" }));
     expect(screen.getByRole("button", { name: "Your Circles" }).getAttribute("aria-current")).toBe(
       "page",

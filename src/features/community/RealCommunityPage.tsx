@@ -36,6 +36,8 @@ import {
   answerFriendRequest,
   blockUser,
   checkUsernameAvailability,
+  claimInviteAttribution,
+  completeInviteAttribution,
   createPost,
   createSharedPost,
   createStory,
@@ -44,11 +46,13 @@ import {
   editPost,
   hidePost,
   initialsFor,
+  joinCircle,
   joinCommunity,
   loadPublicProfile,
   markConversationRead,
   markNotificationsRead,
   removeFriendship,
+  removePeopleSuggestion,
   reportContent,
   sendFriendRequest,
   savePublicProfile,
@@ -67,9 +71,18 @@ import {
   type CommunityStory,
   type OwnPublicProfile,
   type Person,
+  type InviteCompletion,
   type PublicProfile,
 } from "./communityApi";
 import { RealCircles } from "./Circles";
+import {
+  clearPendingInvite,
+  homeFeedPosts,
+  rankPeopleYouMayKnow,
+  readPendingInvite,
+  type PeopleSuggestion,
+} from "./growth";
+import { InviteMotherButton } from "./InviteMother";
 import type { CommunityLocation, CommunityLocationPatch } from "./communityNavigation";
 import { CommentSheet } from "./CommentThread";
 import { NameWithBadge, VerifiedBadge } from "./Identity";
@@ -159,6 +172,7 @@ export function CommunityConsent({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pictureInput = useRef<HTMLInputElement>(null);
+  const [pendingInvite] = useState(() => readPendingInvite());
 
   useEffect(() => {
     if (!pictureFile) {
@@ -195,6 +209,16 @@ export function CommunityConsent({
           Choose your username to continue. Your posts, friends, chats, profile picture, bio and
           location will stay as they are unless you change them here.
         </p>
+      )}
+      {pendingInvite && !completing && (
+        <div className="mt-4 rounded-3xl border border-[#7b1e2b]/20 bg-white p-4 text-[15px] leading-relaxed dark:border-white/15 dark:bg-[#171717]">
+          <p className="font-extrabold">You came from an invite link.</p>
+          <p className="mt-1 text-black/65 dark:text-white/70">
+            After you join Community, we will show @{pendingInvite.username} so you can add her as a
+            friend{pendingInvite.circleSlug ? " and open her circle" : ""}. She will get a
+            notification that her friend joined.
+          </p>
+        </div>
       )}
       <div className="mt-4 rounded-3xl bg-[#fff3ec] p-4 text-[15px] leading-relaxed dark:bg-[#2b1116]">
         <p className="font-bold">Community is public to signed-in mothers who join.</p>
@@ -420,6 +444,13 @@ export function CommunityConsent({
           setBusy(true);
           setError("");
           try {
+            if (pendingInvite && !completing) {
+              const claim = await claimInviteAttribution(
+                pendingInvite.username,
+                pendingInvite.circleSlug,
+              ).catch(() => "not-ready");
+              if (["already-joined", "self", "invalid"].includes(claim)) clearPendingInvite();
+            }
             await joinCommunity(userId, {
               displayName: name.trim(),
               username: normalizeUsername(username),
@@ -500,6 +531,9 @@ export function RealCommunityPage({
   const [innerMenuPostId, setInnerMenuPostId] = useState<string>();
   const [chatDraft, setChatDraft] = useState("");
   const [peopleSearch, setPeopleSearch] = useState("");
+  const [locallyRemovedSuggestions, setLocallyRemovedSuggestions] = useState<string[]>([]);
+  const [inviteCompletion, setInviteCompletion] = useState<InviteCompletion | null>(null);
+  const inviteCheckedRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const postInput = useRef<HTMLInputElement>(null);
   const storyInput = useRef<HTMLInputElement>(null);
@@ -547,9 +581,11 @@ export function RealCommunityPage({
   const friends = data.friendships.filter((item) => item.status === "accepted");
   const hiddenPostIds = new Set(data.hiddenPostIds);
   const visiblePosts =
-    tab === "saved"
-      ? data.posts.filter((post) => post.savedByMe)
-      : data.posts.filter((post) => post.circleId === null && !hiddenPostIds.has(post.id));
+    tab === "saved" ? data.posts.filter((post) => post.savedByMe) : homeFeedPosts(data);
+  const suggestions = rankPeopleYouMayKnow(data, [
+    ...(data.removedSuggestionIds ?? []),
+    ...locallyRemovedSuggestions,
+  ]);
   const openConversation = data.conversations.find((item) => item.id === openConversationId);
   const selectedPerson = data.allPeople.find((person) => person.id === selectedPersonId);
   const selectedRelationship = data.friendships.find((item) => item.person.id === selectedPersonId);
@@ -722,6 +758,161 @@ export function RealCommunityPage({
     ];
   }
 
+  function openCircle(circleId: string) {
+    const circle = data.circles.find((item) => item.id === circleId);
+    if (!circle) return;
+    setTabState("circles");
+    setSelectedPersonIdState(undefined);
+    setSelectedProfile(undefined);
+    setOpenConversationIdState(undefined);
+    changeLocation({
+      tab: "circles",
+      circles: circle.joined ? "yours" : "discover",
+      circle: circle.slug,
+      circleTab: undefined,
+      person: undefined,
+      chat: undefined,
+    });
+  }
+
+  async function removeSuggestion(person: Person) {
+    setLocallyRemovedSuggestions((old) => [...new Set([...old, person.id])]);
+    try {
+      await removePeopleSuggestion(userId, person.id);
+      setNotice(`${person.name} removed from suggestions. She is not blocked.`);
+      await reload();
+    } catch {
+      setNotice(
+        `${person.name} removed for now. The database update is needed to keep her removed after refresh.`,
+      );
+    }
+  }
+
+  function suggestionActions(suggestion: PeopleSuggestion, compact = false) {
+    const person = suggestion.person;
+    const following = data.followingIds.includes(person.id);
+    return (
+      <>
+        <button
+          type="button"
+          aria-label={`Add friend ${person.name}`}
+          onClick={() =>
+            void act(
+              () => sendFriendRequest(userId, person.id),
+              `Friend request sent to ${person.name}.`,
+            )
+          }
+          className={`flex h-10 items-center gap-1.5 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white ${compact ? "w-full justify-center" : ""}`}
+        >
+          <UserPlus className="h-5 w-5" aria-hidden /> Add friend
+        </button>
+        <button
+          type="button"
+          aria-label={`${following ? "Unfollow" : "Follow"} ${person.name}`}
+          onClick={() =>
+            void act(
+              () => setFollowing(userId, person.id, !following),
+              following ? `You unfollowed ${person.name}.` : `You now follow ${person.name}.`,
+            )
+          }
+          className={`h-10 rounded-xl bg-black/5 px-3 text-sm font-extrabold dark:bg-white/10 ${compact ? "w-full" : ""}`}
+        >
+          {following ? "Following" : "Follow"}
+        </button>
+        <button
+          type="button"
+          aria-label={`Remove suggestion ${person.name}`}
+          title="Remove suggestion"
+          onClick={() => void removeSuggestion(person)}
+          className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-black/5 dark:bg-white/10 ${compact ? "absolute top-2 right-2" : ""}`}
+        >
+          <X className="h-5 w-5" aria-hidden />
+        </button>
+      </>
+    );
+  }
+
+  function peopleYouMayKnowSection(compact = false) {
+    const shown = compact ? suggestions.slice(0, 8) : suggestions;
+    return (
+      <section aria-label="People you may know" className={compact ? "px-4 pt-5" : ""}>
+        <div className="flex items-end justify-between gap-3">
+          <h2 className="text-[22px] leading-none font-black">People you may know</h2>
+          {compact && suggestions.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setTab("friends")}
+              className="text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]"
+            >
+              See all
+            </button>
+          )}
+        </div>
+        {shown.length ? (
+          compact ? (
+            <div className="-mx-4 mt-3 flex snap-x gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {shown.map((suggestion) => (
+                <article
+                  key={suggestion.person.id}
+                  className="relative w-[168px] shrink-0 rounded-3xl border border-black/10 bg-white p-3 text-center dark:border-white/15 dark:bg-[#111111]"
+                >
+                  <button
+                    type="button"
+                    aria-label={`Open ${suggestion.person.name} profile`}
+                    onClick={() => openProfile(suggestion.person)}
+                    className="w-full"
+                  >
+                    <span className="flex justify-center">
+                      <Avatar person={suggestion.person} size="h-16 w-16 text-lg" />
+                    </span>
+                    <span className="mt-2 block truncate text-[15px] font-extrabold">
+                      <NameWithBadge
+                        name={suggestion.person.name}
+                        isVerified={suggestion.person.isVerified}
+                      />
+                    </span>
+                    {suggestion.person.username && (
+                      <span className="block truncate text-[13px] font-bold text-black/55 dark:text-white/60">
+                        @{suggestion.person.username}
+                      </span>
+                    )}
+                    <span className="mt-1 block min-h-8 text-xs leading-snug text-black/55 dark:text-white/60">
+                      {suggestion.reason}
+                    </span>
+                  </button>
+                  <div className="mt-2 grid gap-2">{suggestionActions(suggestion, true)}</div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-3 space-y-3">
+              {shown.map((suggestion) => (
+                <PersonRow
+                  key={suggestion.person.id}
+                  person={suggestion.person}
+                  note={suggestion.reason}
+                  onOpen={openProfile}
+                >
+                  {suggestionActions(suggestion)}
+                </PersonRow>
+              ))}
+            </div>
+          )
+        ) : (
+          <div className="mt-3 rounded-3xl bg-[#fff3ec] p-4 dark:bg-[#2b1116]">
+            <p className="font-bold">No new people to show yet.</p>
+            <p className="mt-1 text-sm text-black/65 dark:text-white/70">
+              Invite one mother friend. When she joins, she can find you here.
+            </p>
+            <div className="mt-3">
+              <InviteMotherButton username={data.me.username} onNotice={setNotice} />
+            </div>
+          </div>
+        )}
+      </section>
+    );
+  }
+
   function openProfile(person: Person) {
     setMenuPostId(undefined);
     setSelectedPersonId(person.id);
@@ -874,6 +1065,23 @@ export function RealCommunityPage({
             <MoreHorizontal className="h-6 w-6" aria-hidden />
           </button>
         </div>
+        {post.circleId &&
+          (() => {
+            const circle = data.circles.find((item) => item.id === post.circleId);
+            return circle ? (
+              <div className="mt-1 px-4 pl-[68px]">
+                <button
+                  type="button"
+                  aria-label={`Open ${circle.name} circle`}
+                  onClick={() => openCircle(circle.id)}
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[#fff3ec] px-2.5 py-1 text-xs font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
+                >
+                  <UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span className="truncate">In {circle.name}</span>
+                </button>
+              </div>
+            ) : null;
+          })()}
         {menuPostId === post.id && (
           <div className="absolute top-12 right-4 z-20 w-56 overflow-hidden rounded-2xl border border-black/10 bg-white shadow-xl dark:border-white/15 dark:bg-[#171717]">
             <MenuButton
@@ -1399,6 +1607,95 @@ export function RealCommunityPage({
         </p>
       )}
 
+      {!selectedPerson && inviteCompletion && tab !== "circles" && (
+        <section
+          aria-label="Invite welcome"
+          className="mx-4 mt-3 rounded-3xl bg-[#fff3ec] p-4 dark:bg-[#2b1116]"
+        >
+          <div className="flex items-start gap-3">
+            <Avatar
+              person={{
+                id: inviteCompletion.inviterId ?? inviteCompletion.username,
+                name: inviteCompletion.displayName,
+                username: inviteCompletion.username,
+                isVerified: inviteCompletion.isVerified,
+                avatarUrl: inviteCompletion.avatarUrl,
+                initials: initialsFor(inviteCompletion.displayName),
+              }}
+              size="h-12 w-12 text-sm"
+            />
+            <div className="min-w-0 flex-1">
+              <h2 className="font-black">
+                <NameWithBadge
+                  name={inviteCompletion.displayName}
+                  isVerified={inviteCompletion.isVerified}
+                />{" "}
+                invited you
+              </h2>
+              <p className="mt-1 text-sm text-black/65 dark:text-white/70">
+                @{inviteCompletion.username}
+                {inviteCompletion.circleName
+                  ? ` · Join ${inviteCompletion.circleName} to meet mothers there.`
+                  : " · Add her as a friend to start."}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss invite welcome"
+              onClick={() => setInviteCompletion(null)}
+              className="grid h-9 w-9 place-items-center"
+            >
+              <X className="h-5 w-5" aria-hidden />
+            </button>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {inviteCompletion.inviterId &&
+              !data.friendships.some((item) => item.person.id === inviteCompletion.inviterId) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void act(
+                      () => sendFriendRequest(userId, inviteCompletion.inviterId!),
+                      `Friend request sent to ${inviteCompletion.displayName}.`,
+                    )
+                  }
+                  className="flex h-11 items-center gap-2 rounded-full bg-[#7b1e2b] px-4 text-sm font-extrabold text-white"
+                >
+                  <UserPlus className="h-5 w-5" aria-hidden /> Add friend
+                </button>
+              )}
+            {inviteCompletion.circleId &&
+              (() => {
+                const circle = data.circles.find((item) => item.id === inviteCompletion.circleId);
+                if (!circle) return null;
+                return circle.joined ? (
+                  <button
+                    type="button"
+                    onClick={() => openCircle(circle.id)}
+                    className="h-11 rounded-full bg-black/5 px-4 text-sm font-extrabold dark:bg-white/10"
+                  >
+                    Open {circle.name}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void act(async () => {
+                        await joinCircle(userId, circle.id);
+                      }, `You joined ${circle.name}.`).then((ok) => {
+                        if (ok) openCircle(circle.id);
+                      })
+                    }
+                    className="h-11 rounded-full bg-black/5 px-4 text-sm font-extrabold dark:bg-white/10"
+                  >
+                    Join {circle.name}
+                  </button>
+                );
+              })()}
+          </div>
+        </section>
+      )}
+
       {selectedPerson && notice && (
         <p
           role="status"
@@ -1890,13 +2187,51 @@ export function RealCommunityPage({
           {tab === "saved" && <h2 className="px-4 pt-4 text-2xl font-black">Saved posts</h2>}
           <div className={POST_LIST_CLASS}>
             {visiblePosts.length ? (
-              visiblePosts.map(postCard)
-            ) : (
+              <>
+                {visiblePosts.slice(0, 3).map(postCard)}
+                {tab === "home" && peopleYouMayKnowSection(true)}
+                {visiblePosts.slice(3).map(postCard)}
+              </>
+            ) : tab === "saved" ? (
               <p className="px-4 py-8 text-center font-bold text-black/55 dark:text-white/55">
-                {tab === "saved"
-                  ? "No saved posts yet. Use the three dots on a post to save it."
-                  : "No posts yet. Share the first one."}
+                No saved posts yet. Use the three dots on a post to save it.
               </p>
+            ) : (
+              <div className="px-4 py-8 text-center">
+                <h2 className="text-xl font-black">Your feed is quiet for now</h2>
+                <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-black/65 dark:text-white/70">
+                  Join a circle, add a mother friend, or invite one mother. Posts from circles you
+                  join will show here.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTabState("circles");
+                      changeLocation({
+                        tab: "circles",
+                        circles: "discover",
+                        circle: undefined,
+                        circleTab: undefined,
+                        person: undefined,
+                        chat: undefined,
+                      });
+                    }}
+                    className="h-11 rounded-full bg-[#7b1e2b] px-4 text-sm font-extrabold text-white"
+                  >
+                    Join a circle
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("friends")}
+                    className="h-11 rounded-full bg-black/5 px-4 text-sm font-extrabold dark:bg-white/10"
+                  >
+                    Add a friend
+                  </button>
+                  <InviteMotherButton username={data.me.username} onNotice={setNotice} />
+                </div>
+                {peopleYouMayKnowSection(true)}
+              </div>
             )}
           </div>
           {tab === "home" && incoming.length > 0 && (
@@ -1939,7 +2274,10 @@ export function RealCommunityPage({
 
       {!selectedPerson && tab === "friends" && (
         <section aria-label="Friends" className="px-4 pt-4">
-          <h2 className="text-2xl font-black">Friends</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-2xl font-black">Friends</h2>
+            <InviteMotherButton username={data.me.username} onNotice={setNotice} />
+          </div>
           <label className="mt-4 block">
             <span className="sr-only">Search mothers by name or username</span>
             <input
@@ -2015,29 +2353,7 @@ export function RealCommunityPage({
               <p className="font-bold text-black/55 dark:text-white/55">No friend requests.</p>
             )}
           </div>
-          <h3 className="mt-6 text-[22px] font-black">People you may know</h3>
-          <div className="mt-3 space-y-3">
-            {data.people.length ? (
-              data.people.map((person) => (
-                <PersonRow key={person.id} person={person} onOpen={openProfile}>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void act(
-                        () => sendFriendRequest(userId, person.id),
-                        `Friend request sent to ${person.name}.`,
-                      )
-                    }
-                    className="flex h-10 items-center gap-1.5 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white"
-                  >
-                    <UserPlus className="h-5 w-5" aria-hidden /> Add
-                  </button>
-                </PersonRow>
-              ))
-            ) : (
-              <p className="font-bold text-black/55 dark:text-white/55">No new people to show.</p>
-            )}
-          </div>
+          <div className="mt-6">{peopleYouMayKnowSection()}</div>
           <h3 className="mt-6 text-[22px] font-black">Your friends</h3>
           <div className="mt-3 space-y-3">
             {friends.map((item) => (

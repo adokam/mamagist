@@ -21,8 +21,10 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { validateCircleName } from "./communityApi";
+import { INITIAL_DEMO_CIRCLES, type DemoCircle } from "./demoCirclesData";
 import type { CommunityLocation, CommunityLocationPatch } from "./communityNavigation";
 import { NameWithBadge } from "./Identity";
+import { InviteMotherButton } from "./InviteMother";
 import { useCommunityBackClose } from "./PostMedia";
 import { FacebookTimestamp, POST_LIST_CLASS, POST_SECTION_CLASS } from "./timestamp";
 
@@ -40,58 +42,6 @@ export type DemoCirclePost = {
   sharedOriginal?: DemoCirclePost | null;
   sharedOriginalUnavailable?: boolean;
 };
-
-type DemoCircle = {
-  id: string;
-  name: string;
-  detail: string;
-  memberCount: number;
-  joined: boolean;
-  pinned: boolean;
-  notifications: boolean;
-  newPosts: number;
-  admin: boolean;
-  seeded: boolean;
-};
-
-const INITIAL_DEMO_CIRCLES: DemoCircle[] = [
-  {
-    id: "daily-help",
-    name: "Daily Help",
-    detail: "Questions and practical daily help",
-    memberCount: 96,
-    joined: true,
-    pinned: false,
-    notifications: true,
-    newPosts: 2,
-    admin: false,
-    seeded: true,
-  },
-  {
-    id: "mother-support",
-    name: "Mother Support",
-    detail: "Help and encouragement from mothers",
-    memberCount: 128,
-    joined: false,
-    pinned: false,
-    notifications: true,
-    newPosts: 0,
-    admin: false,
-    seeded: true,
-  },
-  {
-    id: "ask-mothers",
-    name: "Ask Mothers",
-    detail: "Ask mothers and share what worked for you",
-    memberCount: 74,
-    joined: false,
-    pinned: false,
-    notifications: true,
-    newPosts: 0,
-    admin: false,
-    seeded: true,
-  },
-];
 
 const DEMO_MEMBERS = [
   { name: "Chiamaka O.", username: "chiamakao", initials: "CO" },
@@ -160,6 +110,9 @@ function DemoSheet({
 }
 
 export function DemoCircles({
+  circles: controlledCircles,
+  onCirclesChange,
+  demoUsername,
   posts,
   demoName,
   demoInitials,
@@ -177,6 +130,9 @@ export function DemoCircles({
   onLocationChange,
   onBackToCommunity,
 }: {
+  circles?: DemoCircle[];
+  onCirclesChange?: (circles: DemoCircle[]) => void;
+  demoUsername?: string;
   posts: DemoCirclePost[];
   demoName: string;
   demoInitials: string;
@@ -194,7 +150,13 @@ export function DemoCircles({
   onLocationChange?: (patch: CommunityLocationPatch, replace?: boolean) => void;
   onBackToCommunity: () => void;
 }) {
-  const [circles, setCircles] = useState(INITIAL_DEMO_CIRCLES);
+  const [localCircles, setLocalCircles] = useState(INITIAL_DEMO_CIRCLES);
+  const circles = controlledCircles ?? localCircles;
+  function setCircles(next: DemoCircle[] | ((old: DemoCircle[]) => DemoCircle[])) {
+    const value = typeof next === "function" ? next(circles) : next;
+    if (onCirclesChange) onCirclesChange(value);
+    else setLocalCircles(value);
+  }
   const [subtab, setSubtabState] = useState<"yours" | "posts" | "discover">(
     location?.circles ?? "yours",
   );
@@ -870,6 +832,17 @@ export function DemoCircles({
             title="Invite friends"
             onClose={() => setInviteOpen(false)}
           >
+            <div className="mb-3">
+              <InviteMotherButton
+                demo
+                username={demoUsername}
+                circleSlug={selected.id}
+                circleName={selected.name}
+                label={`Invite a mother to ${selected.name}`}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#7b1e2b] px-4 text-sm font-extrabold text-white"
+                onNotice={onNotice}
+              />
+            </div>
             {DEMO_MEMBERS.map((friend) => (
               <div
                 key={friend.username}

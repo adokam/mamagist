@@ -197,7 +197,9 @@ describe("CommunityPage tabs", () => {
     render(<CommunityPage />);
     await joinDemoCommunity();
     await screen.findByRole("heading", { name: "Mamagist" });
-    fireEvent.click(screen.getByRole("button", { name: "More options for Chiamaka O. post" }));
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "More options for Chiamaka O. post" })[0],
+    );
     expect(screen.getByRole("button", { name: "Save post" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Share post" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Hide this post" })).toBeTruthy();
@@ -236,9 +238,13 @@ describe("CommunityPage tabs", () => {
     render(<CommunityPage />);
     await joinDemoCommunity();
     await screen.findByRole("heading", { name: "Mamagist" });
-    fireEvent.click(screen.getByRole("button", { name: "More options for Aisha Bello post" }));
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "More options for Aisha Bello post" })[1],
+    );
     fireEvent.click(screen.getByRole("button", { name: "Follow Aisha Bello" }));
-    fireEvent.click(screen.getByRole("button", { name: "More options for Aisha Bello post" }));
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "More options for Aisha Bello post" })[1],
+    );
     expect(screen.getByRole("button", { name: "Unfollow Aisha Bello" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Hide this post" }));
     expect(screen.queryByText(/My check-up went well/)).toBeNull();

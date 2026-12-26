@@ -48,7 +48,9 @@ import {
   type CommunityPost,
   type Person,
 } from "./communityApi";
+import { inviteUrl } from "./growth";
 import { NameWithBadge } from "./Identity";
+import { InviteMotherButton } from "./InviteMother";
 import type { CommunityLocation, CommunityLocationPatch } from "./communityNavigation";
 import { useCommunityBackClose } from "./PostMedia";
 import { POST_LIST_CLASS } from "./timestamp";
@@ -419,9 +421,15 @@ export function RealCircles({
     const text = `${circle.name} on Mamagist Community\n\n${circle.description}`.trim();
     try {
       if (navigator.share) {
-        await navigator.share({ title: circle.name, text, url: window.location.href });
+        await navigator.share({
+          title: circle.name,
+          text,
+          url: data.me.username ? inviteUrl(data.me.username, circle.slug) : window.location.href,
+        });
       } else {
-        await navigator.clipboard.writeText(`${text}\n${window.location.href}`);
+        await navigator.clipboard.writeText(
+          `${text}\n${data.me.username ? inviteUrl(data.me.username, circle.slug) : window.location.href}`,
+        );
       }
       setNotice("Circle is ready to share outside Mamagist.");
       setShareOpen(false);
@@ -1030,8 +1038,18 @@ export function RealCircles({
         {inviteOpen && (
           <Sheet label="Invite friends" title="Invite friends" onClose={() => setInviteOpen(false)}>
             <p className="text-sm font-semibold text-black/60 dark:text-white/65">
-              Invite a friend to {circle.name} through your friend chat.
+              Invite a mother to {circle.name} with your link, or invite a friend through chat.
             </p>
+            <div className="mt-3">
+              <InviteMotherButton
+                username={data.me.username}
+                circleSlug={circle.slug}
+                circleName={circle.name}
+                label={`Invite a mother to ${circle.name}`}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#7b1e2b] px-4 text-sm font-extrabold text-white"
+                onNotice={setNotice}
+              />
+            </div>
             <div className="mt-2 divide-y divide-black/10 dark:divide-white/15">
               {inviteFriends.map((friend) => (
                 <div key={friend.id} className="flex items-center gap-3 py-3">
@@ -1060,7 +1078,7 @@ export function RealCircles({
             </div>
             {!inviteFriends.length && (
               <p className="py-4 font-bold text-black/55 dark:text-white/55">
-                No friend to invite here yet. You can share the circle outside Mamagist.
+                No friend to invite in chat yet. Use your invite link above.
               </p>
             )}
             <button
@@ -1083,6 +1101,10 @@ export function RealCircles({
               Circle post notifications for {circle.name} are{" "}
               <strong>{circle.notificationsEnabled === false ? "off" : "on"}</strong>.
             </p>
+            <p className="mt-2 text-sm leading-relaxed text-black/60 dark:text-white/65">
+              When notifications are off, this is a quiet circle. Its posts leave your Community
+              Home feed, but you can still open the circle and Circles Posts yourself.
+            </p>
             <button
               type="button"
               disabled={busy}
@@ -1091,8 +1113,8 @@ export function RealCircles({
                 void act(
                   () => setCircleNotifications(circle.id, circle.notificationsEnabled === false),
                   circle.notificationsEnabled === false
-                    ? "Circle notifications are on."
-                    : "Circle notifications are off.",
+                    ? "Circle notifications are on. Circle posts can show in Home feed."
+                    : "Quiet circle on. Its posts left Home feed.",
                 ).then((ok) => ok && setNotificationsOpen(false))
               }
               className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#7b1e2b] font-extrabold text-white disabled:opacity-40"

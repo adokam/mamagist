@@ -95,6 +95,7 @@ import {
   type CommunityPhoto,
 } from "@/features/community/SocialProfile";
 import { NameWithBadge } from "@/features/community/Identity";
+import { InviteMotherButton } from "@/features/community/InviteMother";
 import { FacebookTimestamp, POST_SECTION_CLASS } from "@/features/community/timestamp";
 import { UsernameField, type UsernameAvailability } from "@/features/community/UsernameField";
 import {
@@ -947,6 +948,13 @@ export function ProfilePage() {
                   setView("preview");
                 }}
               />
+              <div className="py-3">
+                <InviteMotherButton
+                  username={publicData?.username}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#7b1e2b] px-4 text-sm font-extrabold text-white"
+                  onNotice={setNotice}
+                />
+              </div>
               <ProfileMenuRow
                 icon={<Bookmark className="h-5 w-5" aria-hidden />}
                 label="Saved posts"

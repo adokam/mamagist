@@ -26,6 +26,7 @@ import { Route as TabsHomeRouteImport } from './routes/_tabs.home'
 import { Route as TabsPregnancyDateRouteImport } from './routes/_tabs.pregnancy-date'
 import { Route as TabsProfileRouteImport } from './routes/_tabs.profile'
 import { Route as TabsSettingsRouteImport } from './routes/_tabs.settings'
+import { Route as InviteUsernameRouteImport } from './routes/invite.$username'
 import { Route as SignupDetailsRouteImport } from './routes/signup_.details'
 import { Route as SignupPeriodRouteImport } from './routes/signup_.period'
 import { Route as TabsDebbyIndexRouteImport } from './routes/_tabs.debby.index'
@@ -116,6 +117,11 @@ const TabsSettingsRoute = TabsSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => TabsRoute,
 } as any)
+const InviteUsernameRoute = InviteUsernameRouteImport.update({
+  id: '/invite/$username',
+  path: '/invite/$username',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignupDetailsRoute = SignupDetailsRouteImport.update({
   id: '/signup_/details',
   path: '/signup/details',
@@ -159,6 +165,7 @@ export interface FileRoutesByFullPath {
   '/pregnancy-date': typeof TabsPregnancyDateRoute
   '/profile': typeof TabsProfileRoute
   '/settings': typeof TabsSettingsRoute
+  '/invite/$username': typeof InviteUsernameRoute
   '/signup/details': typeof SignupDetailsRoute
   '/signup/period': typeof SignupPeriodRoute
   '/debby/$chatId': typeof TabsDebbyChatIdRoute
@@ -181,6 +188,7 @@ export interface FileRoutesByTo {
   '/pregnancy-date': typeof TabsPregnancyDateRoute
   '/profile': typeof TabsProfileRoute
   '/settings': typeof TabsSettingsRoute
+  '/invite/$username': typeof InviteUsernameRoute
   '/signup/details': typeof SignupDetailsRoute
   '/signup/period': typeof SignupPeriodRoute
   '/debby/$chatId': typeof TabsDebbyChatIdRoute
@@ -206,6 +214,7 @@ export interface FileRoutesById {
   '/_tabs/pregnancy-date': typeof TabsPregnancyDateRoute
   '/_tabs/profile': typeof TabsProfileRoute
   '/_tabs/settings': typeof TabsSettingsRoute
+  '/invite/$username': typeof InviteUsernameRoute
   '/signup_/details': typeof SignupDetailsRoute
   '/signup_/period': typeof SignupPeriodRoute
   '/_tabs/debby/$chatId': typeof TabsDebbyChatIdRoute
@@ -231,6 +240,7 @@ export interface FileRouteTypes {
     | '/pregnancy-date'
     | '/profile'
     | '/settings'
+    | '/invite/$username'
     | '/signup/details'
     | '/signup/period'
     | '/debby/$chatId'
@@ -253,6 +263,7 @@ export interface FileRouteTypes {
     | '/pregnancy-date'
     | '/profile'
     | '/settings'
+    | '/invite/$username'
     | '/signup/details'
     | '/signup/period'
     | '/debby/$chatId'
@@ -277,6 +288,7 @@ export interface FileRouteTypes {
     | '/_tabs/pregnancy-date'
     | '/_tabs/profile'
     | '/_tabs/settings'
+    | '/invite/$username'
     | '/signup_/details'
     | '/signup_/period'
     | '/_tabs/debby/$chatId'
@@ -295,6 +307,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
   TermsRoute: typeof TermsRoute
+  InviteUsernameRoute: typeof InviteUsernameRoute
   SignupDetailsRoute: typeof SignupDetailsRoute
   SignupPeriodRoute: typeof SignupPeriodRoute
 }
@@ -420,6 +433,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TabsSettingsRouteImport
       parentRoute: typeof TabsRoute
     }
+    '/invite/$username': {
+      id: '/invite/$username'
+      path: '/invite/$username'
+      fullPath: '/invite/$username'
+      preLoaderRoute: typeof InviteUsernameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/signup_/details': {
       id: '/signup_/details'
       path: '/signup/details'
@@ -507,6 +527,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
   TermsRoute: TermsRoute,
+  InviteUsernameRoute: InviteUsernameRoute,
   SignupDetailsRoute: SignupDetailsRoute,
   SignupPeriodRoute: SignupPeriodRoute,
 }

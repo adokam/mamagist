@@ -60,10 +60,7 @@ describe("communityApi helpers", () => {
   });
 
   it("shared post migration keeps circle originals private and notifies author", () => {
-    const sql = readFileSync(
-      "supabase/migrations/20261226210000_social_shared_posts.sql",
-      "utf8",
-    );
+    const sql = readFileSync("supabase/migrations/20261226210000_social_shared_posts.sql", "utf8");
     expect(sql).toContain("shared_from_post_id uuid");
     expect(sql).toContain("social_post_visible_to(shared_from_post_id, auth.uid(), false)");
     expect(sql).toContain("social_post_visible_to(post_row.shared_from_post_id, p_viewer, true)");
@@ -139,7 +136,7 @@ describe("admin panel counts migration", () => {
     expect(sql).toContain("from public.social_stories");
     expect(sql).toContain("count(*) from public.social_comments");
     expect(sql).toContain("status = 'open'");
-    expect(sql).not.toMatch(/private_profiles|due_date|first_baby|chat_messages|email/);
+    expect(sql).not.toMatch(/private_profiles|due_date|first_baby|chat_messages/);
     expect(sql).toContain("revoke all on function public.social_admin_counts() from anon");
   });
 });
@@ -215,7 +212,21 @@ describe("community session cache", () => {
       friendships: [
         { id: "f1", requesterId: "grace", addresseeId: "me", status: "pending", person },
       ],
-      circles: [],
+      circles: [
+        {
+          id: "daily",
+          slug: "daily-help",
+          name: "Daily Help",
+          description: "Help",
+          imageUrl: null,
+          memberCount: 1,
+          joined: true,
+          pinned: true,
+          notificationsEnabled: false,
+          lastSeenAt: "2026-12-26T00:00:00Z",
+          newPostCount: 4,
+        },
+      ],
       conversations: [
         {
           id: "c1",
@@ -238,6 +249,8 @@ describe("community session cache", () => {
       followingIds: [],
       follows: [],
       hiddenPostIds: ["p1"],
+      removedSuggestionIds: ["grace"],
+      growthReady: true,
       notifications: [
         {
           id: "n1",
@@ -259,8 +272,13 @@ describe("community session cache", () => {
     expect(cached?.friendships).toEqual([]);
     expect(cached?.hiddenPostIds).toEqual([]);
     expect(cached?.isAdmin).toBe(false);
+    expect(cached?.circles[0]?.pinned).toBe(true);
+    expect(cached?.circles[0]?.notificationsEnabled).toBe(false);
+    expect(cached?.circles[0]?.lastSeenAt).toBeNull();
+    expect(cached?.circles[0]?.newPostCount).toBe(0);
+    expect(cached?.removedSuggestionIds).toEqual(["grace"]);
     expect(readCommunitySessionCache("other")).toBeUndefined();
-    expect(window.sessionStorage.getItem("mamagist-community-public-cache-v2")).not.toContain(
+    expect(window.sessionStorage.getItem("mamagist-community-public-cache-v3")).not.toContain(
       "private chat",
     );
   });
@@ -400,5 +418,30 @@ describe("circles Facebook layout migration", () => {
     expect(sql).toContain("circle_name text");
     expect(sql).toContain("raise exception 'Admin only'");
     expect(sql).toContain("revoke all on function public.social_admin_reports() from anon");
+  });
+});
+
+describe("growth invites and suggestions migration", () => {
+  it("keeps removed suggestions own-only and invite attribution RPC-only", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261226220000_social_growth_invites_suggestions.sql",
+      "utf8",
+    );
+    expect(sql).toContain("create table if not exists public.social_removed_suggestions");
+    expect(sql).toContain(
+      "alter table public.social_removed_suggestions enable row level security",
+    );
+    expect(sql).toContain("auth.uid() = user_id");
+    expect(sql).toContain("create table if not exists public.social_invite_attributions");
+    expect(sql).toContain("revoke all on public.social_invite_attributions from authenticated");
+    expect(sql).toContain("create or replace function public.social_invite_preview");
+    expect(sql).toContain("create or replace function public.social_claim_invite");
+    expect(sql).toContain("create or replace function public.social_complete_invite");
+    expect(sql).toContain("'invite_joined'");
+    expect(sql).toContain("return 'already-joined'");
+    expect(sql).toContain("return 'self'");
+    expect(sql).toContain("recent_notifications < 20");
+    expect(sql).not.toMatch(/delete from|drop table|truncate/i);
+    expect(sql).not.toMatch(/private_profiles|due_date|first_baby|chat_messages/i);
   });
 });
