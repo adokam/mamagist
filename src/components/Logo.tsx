@@ -1,22 +1,46 @@
 import { cn } from "@/lib/utils";
 
-function HeartMark({ className }: { className?: string }) {
+// Official Mamagist mark: mother holding her baby inside a white heart on
+// wine, with small dots. Same shapes as public/icon.svg, which is the
+// source for the app icon and favicon. Shapes use currentColor so the
+// onPrimary variant inverts cleanly on the wine hero.
+function MotherBabyMark({ className }: { className?: string }) {
   return (
     <div
       aria-hidden
       className={cn(
-        "grid h-14 w-14 shrink-0 place-items-center rounded-[16px] bg-primary text-primary-contrast",
+        "grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-[16px] bg-primary text-primary-contrast",
         className,
       )}
     >
-      <svg width="32" height="32" viewBox="0 0 512 512" fill="currentColor">
-        <path d="M256 400 C 200 340 130 280 130 205 C 130 155 170 125 210 125 C 235 125 252 140 256 155 C 260 140 277 125 302 125 C 342 125 382 155 382 205 C 382 280 312 340 256 400 Z" />
+      <svg viewBox="48 48 416 416" fill="currentColor" className="h-full w-full">
+        <circle cx="404" cy="96" r="11" />
+        <circle cx="436" cy="134" r="7" />
+        <circle cx="84" cy="404" r="8" />
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="34"
+          strokeLinejoin="round"
+          d="M256 420 C 184 354 104 290 104 202 C 104 142 148 106 196 106 C 228 106 250 126 256 148 C 262 126 284 106 316 106 C 364 106 408 142 408 202 C 408 290 328 354 256 420 Z"
+        />
+        <circle cx="212" cy="192" r="32" />
+        <path d="M188 224 C 172 236 162 262 164 292 C 166 326 184 352 210 366 L 244 344 C 212 320 202 274 222 236 C 210 226 198 222 188 224 Z" />
+        <circle cx="316" cy="226" r="26" />
+        <ellipse cx="292" cy="282" rx="48" ry="27" transform="rotate(-22 292 282)" />
+        <path
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="22"
+          strokeLinecap="round"
+          d="M228 344 C 266 368 314 364 340 334"
+        />
       </svg>
     </div>
   );
 }
 
-/** Mamagist logo mark: a rounded primary square with a white heart. */
+/** Mamagist logo mark: mother and baby inside a heart on a wine square. */
 export function LogoMark({
   onPrimary = false,
   className,
@@ -25,7 +49,7 @@ export function LogoMark({
   className?: string;
 }) {
   return (
-    <HeartMark
+    <MotherBabyMark
       className={cn(
         onPrimary ? "bg-primary-contrast text-primary" : undefined,
         className,

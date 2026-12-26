@@ -11,12 +11,19 @@ import { ICON_OUTPUTS } from "../../../scripts/build-icons.mjs";
 const readText = (rel: string) => readFile(path.join(process.cwd(), rel), "utf-8");
 
 describe("app icons", () => {
-  it("icon.svg is the wine square with a white heart, like Logo.tsx", async () => {
+  it("icon.svg is the official mother and baby heart mark, like Logo.tsx", async () => {
     const svg = await readText("public/icon.svg");
     expect(svg).toContain('fill="#7B1E2B"');
-    expect(svg).toContain('fill="#FFFFFF"');
-    // Same heart path as the mark in src/components/Logo.tsx.
-    expect(svg).toContain("M256 400 C 200 340 130 280 130 205");
+    expect(svg).toContain('stroke="#FFFFFF"');
+    // White heart outline, mother head and baby head, same shapes as the
+    // mark in src/components/Logo.tsx.
+    expect(svg).toContain("M256 420 C 184 354 104 290 104 202");
+    expect(svg).toContain('<circle cx="212" cy="192" r="32" fill="#FFFFFF"/>');
+    expect(svg).toContain('<circle cx="316" cy="226" r="26" fill="#FFFFFF"/>');
+    const logo = await readText("src/components/Logo.tsx");
+    expect(logo).toContain("M256 420 C 184 354 104 290 104 202");
+    expect(logo).toContain('cx="212" cy="192"');
+    expect(logo).toContain('cx="316" cy="226"');
   });
 
   it("the build script makes exactly the expected icons", () => {

@@ -4,7 +4,7 @@
  * no chat messages, dates, names or health data, and no Supabase auth or
  * debby-chat requests are ever cached or intercepted for storage.
  */
-const CACHE = "mamagist-shell-v3";
+const CACHE = "mamagist-shell-v4";
 const SHELL = ["/offline.html", "/icon-192.png", "/favicon.png"];
 
 self.addEventListener("install", (event) => {

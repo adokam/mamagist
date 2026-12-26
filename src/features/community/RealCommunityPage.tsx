@@ -29,6 +29,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
+import { LogoMark } from "@/components/Logo";
+
 import {
   addComment,
   answerFriendRequest,
@@ -680,7 +682,7 @@ export function RealCommunityPage({
       />
       {!selectedPerson && <div data-testid="community-sticky-header" className="sticky top-0 z-30 bg-white px-4 pt-3 dark:bg-black">
         <header className="flex items-center gap-1">
-          <Heart className="h-6 w-6 shrink-0 text-[#7b1e2b]" aria-hidden />
+          <LogoMark className="h-8 w-8 rounded-[9px]" />
           <h1 className="min-w-0 flex-1 truncate text-2xl font-black">Mamagist</h1>
         </header>
         <nav aria-label="Community" className="mt-2 grid grid-cols-5 border-b border-black/10 dark:border-white/15">
