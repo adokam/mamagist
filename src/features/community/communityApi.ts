@@ -40,13 +40,17 @@ export type CommunityPost = {
   kind?: "post" | "life_event" | "profile_picture" | "cover_photo";
   lifeEvent?: string | null;
 };
+export type CommentReaction = "like" | "love" | "haha" | "care" | "sad" | "angry";
 export type CommunityComment = {
   id: string;
   postId: string;
   userId: string;
+  parentCommentId?: string | null;
   body: string;
   createdAt: string;
   author: Person;
+  reactionCounts?: Partial<Record<CommentReaction, number>>;
+  myReaction?: CommentReaction | null;
 };
 export type CommunityStory = {
   id: string;
@@ -231,6 +235,31 @@ async function rows(table: string, query: (q: ReturnType<typeof db.from>) => unk
   const result = (await query(db.from(table))) as { data: Row[] | null; error: unknown };
   if (result.error) throw result.error;
   return result.data ?? [];
+}
+
+async function optionalRows(table: string, query: (q: ReturnType<typeof db.from>) => unknown) {
+  try {
+    return await rows(table, query);
+  } catch (error) {
+    if (isMissingBackendError(error)) return [];
+    throw error;
+  }
+}
+
+async function loadCommentRows(): Promise<Row[]> {
+  try {
+    return await rows("social_comments", (q) =>
+      q
+        .select("id, post_id, user_id, parent_comment_id, body, created_at")
+        .order("created_at", { ascending: true })
+        .limit(1000),
+    );
+  } catch (error) {
+    if (!isMissingBackendError(error)) throw error;
+    return rows("social_comments", (q) =>
+      q.select("id, post_id, user_id, body, created_at").order("created_at", { ascending: true }).limit(500),
+    );
+  }
 }
 
 function publicProfileFromRow(row: Row): PublicProfile {
@@ -432,6 +461,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       followRows,
       hiddenRows,
       commentRows,
+      commentReactionRows,
       storyRows,
       friendshipRows,
       circleRows,
@@ -451,8 +481,9 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       rows("social_saved_posts", (q) => q.select("post_id").eq("user_id", userId)),
       rows("social_follows", (q) => q.select("follower_id, following_id").limit(2000)),
       rows("social_hidden_posts", (q) => q.select("post_id").eq("user_id", userId)),
-      rows("social_comments", (q) =>
-        q.select("id, post_id, user_id, body, created_at").order("created_at", { ascending: true }).limit(500),
+      loadCommentRows(),
+      optionalRows("social_comment_reactions", (q) =>
+        q.select("comment_id, user_id, reaction").limit(5000),
       ),
       rows("social_stories", (q) =>
         q
@@ -490,16 +521,32 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
     );
     const person = (id: string) =>
       peopleById.get(id) ?? personFromProfile(undefined, id);
+    const reactionCountsByComment = new Map<string, Partial<Record<CommentReaction, number>>>();
+    const myReactionByComment = new Map<string, CommentReaction>();
+    for (const row of commentReactionRows) {
+      if (blocked.has(text(row.user_id))) continue;
+      const reaction = text(row.reaction) as CommentReaction;
+      if (!["like", "love", "haha", "care", "sad", "angry"].includes(reaction)) continue;
+      const commentId = text(row.comment_id);
+      const counts = reactionCountsByComment.get(commentId) ?? {};
+      counts[reaction] = (counts[reaction] ?? 0) + 1;
+      reactionCountsByComment.set(commentId, counts);
+      if (text(row.user_id) === userId) myReactionByComment.set(commentId, reaction);
+    }
     const commentsByPost = new Map<string, CommunityComment[]>();
     for (const row of commentRows) {
       if (blocked.has(text(row.user_id))) continue;
+      const id = text(row.id);
       const comment: CommunityComment = {
-        id: text(row.id),
+        id,
         postId: text(row.post_id),
         userId: text(row.user_id),
+        parentCommentId: nullableText(row.parent_comment_id),
         body: text(row.body),
         createdAt: text(row.created_at),
         author: person(text(row.user_id)),
+        reactionCounts: reactionCountsByComment.get(id) ?? {},
+        myReaction: myReactionByComment.get(id) ?? null,
       };
       commentsByPost.set(comment.postId, [...(commentsByPost.get(comment.postId) ?? []), comment]);
     }
@@ -670,8 +717,50 @@ export async function createPost(
   await must(db.from("social_posts").insert({ user_id: userId, body: body.trim(), image_url: imageUrl, circle_id: circleId }));
 }
 export const deletePost = (postId: string) => must(db.from("social_posts").delete().eq("id", postId));
-export const addComment = (userId: string, postId: string, body: string) =>
-  must(db.from("social_comments").insert({ user_id: userId, post_id: postId, body: body.trim() }));
+export async function addComment(
+  userId: string,
+  postId: string,
+  body: string,
+  parentCommentId: string | null = null,
+) {
+  const { error } = await db.from("social_comments").insert({
+    user_id: userId,
+    post_id: postId,
+    parent_comment_id: parentCommentId,
+    body: body.trim(),
+  });
+  if (!error) return;
+  if (!isMissingBackendError(error)) throw error;
+  if (parentCommentId) {
+    throw new Error("Comment replies need the new Community database update first.");
+  }
+  await must(db.from("social_comments").insert({ user_id: userId, post_id: postId, body: body.trim() }));
+}
+export const deleteComment = (commentId: string) =>
+  must(db.from("social_comments").delete().eq("id", commentId));
+export async function setCommentReaction(
+  userId: string,
+  commentId: string,
+  reaction: CommentReaction | null,
+) {
+  const result = reaction
+    ? await db
+        .from("social_comment_reactions")
+        .upsert(
+          { comment_id: commentId, user_id: userId, reaction },
+          { onConflict: "comment_id,user_id" },
+        )
+    : await db
+        .from("social_comment_reactions")
+        .delete()
+        .eq("comment_id", commentId)
+        .eq("user_id", userId);
+  if (!result.error) return;
+  if (isMissingBackendError(result.error)) {
+    throw new Error("Comment reactions need the new Community database update first.");
+  }
+  throw result.error;
+}
 export const setLike = (userId: string, postId: string, liked: boolean) =>
   liked
     ? must(db.from("social_likes").insert({ user_id: userId, post_id: postId }))

@@ -36,6 +36,7 @@ import {
   createCircle,
   createPost,
   createStory,
+  deleteComment,
   deletePost,
   editPost,
   hidePost,
@@ -51,6 +52,7 @@ import {
   sendFriendRequest,
   savePublicProfile,
   sendMessage,
+  setCommentReaction,
   setFollowing,
   setLike,
   setSavedPost,
@@ -59,6 +61,7 @@ import {
   startConversation,
   unhidePost,
   uploadCommunityPicture,
+  type CommunityComment,
   type CommunityData,
   type CommunityPost,
   type CommunityStory,
@@ -66,6 +69,7 @@ import {
   type Person,
   type PublicProfile,
 } from "./communityApi";
+import { CommentSheet } from "./CommentThread";
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
 import { buildPhotoAlbums, SocialProfile, type CommunityPhoto } from "./SocialProfile";
 import {
@@ -194,8 +198,7 @@ export function RealCommunityPage({
   const [composerFile, setComposerFile] = useState<File>();
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [selectedCircleId, setSelectedCircleId] = useState<string | null>(null);
-  const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
-  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [commentPostId, setCommentPostId] = useState<string>();
   const [menuPostId, setMenuPostId] = useState<string>();
   const [viewerPostId, setViewerPostId] = useState<string>();
   const [storyIndex, setStoryIndex] = useState<number>();
@@ -256,6 +259,7 @@ export function RealCommunityPage({
       })
     : [];
   const viewerPost = data.posts.find((post) => post.id === viewerPostId);
+  const commentPost = data.posts.find((post) => post.id === commentPostId);
   const shareTarget = data.posts.find((post) => post.id === sharePostId);
   const ownStories = data.stories.filter((story) => story.userId === userId);
   const otherStories = data.stories.filter((story) => story.userId !== userId);
@@ -628,7 +632,7 @@ export function RealCommunityPage({
           </button>
           <button
             type="button"
-            onClick={() => setOpenComments((old) => ({ ...old, [post.id]: !old[post.id] }))}
+            onClick={() => setCommentPostId(post.id)}
             className="flex min-h-10 items-center justify-center gap-1.5"
           >
             <MessageCircle className="h-5 w-5" aria-hidden /> {post.comments.length} Comment
@@ -642,54 +646,6 @@ export function RealCommunityPage({
             <Share2 className="h-5 w-5" aria-hidden /> Share
           </button>
         </div>
-        {openComments[post.id] && (
-          <div className="mt-2 space-y-3 border-t border-black/10 pt-3 dark:border-white/15">
-            {post.comments.map((comment) => (
-              <div key={comment.id} className="flex gap-2.5">
-                <button
-                  type="button"
-                  aria-label={`Open ${comment.author.name} profile`}
-                  onClick={() => openProfile(comment.author)}
-                >
-                  <Avatar person={comment.author} size="h-8 w-8 text-[10px]" />
-                </button>
-                <div className="min-w-0 rounded-2xl bg-[#fff3ec] px-3 py-2 dark:bg-[#1c1c1e]">
-                  <button
-                    type="button"
-                    onClick={() => openProfile(comment.author)}
-                    className="text-sm font-extrabold"
-                  >
-                    {comment.author.name}
-                  </button>
-                  <p className="text-sm">{comment.body}</p>
-                </div>
-              </div>
-            ))}
-            <form
-              className="flex gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const body = commentDrafts[post.id]?.trim();
-                if (!body) return;
-                void act(async () => {
-                  await addComment(userId, post.id, body);
-                  setCommentDrafts((old) => ({ ...old, [post.id]: "" }));
-                }, "Comment posted.");
-              }}
-            >
-              <input
-                aria-label={`Comment on ${post.author.name} post`}
-                value={commentDrafts[post.id] ?? ""}
-                onChange={(event) => setCommentDrafts((old) => ({ ...old, [post.id]: event.target.value }))}
-                placeholder="Write a comment..."
-                className="h-11 min-w-0 flex-1 rounded-full bg-[#f7f0ed] px-4 text-[15px] outline-none dark:bg-[#1c1c1e]"
-              />
-              <button type="submit" aria-label="Send comment" className="grid h-11 w-11 place-items-center rounded-full bg-[#7b1e2b] text-white">
-                <Send className="h-5 w-5" aria-hidden />
-              </button>
-            </form>
-          </div>
-        )}
       </article>
     );
   }
@@ -788,9 +744,7 @@ export function RealCommunityPage({
           }}
           onPhotoComment={(photo) => {
             if (!photo.postId) return;
-            setSelectedPersonId(undefined);
-            setTab("home");
-            setOpenComments((old) => ({ ...old, [photo.postId!]: true }));
+            setCommentPostId(photo.postId);
           }}
           onBack={() => { setSelectedPersonId(undefined); setSelectedProfile(undefined); }}
           onMenu={() => setProfileMenuOpen(true)}
@@ -1364,11 +1318,31 @@ export function RealCommunityPage({
           onLike={() => void act(() => setLike(userId, viewerPost.id, !viewerPost.likedByMe), viewerPost.likedByMe ? "Like removed." : "Post liked.")}
           onComment={() => {
             setViewerPostId(undefined);
-            setSelectedPersonId(undefined);
-            setTab(viewerPost.savedByMe && tab === "saved" ? "saved" : "home");
-            if (viewerPost.circleId) setSelectedCircleId(viewerPost.circleId);
-            setOpenComments((old) => ({ ...old, [viewerPost.id]: true }));
+            setCommentPostId(viewerPost.id);
           }}
+        />
+      )}
+      {commentPost && (
+        <CommentSheet
+          post={commentPost}
+          me={me}
+          busy={busy}
+          onClose={() => setCommentPostId(undefined)}
+          onLikePost={() => void act(() => setLike(userId, commentPost.id, !commentPost.likedByMe), commentPost.likedByMe ? "Like removed." : "Post liked.")}
+          onSharePost={() => { setCommentPostId(undefined); setSharePostId(commentPost.id); }}
+          onAdd={(body, parentCommentId) => act(() => addComment(userId, commentPost.id, body, parentCommentId), parentCommentId ? "Reply posted." : "Comment posted.")}
+          onReaction={(comment, reaction) => act(() => setCommentReaction(userId, comment.id, reaction), reaction ? "Reaction saved." : "Reaction removed.")}
+          onDelete={(comment: CommunityComment) => window.confirm("Delete this comment for good?") ? act(() => deleteComment(comment.id), "Comment deleted.") : false}
+          onReport={(comment: CommunityComment) => {
+            const reason = window.prompt("Why are you reporting this comment?");
+            if (reason?.trim()) void act(() => reportContent(userId, { commentId: comment.id, reportedUserId: comment.userId, reason }), "Report sent. Thank you.");
+          }}
+          onBlock={(comment: CommunityComment) => {
+            if (window.confirm(`Block ${comment.author.name}? You will not see each other in Community.`)) {
+              void act(() => blockUser(userId, comment.userId), `${comment.author.name} is blocked.`).then((ok) => { if (ok) setCommentPostId(undefined); });
+            }
+          }}
+          onOpenProfile={(person) => { setCommentPostId(undefined); openProfile(person); }}
         />
       )}
       {shareTarget && (

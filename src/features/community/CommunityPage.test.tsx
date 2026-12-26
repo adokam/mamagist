@@ -187,6 +187,20 @@ describe("CommunityPage tabs", () => {
     expect(screen.getByText("Edited words")).toBeTruthy();
   });
 
+  it("demo comments open as sheet with replies and reactions", async () => {
+    render(<CommunityPage />);
+    await screen.findByRole("heading", { name: "Mamagist" });
+    fireEvent.click(screen.getByRole("button", { name: /3 Comment/ }));
+    expect(screen.getByRole("dialog", { name: "Comments on Chiamaka O. post" })).toBeTruthy();
+    expect(screen.getByText("Most relevant")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reply to Aisha Bello" }));
+    expect(screen.getByRole("dialog", { name: "Replies" })).toBeTruthy();
+    expect((screen.getByLabelText("Write a reply") as HTMLInputElement).value).toBe("Aisha Bello ");
+    fireEvent.change(screen.getByLabelText("Write a reply"), { target: { value: "Aisha Bello thank you" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
+    expect(screen.getByText("Aisha Bello thank you")).toBeTruthy();
+  });
+
   it("top row uses Notifications instead of Profile", async () => {
     render(<CommunityPage />);
     await screen.findByRole("heading", { name: "Mamagist" });

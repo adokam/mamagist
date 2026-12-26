@@ -159,3 +159,25 @@ describe("community session cache", () => {
     expect(window.sessionStorage.getItem("mamagist-community-public-cache-v1")).not.toContain("private chat");
   });
 });
+
+describe("comment replies and reactions migration", () => {
+  it("keeps replies one level, reactions own-only and notifications safe", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261226170000_social_comment_replies_reactions.sql",
+      "utf8",
+    );
+    expect(sql).toContain("add column if not exists parent_comment_id uuid");
+    expect(sql).toContain("parent_row.parent_comment_id is not null");
+    expect(sql).toContain("create table if not exists public.social_comment_reactions");
+    expect(sql).toContain("reaction in ('like','love','haha','care','sad','angry')");
+    expect(sql).toContain("primary key (comment_id, user_id)");
+    expect(sql).toContain("alter table public.social_comment_reactions enable row level security");
+    expect(sql).toContain('drop policy if exists "Owner can update comment"');
+    expect(sql).not.toContain('create policy "Owner can update comment"');
+    expect(sql).toContain("social_is_circle_member(p.circle_id, auth.uid())");
+    expect(sql).toContain("'comment_reply','comment_reaction'");
+    expect(sql).toContain("parent_owner <> new.user_id");
+    expect(sql).toContain("comment_owner <> new.user_id");
+    expect(sql).not.toMatch(/private_profiles|due_date|first_baby|chat_messages/);
+  });
+});

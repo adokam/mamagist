@@ -37,12 +37,15 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import { useAuth } from "@/features/auth/AuthProvider";
 
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
+import { CommentSheet } from "./CommentThread";
 import {
   cacheCommunityForSession,
   communityQueryKey,
   loadCommunity,
   readCommunitySessionCache,
+  type CommunityComment,
   type CommunityLoad,
+  type Person,
 } from "./communityApi";
 import { SocialProfile } from "./SocialProfile";
 import {
@@ -180,6 +183,42 @@ function Avatar({
   );
 }
 
+function demoPerson(name: string, initials: string): Person {
+  return { id: `demo-${name}`, name, avatarUrl: null, initials };
+}
+
+function demoComment(
+  id: string,
+  postId: number,
+  name: string,
+  initials: string,
+  body: string,
+  parentCommentId: string | null = null,
+  reactionCounts: CommunityComment["reactionCounts"] = {},
+): CommunityComment {
+  return {
+    id,
+    postId: String(postId),
+    userId: `demo-${name}`,
+    parentCommentId,
+    body,
+    createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    author: demoPerson(name, initials),
+    reactionCounts,
+    myReaction: null,
+  };
+}
+
+const INITIAL_DEMO_COMMENTS: Record<number, CommunityComment[]> = {
+  1: [
+    demoComment("demo-c1", 1, "Aisha Bello", "AB", "Try a calm feed and burp before sleep. You are doing well.", null, { like: 4, love: 2 }),
+    demoComment("demo-c2", 1, "Blessing E.", "BE", "Aisha Bello thank you, this helped us too.", "demo-c1", { like: 1 }),
+    demoComment("demo-c3", 1, "Mariam Sule", "MS", "Some nights are just hard. Rest when baby rests if you can.", null, { care: 3 }),
+  ],
+  2: [demoComment("demo-c4", 2, "Chiamaka O.", "CO", "Glad it went well. We are fine here.", null, { love: 2 })],
+  3: [demoComment("demo-c5", 3, "Grace Ade", "GA", "Soft yam and egg works for us.", null, { like: 2, haha: 1 })],
+};
+
 function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("home");
@@ -190,6 +229,8 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
   const [showSaved, setShowSaved] = useState(initialView === "saved");
   const [menuPostId, setMenuPostId] = useState<number>();
   const [viewerPostId, setViewerPostId] = useState<number>();
+  const [commentPostId, setCommentPostId] = useState<number>();
+  const [demoComments, setDemoComments] = useState(INITIAL_DEMO_COMMENTS);
   const [storyIndex, setStoryIndex] = useState<number>();
   const [sharePostId, setSharePostId] = useState<number>();
   const [editingPostId, setEditingPostId] = useState<number>();
@@ -223,6 +264,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
 
   const viewerPost = posts.find((post) => post.id === viewerPostId);
   const shareTarget = posts.find((post) => post.id === sharePostId);
+  const commentPost = posts.find((post) => post.id === commentPostId);
   const storyItems: StoryViewerItem[] = [
     ...(storyPicture
       ? [{
@@ -794,10 +836,10 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                     </button>
                     <button
                       type="button"
-                      onClick={() => demo("Comments open when the real community starts.")}
+                      onClick={() => setCommentPostId(post.id)}
                       className="flex min-h-10 items-center justify-center gap-1.5"
                     >
-                      <MessageCircle className="h-5 w-5" aria-hidden /> Comment
+                      <MessageCircle className="h-5 w-5" aria-hidden /> {(demoComments[post.id] ?? []).length} Comment
                     </button>
                     <button
                       type="button"
@@ -1095,7 +1137,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           caption={viewerPost.text}
           likeCount={viewerPost.likes + (liked[viewerPost.id] ? 1 : 0)}
           liked={Boolean(liked[viewerPost.id])}
-          commentCount={0}
+          commentCount={(demoComments[viewerPost.id] ?? []).length}
           actions={viewerPost.name === "You" ? [{
             label: "Delete",
             danger: true,
@@ -1107,7 +1149,72 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           }] : []}
           onClose={() => setViewerPostId(undefined)}
           onLike={() => setLiked((old) => ({ ...old, [viewerPost.id]: !old[viewerPost.id] }))}
-          onComment={() => { setViewerPostId(undefined); demo("Comments open when the real community starts."); }}
+          onComment={() => { setViewerPostId(undefined); setCommentPostId(viewerPost.id); }}
+        />
+      )}
+      {commentPost && (
+        <CommentSheet
+          post={{
+            id: String(commentPost.id),
+            author: demoPerson(commentPost.name, commentPost.initials),
+            likeCount: commentPost.likes + (liked[commentPost.id] ? 1 : 0),
+            likedByMe: Boolean(liked[commentPost.id]),
+            comments: demoComments[commentPost.id] ?? [],
+          }}
+          me={{ id: "demo-You", name: "You", avatarUrl: profilePicture ?? null, initials: "M" }}
+          onClose={() => setCommentPostId(undefined)}
+          onLikePost={() => setLiked((old) => ({ ...old, [commentPost.id]: !old[commentPost.id] }))}
+          onSharePost={() => { setCommentPostId(undefined); setSharePostId(commentPost.id); }}
+          onAdd={(body, parentCommentId) => {
+            setDemoComments((old) => ({
+              ...old,
+              [commentPost.id]: [
+                ...(old[commentPost.id] ?? []),
+                {
+                  id: `demo-${Date.now()}`,
+                  postId: String(commentPost.id),
+                  userId: "demo-You",
+                  parentCommentId,
+                  body,
+                  createdAt: new Date().toISOString(),
+                  author: { id: "demo-You", name: "You", avatarUrl: profilePicture ?? null, initials: "M" },
+                  reactionCounts: {},
+                  myReaction: null,
+                },
+              ],
+            }));
+            demo(parentCommentId ? "Demo reply stays on this phone only." : "Demo comment stays on this phone only.");
+            return true;
+          }}
+          onReaction={(comment, reaction) => {
+            setDemoComments((old) => ({
+              ...old,
+              [commentPost.id]: (old[commentPost.id] ?? []).map((item) => {
+                if (item.id !== comment.id) return item;
+                const counts = { ...(item.reactionCounts ?? {}) };
+                if (item.myReaction) counts[item.myReaction] = Math.max(0, (counts[item.myReaction] ?? 1) - 1);
+                if (reaction) counts[reaction] = (counts[reaction] ?? 0) + 1;
+                return { ...item, reactionCounts: counts, myReaction: reaction };
+              }),
+            }));
+            return true;
+          }}
+          onDelete={(comment) => {
+            if (!window.confirm("Delete this comment for good?")) return false;
+            setDemoComments((old) => ({
+              ...old,
+              [commentPost.id]: (old[commentPost.id] ?? []).filter((item) => item.id !== comment.id && item.parentCommentId !== comment.id),
+            }));
+            demo("Demo comment deleted.");
+            return true;
+          }}
+          onReport={() => demo("Report sent in this demo.")}
+          onBlock={(comment) => {
+            setBlockedNames((old) => ({ ...old, [comment.author.name]: true }));
+            setCommentPostId(undefined);
+            demo(`${comment.author.name} blocked in this demo.`);
+          }}
+          onOpenProfile={(person) => { setCommentPostId(undefined); openDemoProfile(person.name); }}
         />
       )}
       {shareTarget && (
