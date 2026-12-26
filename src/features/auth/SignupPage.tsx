@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { AUTH_MESSAGES, friendlyAuthError } from "./authErrors";
 import { FormError, FormField } from "./FormField";
 import { PasswordInput } from "./PasswordInput";
+import { PasswordStrength } from "./PasswordStrength";
 import { buildSignupMetadata, HEALTH_CONSENT_TEXT } from "./signupData";
 import { fieldErrors, signupSchema, type SignupValues } from "./validation";
 
@@ -29,6 +30,7 @@ export function SignupPage({ onSigningUp }: { onSigningUp?: (value: boolean) => 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [checkEmailFor, setCheckEmailFor] = useState<string | null>(null);
+  const [honeypot, setHoneypot] = useState("");
 
   const parsed = signupSchema.safeParse(values);
   const errors = fieldErrors(parsed.success ? undefined : parsed.error);
@@ -37,6 +39,12 @@ export function SignupPage({ onSigningUp }: { onSigningUp?: (value: boolean) => 
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    // Hidden field only a bot fills. Show the normal check email screen
+    // and never call Supabase. No CAPTCHA and no time trap for mothers.
+    if (honeypot) {
+      setCheckEmailFor(values.email.trim().toLowerCase() || "your email");
+      return;
+    }
     const result = signupSchema.safeParse(values);
     if (!result.success || submitting) return;
     const { fullName, email, password } = result.data;
@@ -86,8 +94,8 @@ export function SignupPage({ onSigningUp }: { onSigningUp?: (value: boolean) => 
             <PageHeader title="Check your email" />
           </div>
           <p className="mt-3 text-base leading-relaxed text-foreground">
-            We sent a link to <span className="font-bold">{checkEmailFor}</span>. Open it to
-            confirm your account, then log in.
+            We sent a link to <span className="font-bold">{checkEmailFor}</span>. Open it to confirm
+            your account, then log in.
           </p>
           <div className="mt-auto pt-8">
             <PrimaryButton type="button" onClick={() => void navigate({ to: "/login" })}>
@@ -108,118 +116,133 @@ export function SignupPage({ onSigningUp }: { onSigningUp?: (value: boolean) => 
           <PageHeader label="Step 1 of 3" title="Create your account" />
         </div>
 
-        <form noValidate onSubmit={onSubmit} className="mt-6 flex flex-1 flex-col">
-        <div className="space-y-5">
-          <FormField id="fullName" label="Full name" error={show("fullName")}>
-            <TextInput
-              id="fullName"
-              name="fullName"
-              icon={<User className="h-5 w-5" aria-hidden />}
-              autoComplete="name"
-              autoCapitalize="words"
-              maxLength={120}
-              value={values.fullName}
-              onChange={(e) => setValues((v) => ({ ...v, fullName: e.target.value }))}
-              onBlur={touch("fullName")}
-              aria-invalid={Boolean(show("fullName"))}
-              aria-describedby={show("fullName") ? "fullName-error" : undefined}
-            />
-          </FormField>
+        <form noValidate onSubmit={onSubmit} className="relative mt-6 flex flex-1 flex-col">
+          <div className="space-y-5">
+            <FormField id="fullName" label="Full name" error={show("fullName")}>
+              <TextInput
+                id="fullName"
+                name="fullName"
+                icon={<User className="h-5 w-5" aria-hidden />}
+                autoComplete="name"
+                autoCapitalize="words"
+                maxLength={120}
+                value={values.fullName}
+                onChange={(e) => setValues((v) => ({ ...v, fullName: e.target.value }))}
+                onBlur={touch("fullName")}
+                aria-invalid={Boolean(show("fullName"))}
+                aria-describedby={show("fullName") ? "fullName-error" : undefined}
+              />
+            </FormField>
 
-          <FormField id="email" label="Email" error={show("email")}>
-            <TextInput
-              id="email"
-              name="email"
-              type="email"
-              inputMode="email"
-              icon={<Mail className="h-5 w-5" aria-hidden />}
-              autoComplete="email"
-              autoCapitalize="none"
-              spellCheck={false}
-              maxLength={255}
-              value={values.email}
-              onChange={(e) => setValues((v) => ({ ...v, email: e.target.value }))}
-              onBlur={touch("email")}
-              aria-invalid={Boolean(show("email"))}
-              aria-describedby={show("email") ? "email-error" : undefined}
-            />
-          </FormField>
+            <FormField id="email" label="Email" error={show("email")}>
+              <TextInput
+                id="email"
+                name="email"
+                type="email"
+                inputMode="email"
+                icon={<Mail className="h-5 w-5" aria-hidden />}
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={255}
+                value={values.email}
+                onChange={(e) => setValues((v) => ({ ...v, email: e.target.value }))}
+                onBlur={touch("email")}
+                aria-invalid={Boolean(show("email"))}
+                aria-describedby={show("email") ? "email-error" : undefined}
+              />
+            </FormField>
 
-          <FormField id="password" label="Password" error={show("password")}>
-            <PasswordInput
-              id="password"
-              name="password"
-              icon={<Lock className="h-5 w-5" aria-hidden />}
-              autoComplete="new-password"
-              placeholder="At least 8 characters"
-              value={values.password}
-              onChange={(e) => setValues((v) => ({ ...v, password: e.target.value }))}
-              onBlur={touch("password")}
-              aria-invalid={Boolean(show("password"))}
-              aria-describedby={show("password") ? "password-error" : undefined}
-            />
-          </FormField>
+            <FormField id="password" label="Password" error={show("password")}>
+              <PasswordInput
+                id="password"
+                name="password"
+                icon={<Lock className="h-5 w-5" aria-hidden />}
+                autoComplete="new-password"
+                placeholder="8 characters with a letter and a number"
+                value={values.password}
+                onChange={(e) => setValues((v) => ({ ...v, password: e.target.value }))}
+                onBlur={touch("password")}
+                aria-invalid={Boolean(show("password"))}
+                aria-describedby={show("password") ? "password-error" : undefined}
+              />
+              <PasswordStrength password={values.password} />
+            </FormField>
 
-          <div className="flex items-start gap-3 pt-1">
-            <input
-              id="acceptedTerms"
-              type="checkbox"
-              required
-              checked={values.acceptedTerms}
-              onChange={(e) => setValues((v) => ({ ...v, acceptedTerms: e.target.checked }))}
-              className="mt-0.5 h-6 w-6 shrink-0 accent-primary"
-            />
-            <label htmlFor="acceptedTerms" className="text-base leading-snug text-foreground">
-              I accept the{" "}
-              <Link to="/terms" className={linkClass}>
-                Terms of Use
-              </Link>{" "}
-              and{" "}
-              <Link to="/privacy" className={linkClass}>
-                Privacy Policy
+            {/* Honeypot for bots. Real mothers never see or reach this field. */}
+            <div aria-hidden="true" className="absolute h-px w-px overflow-hidden opacity-0">
+              <label htmlFor="website">Website</label>
+              <input
+                id="website"
+                name="website"
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                value={honeypot}
+                onChange={(e) => setHoneypot(e.target.value)}
+              />
+            </div>
+
+            <div className="flex items-start gap-3 pt-1">
+              <input
+                id="acceptedTerms"
+                type="checkbox"
+                required
+                checked={values.acceptedTerms}
+                onChange={(e) => setValues((v) => ({ ...v, acceptedTerms: e.target.checked }))}
+                className="mt-0.5 h-6 w-6 shrink-0 accent-primary"
+              />
+              <label htmlFor="acceptedTerms" className="text-base leading-snug text-foreground">
+                I accept the{" "}
+                <Link to="/terms" className={linkClass}>
+                  Terms of Use
+                </Link>{" "}
+                and{" "}
+                <Link to="/privacy" className={linkClass}>
+                  Privacy Policy
+                </Link>
+                .
+              </label>
+            </div>
+
+            <div className="flex items-start gap-3 pt-1">
+              <input
+                id="acceptedHealth"
+                type="checkbox"
+                required
+                checked={values.acceptedHealth}
+                onChange={(e) => setValues((v) => ({ ...v, acceptedHealth: e.target.checked }))}
+                className="mt-0.5 h-6 w-6 shrink-0 accent-primary"
+              />
+              <label htmlFor="acceptedHealth" className="text-base leading-snug text-foreground">
+                {HEALTH_CONSENT_TEXT}
+              </label>
+            </div>
+          </div>
+
+          <div className="mt-auto space-y-4 pt-8">
+            <FormError message={formError} />
+            <PrimaryButton
+              type="submit"
+              disabled={!parsed.success || submitting}
+              aria-busy={submitting}
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="mr-2 h-5 w-5 animate-spin" aria-hidden />
+                  Creating your account…
+                </>
+              ) : (
+                "Continue"
+              )}
+            </PrimaryButton>
+            <p className="text-center text-base text-foreground">
+              Already have an account?{" "}
+              <Link to="/login" className={linkClass}>
+                Log in
               </Link>
-              .
-            </label>
+            </p>
           </div>
-
-          <div className="flex items-start gap-3 pt-1">
-            <input
-              id="acceptedHealth"
-              type="checkbox"
-              required
-              checked={values.acceptedHealth}
-              onChange={(e) => setValues((v) => ({ ...v, acceptedHealth: e.target.checked }))}
-              className="mt-0.5 h-6 w-6 shrink-0 accent-primary"
-            />
-            <label htmlFor="acceptedHealth" className="text-base leading-snug text-foreground">
-              {HEALTH_CONSENT_TEXT}
-            </label>
-          </div>
-        </div>
-
-        <div className="mt-auto space-y-4 pt-8">
-          <FormError message={formError} />
-          <PrimaryButton
-            type="submit"
-            disabled={!parsed.success || submitting}
-            aria-busy={submitting}
-          >
-            {submitting ? (
-              <>
-                <Loader2 className="mr-2 h-5 w-5 animate-spin" aria-hidden />
-                Creating your account…
-              </>
-            ) : (
-              "Continue"
-            )}
-          </PrimaryButton>
-          <p className="text-center text-base text-foreground">
-            Already have an account?{" "}
-            <Link to="/login" className={linkClass}>
-              Log in
-            </Link>
-          </p>
-        </div>
         </form>
       </AuthSheet>
     </main>

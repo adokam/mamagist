@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { forgotPasswordSchema, loginSchema, resetPasswordSchema, signupSchema } from "./validation";
+import {
+  forgotPasswordSchema,
+  isStrongEnoughPassword,
+  loginSchema,
+  passwordChecks,
+  resetPasswordSchema,
+  signupSchema,
+} from "./validation";
 
 const good = {
   fullName: "Ada Obi",
   email: "ada@example.com",
-  password: "12345678",
+  password: "abcd1234",
   acceptedTerms: true,
   acceptedHealth: true,
 };
@@ -29,7 +36,12 @@ describe("signup validation", () => {
     expect(signupSchema.safeParse({ ...good, email: "ada@" }).success).toBe(false);
   });
   it("needs a password of 8 or more characters", () => {
-    expect(signupSchema.safeParse({ ...good, password: "1234567" }).success).toBe(false);
+    expect(signupSchema.safeParse({ ...good, password: "abc123" }).success).toBe(false);
+  });
+  it("needs one letter and one number in a new password", () => {
+    expect(signupSchema.safeParse({ ...good, password: "12345678" }).success).toBe(false);
+    expect(signupSchema.safeParse({ ...good, password: "abcdefgh" }).success).toBe(false);
+    expect(signupSchema.safeParse({ ...good, password: "abcd1234" }).success).toBe(true);
   });
   it("needs the terms box ticked", () => {
     expect(signupSchema.safeParse({ ...good, acceptedTerms: false }).success).toBe(false);
@@ -54,9 +66,11 @@ describe("forgot and reset password", () => {
     expect(forgotPasswordSchema.safeParse({ email: "not-an-email" }).success).toBe(false);
   });
 
-  it("needs a new password of at least 8 characters", () => {
-    expect(resetPasswordSchema.safeParse({ password: "short" }).success).toBe(false);
-    expect(resetPasswordSchema.safeParse({ password: "long-enough" }).success).toBe(true);
+  it("uses the same new password rule as signup", () => {
+    expect(resetPasswordSchema.safeParse({ password: "short1" }).success).toBe(false);
+    expect(resetPasswordSchema.safeParse({ password: "longenough" }).success).toBe(false);
+    expect(resetPasswordSchema.safeParse({ password: "12345678" }).success).toBe(false);
+    expect(resetPasswordSchema.safeParse({ password: "longenough1" }).success).toBe(true);
   });
 });
 
@@ -66,5 +80,22 @@ describe("login validation", () => {
       "ada@example.com",
     );
     expect(loginSchema.safeParse({ email: "ada@example.com", password: "" }).success).toBe(false);
+  });
+  it("does not apply the new password rule at log in", () => {
+    expect(loginSchema.safeParse({ email: "ada@example.com", password: "12345678" }).success).toBe(
+      true,
+    );
+  });
+});
+
+describe("password checks", () => {
+  it("reports each plain rule", () => {
+    expect(passwordChecks("abc")).toEqual({
+      longEnough: false,
+      hasLetter: true,
+      hasNumber: false,
+    });
+    expect(isStrongEnoughPassword("abcd1234")).toBe(true);
+    expect(isStrongEnoughPassword("abcdefgh")).toBe(false);
   });
 });

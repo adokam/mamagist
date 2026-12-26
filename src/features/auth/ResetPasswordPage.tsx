@@ -9,6 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./AuthProvider";
 import { FormError, FormField } from "./FormField";
 import { PasswordInput } from "./PasswordInput";
+import { PasswordStrength } from "./PasswordStrength";
 import { fieldErrors, resetPasswordSchema, type ResetPasswordValues } from "./validation";
 import { friendlyAuthError } from "./authErrors";
 
@@ -29,7 +30,7 @@ export function ResetPasswordPage() {
 
   const parsed = resetPasswordSchema.safeParse(values);
   const errors = fieldErrors(parsed.success ? undefined : parsed.error);
-  const showError = touched ? errors.password : undefined;
+  const showError = touched ? errors["password"] : undefined;
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -90,11 +91,10 @@ export function ResetPasswordPage() {
             onChange={(e) => setValues({ password: e.target.value })}
             onBlur={() => setTouched(true)}
             aria-invalid={Boolean(showError)}
+            placeholder="8 characters with a letter and a number"
           />
+          <PasswordStrength password={values.password} />
         </FormField>
-        <p className="mt-3 text-[15px] text-foreground">
-          Your password needs at least 8 characters.
-        </p>
         <div className="mt-auto space-y-4 pt-8">
           <FormError message={formError} />
           <PrimaryButton type="submit" disabled={submitting} aria-busy={submitting}>

@@ -22,6 +22,7 @@ import {
   Plus,
   Settings,
   Share2,
+  Star,
   ShieldCheck,
   Trash2,
   User,
@@ -67,6 +68,8 @@ import {
   loadOwnPublicProfile,
   readCommunitySessionCache,
   savePublicProfile,
+  setCloseFriends,
+  setDefaultAudience,
   setLike,
   setSavedPost,
   sharedPostMessage,
@@ -94,7 +97,18 @@ import {
   SocialProfile,
   type CommunityPhoto,
 } from "@/features/community/SocialProfile";
+import {
+  AudienceIcon,
+  AudiencePill,
+  AudienceSelector,
+} from "@/features/community/AudienceSelector";
+import {
+  PUBLIC_AUDIENCE,
+  type AudiencePerson,
+  type AudienceSelection,
+} from "@/features/community/audience";
 import { NameWithBadge } from "@/features/community/Identity";
+import { SafeText } from "@/features/community/SafeText";
 import { InviteMotherButton } from "@/features/community/InviteMother";
 import { FacebookTimestamp, POST_SECTION_CLASS } from "@/features/community/timestamp";
 import { UsernameField, type UsernameAvailability } from "@/features/community/UsernameField";
@@ -137,20 +151,35 @@ export function ProfilePage() {
   const [editing, setEditing] = useState(false);
   const profileSearch = useSearch({ strict: false }) as { view?: string };
   const searchView = (
-    ["menu", "pregnancy", "edit-public", "admin", "preview"].includes(profileSearch.view ?? "")
+    ["menu", "pregnancy", "edit-public", "admin", "preview", "helper", "close-friends"].includes(
+      profileSearch.view ?? "",
+    )
       ? profileSearch.view
       : "profile"
-  ) as "profile" | "menu" | "pregnancy" | "edit-public" | "admin" | "preview";
+  ) as
+    | "profile"
+    | "menu"
+    | "pregnancy"
+    | "edit-public"
+    | "admin"
+    | "preview"
+    | "helper"
+    | "close-friends";
   const [view, setViewState] = useState(searchView);
   useEffect(() => setViewState(searchView), [searchView]);
-  useCommunityBackClose(searchView === "profile" && (view === "preview" || view === "menu"), () =>
-    setViewState("profile"),
+  useCommunityBackClose(
+    searchView === "profile" &&
+      (view === "preview" || view === "menu" || view === "helper" || view === "close-friends"),
+    () => setViewState("profile"),
   );
   function setView(next: typeof view) {
     setViewState(next);
     void navigate({
       to: "/profile",
-      search: next === "profile" ? {} : { view: next },
+      // The route search type lists older views. The value still passes through.
+      search: (next === "profile" ? {} : { view: next }) as {
+        view?: "menu" | "pregnancy" | "edit-public" | "admin" | "preview";
+      },
     });
   }
   const [composerOpen, setComposerOpen] = useState(false);
@@ -159,6 +188,11 @@ export function ProfilePage() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [menuPostId, setMenuPostId] = useState<string>();
+  const [editingPostId, setEditingPostId] = useState<string>();
+  const [editDraft, setEditDraft] = useState("");
+  const [editAudience, setEditAudience] = useState<AudienceSelection>(PUBLIC_AUDIENCE);
+  const [editAudienceOpen, setEditAudienceOpen] = useState(false);
+  const [changeAudiencePostId, setChangeAudiencePostId] = useState<string>();
   const [viewerPhoto, setViewerPhoto] = useState<CommunityPhoto>();
   const storyInput = useRef<HTMLInputElement>(null);
   const postInput = useRef<HTMLInputElement>(null);
@@ -232,6 +266,16 @@ export function ProfilePage() {
     refetchOnMount: "always",
   });
 
+  useEffect(() => {
+    if (
+      view === "helper" &&
+      community.isSuccess &&
+      !(community.data?.mode === "real" && community.data.isHelper)
+    ) {
+      void navigate({ to: "/profile", search: {}, replace: true });
+    }
+  }, [community.data, community.isSuccess, navigate, view]);
+
   if (profile.isError) {
     return (
       <main className="page-shell">
@@ -302,6 +346,37 @@ export function ProfilePage() {
         return friend ? [friend] : [];
       })
     : [];
+  const audienceFriends: AudiencePerson[] = (() => {
+    const seen = new Set<string>();
+    const people: AudiencePerson[] = [];
+    const accepted = communityData
+      ? communityData.friendships
+          .filter((item) => item.status === "accepted")
+          .map((item) => item.person)
+      : [];
+    for (const person of [...accepted, ...ownFriends]) {
+      if (seen.has(person.id)) continue;
+      seen.add(person.id);
+      people.push({
+        id: person.id,
+        name: person.name,
+        username: person.username ?? null,
+        avatarUrl: person.avatarUrl,
+        initials: person.initials,
+      });
+    }
+    return people;
+  })();
+  const closeFriendIds = communityData?.closeFriendIds ?? [];
+  const defaultAudience = communityData?.defaultAudience ?? PUBLIC_AUDIENCE;
+  const publicOwnPosts = ownPosts.filter(
+    (post) => post.circleId === null && (post.audience ?? "public") === "public",
+  );
+  const selectionForPost = (post: (typeof ownPosts)[number]): AudienceSelection => ({
+    audience: post.audience ?? "public",
+    includeIds: post.audienceIncludeIds ?? [],
+    excludeIds: post.audienceExcludeIds ?? [],
+  });
   const ownPhotoAlbums = buildPhotoAlbums({
     posts: ownPosts,
     stories: communityData ? communityData.stories.filter((story) => story.userId === userId) : [],
@@ -312,8 +387,8 @@ export function ProfilePage() {
     own: true,
   });
   const previewPhotoAlbums = buildPhotoAlbums({
-    posts: ownPosts,
-    stories: communityData ? communityData.stories.filter((story) => story.userId === userId) : [],
+    posts: publicOwnPosts,
+    stories: [],
     avatarUrl: publicData?.avatar_url,
     coverUrl: publicData?.cover_url,
     authorName: profileName,
@@ -326,6 +401,7 @@ export function ProfilePage() {
     following: (communityData?.follows ?? []).filter((item) => item.followerId === userId).length,
     posts: ownPosts.length,
   };
+  const previewCounts = { ...counts, posts: publicOwnPosts.length };
   const avatar = (
     <span className="relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-[#7b1e2b] bg-[#fff3ec] text-sm font-black text-[#7b1e2b]">
       {publicData?.avatar_url ? (
@@ -372,7 +448,10 @@ export function ProfilePage() {
           }
           return runPhotoAction(async () => {
             await savePublicProfile(userId, { avatar_url: photo.url });
-            await createPost(userId, "", photo.url, null, { kind: "profile_picture" });
+            await createPost(userId, "", photo.url, null, {
+              kind: "profile_picture",
+              audience: defaultAudience,
+            });
           }, "Profile picture updated.");
         },
       },
@@ -385,7 +464,10 @@ export function ProfilePage() {
           }
           return runPhotoAction(async () => {
             await savePublicProfile(userId, { cover_url: photo.url });
-            await createPost(userId, "", photo.url, null, { kind: "cover_photo" });
+            await createPost(userId, "", photo.url, null, {
+              kind: "cover_photo",
+              audience: defaultAudience,
+            });
           }, "Cover photo updated.");
         },
       },
@@ -424,7 +506,9 @@ export function ProfilePage() {
       await createPost(userId, draft.text, imageUrl, null, {
         kind: draft.lifeEvent ? "life_event" : "post",
         lifeEvent: draft.lifeEvent,
+        audience: draft.audience,
       });
+      if (draft.audience.setDefault) await setDefaultAudience(draft.audience);
       await refreshCommunity();
       setNotice(draft.lifeEvent ? "Your life event is live." : "Your post is live.");
       return true;
@@ -437,13 +521,14 @@ export function ProfilePage() {
   }
 
   function timelinePosts(preview = false) {
-    if (!ownPosts.length)
+    const shownPosts = preview ? publicOwnPosts : ownPosts;
+    if (!shownPosts.length)
       return (
         <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">
           No posts yet.
         </p>
       );
-    return ownPosts.map((post) => (
+    return shownPosts.map((post) => (
       <article key={post.id} className={POST_SECTION_CLASS}>
         <div className="flex items-center gap-3 px-4">
           {avatar}
@@ -460,10 +545,11 @@ export function ProfilePage() {
                 <span className="font-semibold"> · Life event: {post.lifeEvent}</span>
               )}
             </p>
-            <FacebookTimestamp
-              iso={post.createdAt}
-              className="block text-xs text-black/55 dark:text-white/55"
-            />
+            <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
+              <FacebookTimestamp iso={post.createdAt} />
+              <span aria-hidden>·</span>
+              <AudienceIcon audience={post.audience ?? "public"} />
+            </span>
           </div>
           {!preview && (
             <button
@@ -513,6 +599,12 @@ export function ProfilePage() {
               aria-label="Share post"
               onClick={async () => {
                 setMenuPostId(undefined);
+                if ((post.audience ?? "public") !== "public") {
+                  setNotice(
+                    "This post has a limited audience. Sharing it outside Mamagist would widen who can see it, so that choice is off.",
+                  );
+                  return;
+                }
                 const text = sharedPostMessage(post);
                 try {
                   if (navigator.share)
@@ -536,14 +628,25 @@ export function ProfilePage() {
               type="button"
               onClick={() => {
                 setMenuPostId(undefined);
-                const body = window.prompt("Edit post words", post.body);
-                if (body !== null && (body.trim() || post.imageUrl))
-                  void runPhotoAction(() => editPost(post.id, body), "Post updated.");
+                setEditingPostId(post.id);
+                setEditDraft(post.body);
+                setEditAudience(selectionForPost(post));
               }}
               className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
             >
               <Pencil className="h-5 w-5" aria-hidden />
               Edit post
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuPostId(undefined);
+                setChangeAudiencePostId(post.id);
+              }}
+              className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
+            >
+              <Star className="h-5 w-5" aria-hidden />
+              Change audience
             </button>
             <button
               type="button"
@@ -565,10 +668,51 @@ export function ProfilePage() {
             </button>
           </div>
         )}
-        {post.body && (
-          <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-            {post.body}
-          </p>
+        {!preview && editingPostId === post.id ? (
+          <div className="mt-3 px-4">
+            <label className="block">
+              <span className="sr-only">Edit post words</span>
+              <textarea
+                value={editDraft}
+                onChange={(event) => setEditDraft(event.target.value)}
+                rows={3}
+                className="w-full resize-none rounded-2xl bg-[#fff3ec] p-3 text-[15px] outline-none dark:bg-[#1c1c1e]"
+              />
+            </label>
+            <div className="mt-2">
+              <AudiencePill selection={editAudience} onClick={() => setEditAudienceOpen(true)} />
+            </div>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                disabled={busy || (!editDraft.trim() && !post.imageUrl)}
+                onClick={() =>
+                  void runPhotoAction(async () => {
+                    await editPost(post.id, editDraft, editAudience);
+                    if (editAudience.setDefault) await setDefaultAudience(editAudience);
+                  }, "Post updated.").then((ok) => {
+                    if (ok) setEditingPostId(undefined);
+                  })
+                }
+                className="h-11 flex-1 rounded-full bg-[#7b1e2b] text-sm font-extrabold text-white disabled:opacity-40"
+              >
+                Save changes
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingPostId(undefined)}
+                className="h-11 flex-1 rounded-full bg-black/5 text-sm font-extrabold dark:bg-white/10"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          post.body && (
+            <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
+              <SafeText text={post.body} />
+            </p>
+          )
         )}
         {post.imageUrl && (
           <PostImage
@@ -624,10 +768,10 @@ export function ProfilePage() {
           coverUrl={publicData.cover_url}
           bio={publicData.bio}
           location={publicData.location}
-          counts={counts}
+          counts={previewCounts}
           friends={ownFriends}
           photoAlbums={previewPhotoAlbums}
-          photoActions={ownPhotoActions}
+          photoActions={() => []}
           posts={timelinePosts(true)}
           onBack={() => setView("profile")}
           onMenu={() => undefined}
@@ -660,10 +804,46 @@ export function ProfilePage() {
             likeCount={viewerPhoto.likeCount}
             liked={viewerPhoto.liked}
             commentCount={viewerPhoto.commentCount}
-            actions={ownPhotoActions(viewerPhoto)}
+            actions={[]}
             onClose={() => setViewerPhoto(undefined)}
           />
         )}
+      </main>
+    );
+  }
+
+  if (view === "close-friends") {
+    return (
+      <AudienceSelector
+        value={{ audience: "close_friends", includeIds: [], excludeIds: [] }}
+        friends={audienceFriends}
+        closeFriendIds={closeFriendIds}
+        onCloseFriendsChange={async (ids) => {
+          await setCloseFriends(ids);
+          await refreshCommunity();
+        }}
+        onClose={() => setView("menu")}
+        onDone={() => {
+          setNotice("Close Friends list saved. Only you can see this list.");
+        }}
+      />
+    );
+  }
+
+  if (view === "helper" && communityData?.isHelper) {
+    return (
+      <main className="page-shell">
+        <button
+          type="button"
+          onClick={() => setView("profile")}
+          className="flex items-center gap-2 font-extrabold text-[#7b1e2b]"
+        >
+          <ArrowLeft className="h-5 w-5" aria-hidden /> Back
+        </button>
+        <h1 className="mt-3 text-2xl font-black">Helper panel</h1>
+        <div className="mt-4">
+          <AdminPanel mode="helper" />
+        </div>
       </main>
     );
   }
@@ -955,6 +1135,20 @@ export function ProfilePage() {
                   onNotice={setNotice}
                 />
               </div>
+              {communityData && (
+                <ProfileMenuRow
+                  icon={<Star className="h-5 w-5" aria-hidden />}
+                  label="Close Friends"
+                  onClick={() => setView("close-friends")}
+                />
+              )}
+              {communityData?.isHelper && (
+                <ProfileMenuRow
+                  icon={<ShieldCheck className="h-5 w-5" aria-hidden />}
+                  label="Helper panel"
+                  onClick={() => setView("helper")}
+                />
+              )}
               <ProfileMenuRow
                 icon={<Bookmark className="h-5 w-5" aria-hidden />}
                 label="Saved posts"
@@ -1046,6 +1240,13 @@ export function ProfilePage() {
           busy={busy}
           initialLifeEvent={composerLifeEvent}
           initialFile={composerFile}
+          initialAudience={defaultAudience}
+          audienceFriends={audienceFriends}
+          closeFriendIds={closeFriendIds}
+          onCloseFriendsChange={async (ids) => {
+            await setCloseFriends(ids);
+            await refreshCommunity();
+          }}
           onClose={() => {
             setComposerOpen(false);
             setComposerFile(undefined);
@@ -1053,6 +1254,43 @@ export function ProfilePage() {
           onPublish={publish}
         />
       )}
+      {editAudienceOpen && editingPostId && (
+        <AudienceSelector
+          value={editAudience}
+          friends={audienceFriends}
+          closeFriendIds={closeFriendIds}
+          onCloseFriendsChange={async (ids) => {
+            await setCloseFriends(ids);
+            await refreshCommunity();
+          }}
+          onClose={() => setEditAudienceOpen(false)}
+          onDone={(selection) => setEditAudience(selection)}
+        />
+      )}
+      {changeAudiencePostId &&
+        (() => {
+          const target = ownPosts.find((post) => post.id === changeAudiencePostId);
+          if (!target) return null;
+          return (
+            <AudienceSelector
+              value={selectionForPost(target)}
+              friends={audienceFriends}
+              closeFriendIds={closeFriendIds}
+              onCloseFriendsChange={async (ids) => {
+                await setCloseFriends(ids);
+                await refreshCommunity();
+              }}
+              onClose={() => setChangeAudiencePostId(undefined)}
+              onDone={async (selection) => {
+                const ok = await runPhotoAction(async () => {
+                  await editPost(target.id, target.body, selection);
+                  if (selection.setDefault) await setDefaultAudience(selection);
+                }, "Audience updated.");
+                if (!ok) throw new Error("Audience could not save. Try again.");
+              }}
+            />
+          );
+        })()}
     </main>
   );
 }

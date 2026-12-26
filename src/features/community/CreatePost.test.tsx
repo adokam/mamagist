@@ -35,7 +35,8 @@ describe("Community composer", () => {
       />,
     );
     expect(screen.getByRole("heading", { name: "Create post" })).toBeTruthy();
-    expect(screen.getByText("Joined mothers")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose who can see your post" })).toBeTruthy();
+    expect(screen.getByText("Public")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Post words"), {
       target: { value: "First paragraph.\n\nSecond paragraph." },
     });
@@ -48,6 +49,46 @@ describe("Community composer", () => {
       file: undefined,
       previewUrl: undefined,
       lifeEvent: "Baby dedication",
+      audience: { audience: "public", includeIds: [], excludeIds: [] },
     });
+  });
+
+  it("audience pill opens selector and publish returns the choice", async () => {
+    const onPublish = vi.fn(async () => true);
+    render(
+      <FullCreatePostPage
+        name="Daniel Ameh"
+        avatar={<span>DA</span>}
+        audienceFriends={[{ id: "grace", name: "Grace Ade", initials: "GA" }]}
+        closeFriendIds={[]}
+        onClose={vi.fn()}
+        onPublish={onPublish}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Choose who can see your post" }));
+    expect(screen.getByRole("dialog", { name: "Who can see your post" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Friends/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.change(screen.getByLabelText("Post words"), { target: { value: "For friends" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Post" })[1]!);
+    expect(onPublish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audience: expect.objectContaining({ audience: "friends" }),
+      }),
+    );
+  });
+
+  it("circle post shows locked Circle members pill", () => {
+    render(
+      <FullCreatePostPage
+        name="Daniel Ameh"
+        avatar={<span>DA</span>}
+        circleName="Daily Help"
+        onClose={vi.fn()}
+        onPublish={vi.fn(async () => true)}
+      />,
+    );
+    expect(screen.getByText("Circle members")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Choose who can see your post" })).toBeNull();
   });
 });

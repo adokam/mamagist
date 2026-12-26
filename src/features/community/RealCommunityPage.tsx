@@ -8,7 +8,6 @@ import {
   Eye,
   EyeOff,
   Flag,
-  Globe2,
   Heart,
   House,
   Image as ImageIcon,
@@ -57,6 +56,8 @@ import {
   sendFriendRequest,
   savePublicProfile,
   sendMessage,
+  setCloseFriends,
+  setDefaultAudience,
   setCommentReaction,
   setFollowing,
   setLike,
@@ -94,7 +95,15 @@ import {
   validateUsername,
 } from "./username";
 import { FacebookTimestamp, POST_LIST_CLASS, POST_SECTION_CLASS } from "./timestamp";
+import { AudienceIcon, AudiencePill, AudienceSelector } from "./AudienceSelector";
+import {
+  isLimitedAudience,
+  PUBLIC_AUDIENCE,
+  type AudiencePerson,
+  type AudienceSelection,
+} from "./audience";
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
+import { SafeText } from "./SafeText";
 import { CoverPictureButton, ProfilePictureButton } from "./ProfilePictureEditor";
 import { buildPhotoAlbums, SocialProfile, type CommunityPhoto } from "./SocialProfile";
 import {
@@ -521,6 +530,9 @@ export function RealCommunityPage({
   const [sharePostId, setSharePostId] = useState<string>();
   const [editingPostId, setEditingPostId] = useState<string>();
   const [editDraft, setEditDraft] = useState("");
+  const [editAudience, setEditAudience] = useState<AudienceSelection>(PUBLIC_AUDIENCE);
+  const [editAudienceOpen, setEditAudienceOpen] = useState(false);
+  const [changeAudiencePostId, setChangeAudiencePostId] = useState<string>();
   const [selectedPersonId, setSelectedPersonIdState] = useState<string | undefined>(
     location?.person,
   );
@@ -579,6 +591,28 @@ export function RealCommunityPage({
     (item) => item.status === "pending" && item.addresseeId === userId,
   );
   const friends = data.friendships.filter((item) => item.status === "accepted");
+  const audienceFriends: AudiencePerson[] = friends.map((item) => ({
+    id: item.person.id,
+    name: item.person.name,
+    username: item.person.username ?? null,
+    avatarUrl: item.person.avatarUrl,
+    initials: item.person.initials,
+  }));
+  const closeFriendIds = data.closeFriendIds ?? [];
+  const defaultAudience = data.defaultAudience ?? PUBLIC_AUDIENCE;
+  const selectionForPost = (post: CommunityPost): AudienceSelection => ({
+    audience: post.audience ?? "public",
+    includeIds: post.audienceIncludeIds ?? [],
+    excludeIds: post.audienceExcludeIds ?? [],
+  });
+  const postIsLimited = (post: CommunityPost) => {
+    const root = post.sharedOriginal ?? post;
+    return Boolean(root.circleId) || isLimitedAudience(selectionForPost(root));
+  };
+  async function changeCloseFriends(ids: string[]) {
+    await setCloseFriends(ids);
+    await reload();
+  }
   const hiddenPostIds = new Set(data.hiddenPostIds);
   const visiblePosts =
     tab === "saved" ? data.posts.filter((post) => post.savedByMe) : homeFeedPosts(data);
@@ -726,7 +760,10 @@ export function RealCommunityPage({
           }
           return act(async () => {
             await savePublicProfile(userId, { avatar_url: photo.url });
-            await createPost(userId, "", photo.url, null, { kind: "profile_picture" });
+            await createPost(userId, "", photo.url, null, {
+              kind: "profile_picture",
+              audience: defaultAudience,
+            });
           }, "Profile picture updated.");
         },
       },
@@ -739,7 +776,10 @@ export function RealCommunityPage({
           }
           return act(async () => {
             await savePublicProfile(userId, { cover_url: photo.url });
-            await createPost(userId, "", photo.url, null, { kind: "cover_photo" });
+            await createPost(userId, "", photo.url, null, {
+              kind: "cover_photo",
+              audience: defaultAudience,
+            });
           }, "Cover photo updated.");
         },
       },
@@ -962,7 +1002,11 @@ export function RealCommunityPage({
         await createPost(userId, draft.text, imageUrl, composerCircleId, {
           kind: draft.lifeEvent ? "life_event" : "post",
           lifeEvent: draft.lifeEvent,
+          ...(composerCircleId ? {} : { audience: draft.audience }),
         });
+        if (!composerCircleId && draft.audience.setDefault) {
+          await setDefaultAudience(draft.audience);
+        }
         setComposerFile(undefined);
       },
       composerCircleId
@@ -975,6 +1019,12 @@ export function RealCommunityPage({
 
   async function sharePost(post: CommunityPost, choice: ShareChoice) {
     setMenuPostId(undefined);
+    if (postIsLimited(post) && (choice.kind === "friend" || choice.kind === "outside")) {
+      setNotice(
+        "This post has a limited audience. Sending it to a friend or outside Mamagist would widen who can see it, so that choice is off. Share it to feed or to a circle and it keeps the same audience.",
+      );
+      return;
+    }
     if (choice.kind === "outside") {
       const text = sharedPostMessage(post) || "See this post on Mamagist Community";
       try {
@@ -1036,7 +1086,7 @@ export function RealCommunityPage({
               <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
                 <FacebookTimestamp iso={post.createdAt} />
                 <span aria-hidden>·</span>
-                <Globe2 className="h-3.5 w-3.5" aria-label="Public post" />
+                <AudienceIcon audience={post.circleId ? "circle" : (post.audience ?? "public")} />
               </span>
             </span>
           </button>
@@ -1226,9 +1276,20 @@ export function RealCommunityPage({
                   onClick={() => {
                     setEditingPostId(post.id);
                     setEditDraft(post.body);
+                    setEditAudience(selectionForPost(post));
                     setMenuPostId(undefined);
                   }}
                 />
+                {!post.circleId && (
+                  <MenuButton
+                    icon={<Users className="h-5 w-5" />}
+                    label="Change audience"
+                    onClick={() => {
+                      setChangeAudiencePostId(post.id);
+                      setMenuPostId(undefined);
+                    }}
+                  />
+                )}
                 <MenuButton
                   icon={<Trash2 className="h-5 w-5" />}
                   label="Delete post"
@@ -1255,6 +1316,11 @@ export function RealCommunityPage({
                 className="w-full resize-none rounded-2xl bg-[#fff3ec] p-3 text-[15px] outline-none dark:bg-[#1c1c1e]"
               />
             </label>
+            {!post.circleId && (
+              <div className="mt-2">
+                <AudiencePill selection={editAudience} onClick={() => setEditAudienceOpen(true)} />
+              </div>
+            )}
             <div className="mt-2 flex gap-2">
               <button
                 type="button"
@@ -1266,7 +1332,12 @@ export function RealCommunityPage({
                     !post.sharedOriginalUnavailable)
                 }
                 onClick={() =>
-                  void act(() => editPost(post.id, editDraft), "Post updated.").then((ok) => {
+                  void act(async () => {
+                    await editPost(post.id, editDraft, post.circleId ? undefined : editAudience);
+                    if (!post.circleId && editAudience.setDefault) {
+                      await setDefaultAudience(editAudience);
+                    }
+                  }, "Post updated.").then((ok) => {
                     if (ok) setEditingPostId(undefined);
                   })
                 }
@@ -1286,7 +1357,7 @@ export function RealCommunityPage({
         ) : (
           post.body && (
             <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-              {post.body}
+              <SafeText text={post.body} />
             </p>
           )
         )}
@@ -1326,7 +1397,13 @@ export function RealCommunityPage({
                       <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
                         <FacebookTimestamp iso={post.sharedOriginal.createdAt} />
                         <span aria-hidden>·</span>
-                        <Globe2 className="h-3.5 w-3.5" aria-label="Original public post" />
+                        <AudienceIcon
+                          audience={
+                            post.sharedOriginal.circleId
+                              ? "circle"
+                              : (post.sharedOriginal.audience ?? "public")
+                          }
+                        />
                       </span>
                     </span>
                   </button>
@@ -1437,14 +1514,9 @@ export function RealCommunityPage({
                   </div>
                 )}
                 {post.sharedOriginal.body && (
-                  <button
-                    type="button"
-                    aria-label="View original post"
-                    onClick={() => setCommentPostId(post.sharedOriginal!.id)}
-                    className="block w-full px-3 pt-2 text-left text-[15px] leading-relaxed break-words whitespace-pre-wrap"
-                  >
-                    {post.sharedOriginal.body}
-                  </button>
+                  <p className="px-3 pt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
+                    <SafeText text={post.sharedOriginal.body} />
+                  </p>
                 )}
                 {post.sharedOriginal.imageUrl && (
                   <PostImage
@@ -2509,7 +2581,7 @@ export function RealCommunityPage({
                       : "rounded-2xl rounded-bl-md bg-[#fff3ec] px-3 py-2 text-[15px] dark:bg-[#1c1c1e]"
                   }
                 >
-                  {message.body}
+                  <SafeText text={message.body} />
                 </p>
                 <FacebookTimestamp
                   iso={message.createdAt}
@@ -2610,10 +2682,14 @@ export function RealCommunityPage({
           busy={busy}
           initialLifeEvent={composerLifeEvent}
           initialFile={composerFile}
-          audienceLabel={
+          initialAudience={defaultAudience}
+          audienceFriends={audienceFriends}
+          closeFriendIds={closeFriendIds}
+          onCloseFriendsChange={changeCloseFriends}
+          circleName={
             composerCircleId
               ? (data.circles.find((circle) => circle.id === composerCircleId)?.name ?? "Circle")
-              : "Joined mothers"
+              : null
           }
           onClose={() => {
             setComposerOpen(false);
@@ -2636,6 +2712,23 @@ export function RealCommunityPage({
             const story = data.stories.find((entry) => entry.id === item.id);
             setStoryIndex(undefined);
             if (story) openProfile(story.author);
+          }}
+          onReport={(item) => {
+            const story = data.stories.find((entry) => entry.id === item.id);
+            if (!story || story.userId === userId) return;
+            const reason = window.prompt("Why are you reporting this story?");
+            if (reason?.trim()) {
+              setStoryIndex(undefined);
+              void act(
+                () =>
+                  reportContent(userId, {
+                    storyId: story.id,
+                    reportedUserId: story.userId,
+                    reason,
+                  }),
+                "Report sent. Thank you.",
+              );
+            }
           }}
         />
       )}
@@ -2770,10 +2863,42 @@ export function RealCommunityPage({
             avatar: <Avatar person={item.person} size="h-10 w-10 text-xs" />,
           }))}
           busy={busy}
+          limitedAudience={postIsLimited(shareTarget)}
           onClose={() => setSharePostId(undefined)}
           onShare={(choice) => void sharePost(shareTarget, choice)}
         />
       )}
+      {editAudienceOpen && editingPostId && (
+        <AudienceSelector
+          value={editAudience}
+          friends={audienceFriends}
+          closeFriendIds={closeFriendIds}
+          onCloseFriendsChange={changeCloseFriends}
+          onClose={() => setEditAudienceOpen(false)}
+          onDone={(selection) => setEditAudience(selection)}
+        />
+      )}
+      {changeAudiencePostId &&
+        (() => {
+          const target = allKnownPosts.find((post) => post.id === changeAudiencePostId);
+          if (!target || target.userId !== userId || target.circleId) return null;
+          return (
+            <AudienceSelector
+              value={selectionForPost(target)}
+              friends={audienceFriends}
+              closeFriendIds={closeFriendIds}
+              onCloseFriendsChange={changeCloseFriends}
+              onClose={() => setChangeAudiencePostId(undefined)}
+              onDone={async (selection) => {
+                const ok = await act(async () => {
+                  await editPost(target.id, target.body, selection);
+                  if (selection.setDefault) await setDefaultAudience(selection);
+                }, "Audience updated.");
+                if (!ok) throw new Error("Audience could not save. Try again.");
+              }}
+            />
+          );
+        })()}
     </main>
   );
 }

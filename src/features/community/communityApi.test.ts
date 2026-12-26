@@ -4,8 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   cacheCommunityForSession,
+  communityDataForSessionCache,
+  friendlyCommunityError,
   initialsFor,
   isMissingBackendError,
+  isValidCommunityImageUrl,
   personFromProfile,
   readCommunitySessionCache,
   sharedPostBody,
@@ -69,6 +72,62 @@ describe("communityApi helpers", () => {
     expect(sql).toContain("'post_share'");
     expect(sql).toContain("shared your post");
     expect(sql).not.toContain("Shared from");
+  });
+});
+
+describe("community image url and friendly errors", () => {
+  it("accepts only own community media pictures on the Mamagist host", () => {
+    const base =
+      "https://rgmsaopxjmirvxslrtxk.supabase.co/storage/v1/object/public/community-media";
+    expect(isValidCommunityImageUrl(`${base}/me/post-1.jpg`, "me")).toBe(true);
+    expect(isValidCommunityImageUrl(`${base}/me/story-1.webp`, "me")).toBe(true);
+    expect(isValidCommunityImageUrl(`${base}/other/post-1.jpg`, "me")).toBe(false);
+    expect(
+      isValidCommunityImageUrl(
+        "https://example.com/storage/v1/object/public/community-media/me/post-1.jpg",
+        "me",
+      ),
+    ).toBe(false);
+    expect(
+      isValidCommunityImageUrl(
+        `${base.replace("community-media", "other-bucket")}/me/post-1.jpg`,
+        "me",
+      ),
+    ).toBe(false);
+    expect(isValidCommunityImageUrl(`${base}/me/post-1.svg`, "me")).toBe(false);
+    expect(isValidCommunityImageUrl(`${base}/me/nested/post-1.jpg`, "me")).toBe(false);
+    expect(isValidCommunityImageUrl("not a url", "me")).toBe(false);
+  });
+
+  it("keeps plain spam and audience messages and hides raw database text", () => {
+    const fallback = "Your post could not be shared. Please try again.";
+    expect(
+      friendlyCommunityError({ message: "Please slow down and wait a little." }, fallback),
+    ).toBe("Please slow down and wait a little.");
+    expect(friendlyCommunityError(new Error("Too many posts. Please wait."), fallback)).toBe(
+      "Too many posts. Please wait.",
+    );
+    expect(
+      friendlyCommunityError(
+        { message: "Choose at least one friend, or choose another audience." },
+        fallback,
+      ),
+    ).toContain("audience");
+    expect(friendlyCommunityError({ message: "This image is too big." }, fallback)).toBe(
+      "This image is too big.",
+    );
+    expect(
+      friendlyCommunityError(
+        { message: 'new row violates row-level security policy for table "social_posts"' },
+        fallback,
+      ),
+    ).toBe(fallback);
+    expect(
+      friendlyCommunityError(
+        { message: 'duplicate key value violates unique constraint "social_posts_pkey"' },
+        fallback,
+      ),
+    ).toBe(fallback);
   });
 });
 
@@ -191,6 +250,9 @@ describe("community session cache", () => {
         bio: "Mother",
         location: "Abuja",
         community_consent_at: "2026-12-25T00:00:00Z",
+        default_post_audience: "include",
+        default_audience_include_ids: ["grace"],
+        default_audience_exclude_ids: [],
       },
       posts: [
         {
@@ -205,6 +267,25 @@ describe("community session cache", () => {
           likedByMe: false,
           savedByMe: true,
           comments: [],
+          audience: "exclude",
+          audienceIncludeIds: [],
+          audienceExcludeIds: ["grace"],
+          sharedOriginal: {
+            id: "p0",
+            userId: "me",
+            circleId: null,
+            body: "Original",
+            imageUrl: null,
+            createdAt: "2026-12-26T00:00:00Z",
+            author: person,
+            likeCount: 0,
+            likedByMe: false,
+            savedByMe: true,
+            comments: [],
+            audience: "include",
+            audienceIncludeIds: ["grace"],
+            audienceExcludeIds: [],
+          },
         },
       ],
       stories: [],
@@ -262,6 +343,10 @@ describe("community session cache", () => {
         },
       ],
       isAdmin: true,
+      closeFriendIds: ["grace"],
+      defaultAudience: { audience: "include", includeIds: ["grace"], excludeIds: [] },
+      isHelper: true,
+      securityReady: true,
     };
     cacheCommunityForSession("me", data);
     const cached = readCommunitySessionCache("me");
@@ -272,13 +357,24 @@ describe("community session cache", () => {
     expect(cached?.friendships).toEqual([]);
     expect(cached?.hiddenPostIds).toEqual([]);
     expect(cached?.isAdmin).toBe(false);
+    expect(cached?.isHelper).toBe(false);
+    expect(cached?.securityReady).toBe(false);
+    expect(cached?.closeFriendIds).toEqual([]);
+    expect(cached?.defaultAudience).toEqual({ audience: "public", includeIds: [], excludeIds: [] });
+    expect(cached?.me.default_post_audience).toBe("public");
+    expect(cached?.me.default_audience_include_ids).toEqual([]);
+    expect(cached?.posts[0]?.audience).toBe("exclude");
+    expect(cached?.posts[0]?.audienceExcludeIds).toEqual([]);
+    expect(cached?.posts[0]?.sharedOriginal?.audience).toBe("include");
+    expect(cached?.posts[0]?.sharedOriginal?.audienceIncludeIds).toEqual([]);
+    expect(communityDataForSessionCache(data).closeFriendIds).toEqual([]);
     expect(cached?.circles[0]?.pinned).toBe(true);
     expect(cached?.circles[0]?.notificationsEnabled).toBe(false);
     expect(cached?.circles[0]?.lastSeenAt).toBeNull();
     expect(cached?.circles[0]?.newPostCount).toBe(0);
     expect(cached?.removedSuggestionIds).toEqual(["grace"]);
     expect(readCommunitySessionCache("other")).toBeUndefined();
-    expect(window.sessionStorage.getItem("mamagist-community-public-cache-v3")).not.toContain(
+    expect(window.sessionStorage.getItem("mamagist-community-public-cache-v4")).not.toContain(
       "private chat",
     );
   });

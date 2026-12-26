@@ -334,3 +334,39 @@ Community place lives in validated address search values: tab, Circles subtab, c
 - Invite landing is public and safe. It shows Mamagist logo, inviter public name, picture, username and badge, plus circle name and description when present. Signed-out visitors store only username and circle slug on the phone for up to 30 days. Attribution is claimed only before Community joining, first valid inviter wins, self invite and already-joined attribution are refused, and completion after joining sends at most one `invite_joined` notification with an hourly safety limit. Old usernames do not resolve. No user id is in the public link.
 - Migration `20261226220000_social_growth_invites_suggestions.sql` adds removed suggestions with RLS, invite attributions with no direct mother table access, invite preview, claim and complete RPCs, and the `invite_joined` notification kind. Before SQL is live, ranking and feed still work, remove suggestion works for the current screen, signed-in invite preview uses the safe public profile view, and attribution waits plainly.
 - Demo fallback mirrors joined circle Home posts, quiet circles, ranked suggestions with reasons, local remove, compact Home suggestions and local demo invite sheets.
+
+## Security batch (2026-12-26)
+
+- Post audience choices, a private Close Friends list and named include
+  or exclude choices decide who can read each community post. Audience
+  is checked in the database, not only hidden in the app.
+- A Mamagist helper role can see reported content only, so reports can
+  be checked without giving a helper open access to posts or messages.
+- Optional app lock in Settings. A 4 number PIN is stored on the phone
+  only as a salted hash. The app locks on fresh load and after 30
+  seconds hidden. Private screens are not rendered while locked.
+  Fingerprint unlock works where the phone has a platform authenticator
+  and PIN always remains as fallback. Forgot PIN checks the account
+  password, then offers a new PIN or turning lock off. Log in, signup,
+  password reset, invite, privacy, terms and install pages never lock.
+- Spam limits slow very fast posting and messaging from new or very
+  active accounts without blocking normal mothers.
+- New passwords at signup and reset need at least 8 characters with one
+  letter and one number, with a plain strength meter. Log in keeps the
+  old rule so no mother is locked out by the change. Signup has a
+  hidden honeypot field for bots. There is no CAPTCHA by decision.
+- Community pictures are re-encoded on the phone before upload through
+  `prepareCommunityImage`. Size is capped by kind, rotation is fixed
+  and location and camera metadata are stripped. SVG is refused and a
+  picture that cannot decode is never uploaded as the original file.
+- Outside links in community text render through `SafeText`. They warn
+  with the full address before opening. Mamagist links open directly.
+- Vercel sends security headers for every path. The content security
+  policy starts as report only so violations can be watched before
+  anything is enforced.
+- Backups, restore testing, token revocation, admin multi factor
+  authentication and the Supabase Auth settings checklist live in
+  `docs/SECURITY_AND_BACKUP.md`. Backups were empty with point in time
+  recovery off when checked on 2026-12-26. The parent or owner must
+  verify the Supabase Auth settings in the dashboard. Code cannot set
+  email confirmation, rate limits or the redirect allowlist.

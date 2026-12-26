@@ -8,5 +8,5 @@ export const DATA_REGION = "[DATA REGION]";
 export const BACKUP_DAYS = "[BACKUP DAYS]";
 export const LAST_UPDATED = "26 December 2026";
 /** Bump this when the Privacy Policy changes, so signed-in users see one notice. */
-export const PRIVACY_POLICY_VERSION = "2026-12-26-growth-invites";
+export const PRIVACY_POLICY_VERSION = "2026-12-26-security";
 export const COURT_CITY = "[COURT CITY]";

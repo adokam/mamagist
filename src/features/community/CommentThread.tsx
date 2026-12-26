@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CommunityComment, CommentReaction, Person } from "./communityApi";
 import { NameWithBadge } from "./Identity";
 import { useCommunityBackClose } from "./PostMedia";
+import { SafeText } from "./SafeText";
 import { FacebookTimestamp } from "./timestamp";
 
 export const COMMENT_REACTIONS: { id: CommentReaction; label: string; icon: string }[] = [
@@ -204,7 +205,7 @@ export function CommentSheet({
                 >
                   <NameWithBadge name={comment.author.name} isVerified={comment.author.isVerified} badgeClassName="h-3.5 w-3.5" />
                 </button>
-                <p className="text-sm break-words whitespace-pre-wrap">{comment.body}</p>
+                <p className="text-sm break-words whitespace-pre-wrap"><SafeText text={comment.body} /></p>
               </div>
               <div className="relative">
                 <button
@@ -365,7 +366,7 @@ export function CommentSheet({
               >
                 <Avatar person={replies[0].author} small />
                 <span className="max-w-[240px] truncate">
-                  <NameWithBadge name={replies[0].author.name} isVerified={replies[0].author.isVerified} badgeClassName="h-3.5 w-3.5" /> {replies[0].body}
+                  <NameWithBadge name={replies[0].author.name} isVerified={replies[0].author.isVerified} badgeClassName="h-3.5 w-3.5" /> <SafeText text={replies[0].body} />
                 </span>
                 <span className="shrink-0 text-[#7b1e2b] dark:text-[#ffb59d]">
                   View {replies.length} {replies.length === 1 ? "reply" : "replies"}

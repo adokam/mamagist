@@ -1,6 +1,8 @@
-import { ArrowLeft, Flag, Globe2, Image as ImageIcon, Plus, X } from "lucide-react";
+import { ArrowLeft, Flag, Image as ImageIcon, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { AudiencePill, AudienceSelector } from "./AudienceSelector";
+import { PUBLIC_AUDIENCE, type AudiencePerson, type AudienceSelection } from "./audience";
 import { NameWithBadge } from "./Identity";
 import { useCommunityBackClose } from "./PostMedia";
 
@@ -16,6 +18,7 @@ export type CreatePostDraft = {
   file?: File | undefined;
   previewUrl?: string | undefined;
   lifeEvent: string | null;
+  audience: AudienceSelection;
 };
 
 export function ComposerBar({
@@ -91,7 +94,12 @@ export function FullCreatePostPage({
   busy = false,
   initialLifeEvent = false,
   initialFile,
-  audienceLabel = "Joined mothers",
+  audienceLabel,
+  initialAudience,
+  audienceFriends = [],
+  closeFriendIds = [],
+  onCloseFriendsChange,
+  circleName,
   onClose,
   onPublish,
 }: {
@@ -101,7 +109,13 @@ export function FullCreatePostPage({
   busy?: boolean;
   initialLifeEvent?: boolean;
   initialFile?: File | undefined;
+  /** Older callers passed a circle name here. New callers use circleName. */
   audienceLabel?: string;
+  initialAudience?: AudienceSelection | undefined;
+  audienceFriends?: AudiencePerson[];
+  closeFriendIds?: string[];
+  onCloseFriendsChange?: ((ids: string[]) => Promise<void> | void) | undefined;
+  circleName?: string | null | undefined;
   onClose: () => void;
   onPublish: (draft: CreatePostDraft) => Promise<boolean> | boolean;
 }) {
@@ -111,7 +125,11 @@ export function FullCreatePostPage({
   const [lifeEventOpen, setLifeEventOpen] = useState(initialLifeEvent);
   const [lifeEvent, setLifeEvent] = useState<string | null>(null);
   const [customLifeEvent, setCustomLifeEvent] = useState("");
+  const [audience, setAudience] = useState<AudienceSelection>(initialAudience ?? PUBLIC_AUDIENCE);
+  const [audienceOpen, setAudienceOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const lockedCircleName =
+    circleName ?? (audienceLabel && audienceLabel !== "Joined mothers" ? audienceLabel : null);
   useCommunityBackClose(true, () => !busy && onClose());
 
   useEffect(() => {
@@ -134,6 +152,7 @@ export function FullCreatePostPage({
       file,
       previewUrl: preview || undefined,
       lifeEvent: chosenLifeEvent || null,
+      audience,
     });
     if (ok) onClose();
   }
@@ -173,9 +192,16 @@ export function FullCreatePostPage({
             <p className="truncate font-black">
               <NameWithBadge name={name} isVerified={isVerified} />
             </p>
-            <p className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-black/5 px-2 py-0.5 text-xs font-bold dark:bg-white/10">
-              <Globe2 className="h-3.5 w-3.5" aria-hidden /> {audienceLabel}
-            </p>
+            <AudiencePill
+              selection={audience}
+              circleName={lockedCircleName}
+              onClick={() => setAudienceOpen(true)}
+            />
+            {lockedCircleName && (
+              <span className="ml-2 text-xs font-bold text-black/55 dark:text-white/55">
+                {lockedCircleName}
+              </span>
+            )}
           </div>
         </div>
 
@@ -298,6 +324,16 @@ export function FullCreatePostPage({
           </div>
         </div>
       </div>
+      {audienceOpen && !lockedCircleName && (
+        <AudienceSelector
+          value={audience}
+          friends={audienceFriends}
+          closeFriendIds={closeFriendIds}
+          {...(onCloseFriendsChange ? { onCloseFriendsChange } : {})}
+          onClose={() => setAudienceOpen(false)}
+          onDone={(selection) => setAudience(selection)}
+        />
+      )}
     </div>
   );
 }

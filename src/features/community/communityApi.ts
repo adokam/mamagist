@@ -2,6 +2,17 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { supabase } from "@/integrations/supabase/client";
 
+import {
+  normalizeAudience,
+  PUBLIC_AUDIENCE,
+  type AudienceSelection,
+  type PostAudience,
+} from "./audience";
+import { prepareCommunityImage } from "./imagePrepare";
+
+export { normalizeAudience, PUBLIC_AUDIENCE };
+export type { AudienceSelection, PostAudience };
+
 // New social tables are not in generated types until the migration is applied
 // and types are regenerated. This local untyped client keeps generated files
 // untouched while all table names stay in this one file.
@@ -29,6 +40,9 @@ export type OwnPublicProfile = PublicProfile & {
   // profile RPC does not return a username field at all. Existing joined
   // mothers are not locked out during that short deploy gap.
   username_ready?: boolean | undefined;
+  default_post_audience?: PostAudience | undefined;
+  default_audience_include_ids?: string[] | undefined;
+  default_audience_exclude_ids?: string[] | undefined;
 };
 
 export type Person = {
@@ -60,6 +74,9 @@ export type CommunityPost = {
   sharedOriginal?: CommunityPost | null;
   sharedOriginalUnavailable?: boolean;
   adminHidden?: boolean;
+  audience: PostAudience;
+  audienceIncludeIds: string[];
+  audienceExcludeIds: string[];
 };
 export type CommentReaction = "like" | "love" | "haha" | "care" | "sad" | "angry";
 export type CommunityComment = {
@@ -204,6 +221,10 @@ export type CommunityData = {
   growthReady?: boolean;
   notifications: CommunityNotification[];
   isAdmin: boolean;
+  closeFriendIds: string[];
+  defaultAudience: AudienceSelection;
+  isHelper: boolean;
+  securityReady?: boolean;
 };
 
 export type CommunityReport = {
@@ -223,6 +244,34 @@ export type CommunityReport = {
   contentHidden: boolean;
   reportedUserBlocked: boolean;
   resolutionNote: string | null;
+  storyId?: string | null;
+  storyCaption?: string | null;
+  storyImageUrl?: string | null;
+  audience?: PostAudience | null;
+  waitingForAdmin?: boolean;
+  canAct?: boolean;
+};
+
+export type HelperCandidate = {
+  id: string;
+  displayName: string;
+  username: string | null;
+  avatarUrl: string | null;
+  isVerified: boolean;
+  isHelper: boolean;
+  isAdmin: boolean;
+};
+
+export type AuditEntry = {
+  id: string;
+  actorId: string | null;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  reportId: string | null;
+  createdAt: string;
 };
 export type CommunityAdminCounts = {
   totalUsers: number;
@@ -240,7 +289,7 @@ export type CommunityLoad =
 
 export const communityQueryKey = (userId: string) => ["community", userId] as const;
 
-const COMMUNITY_CACHE_KEY = "mamagist-community-public-cache-v3";
+const COMMUNITY_CACHE_KEY = "mamagist-community-public-cache-v4";
 
 /**
  * Session cache for instant Community return. Public Community data plus her
@@ -249,23 +298,52 @@ const COMMUNITY_CACHE_KEY = "mamagist-community-public-cache-v3";
  * hidden posts, saved state, pending friend requests, admin state and private
  * pregnancy or Debby data are never written here.
  */
-export function cacheCommunityForSession(userId: string, load: CommunityLoad): void {
-  if (typeof window === "undefined" || load.mode !== "real") return;
-  const safe: CommunityData = {
+function stripPostAudienceLists(post: CommunityPost): CommunityPost {
+  return {
+    ...post,
+    savedByMe: false,
+    audience: normalizeAudience(post.audience),
+    audienceIncludeIds: [],
+    audienceExcludeIds: [],
+    ...(post.sharedOriginal ? { sharedOriginal: stripPostAudienceLists(post.sharedOriginal) } : {}),
+  };
+}
+
+export function communityDataForSessionCache(load: CommunityData): CommunityData {
+  return {
     ...load,
-    me: { ...load.me, community_consent_at: "cached", username_changed_at: null },
-    posts: load.posts.map((post) => ({ ...post, savedByMe: false })),
+    me: {
+      ...load.me,
+      community_consent_at: "cached",
+      username_changed_at: null,
+      default_post_audience: "public",
+      default_audience_include_ids: [],
+      default_audience_exclude_ids: [],
+    },
+    posts: load.posts.map(stripPostAudienceLists),
+    ...(load.sharedOriginals
+      ? { sharedOriginals: load.sharedOriginals.map(stripPostAudienceLists) }
+      : {}),
     friendships: load.friendships.filter((item) => item.status === "accepted"),
     conversations: [],
     hiddenPostIds: [],
     notifications: [],
     isAdmin: false,
+    isHelper: false,
+    securityReady: false,
+    closeFriendIds: [],
+    defaultAudience: { ...PUBLIC_AUDIENCE },
     circles: load.circles.map((circle) => ({
       ...circle,
       lastSeenAt: null,
       newPostCount: 0,
     })),
   };
+}
+
+export function cacheCommunityForSession(userId: string, load: CommunityLoad): void {
+  if (typeof window === "undefined" || load.mode !== "real") return;
+  const safe = communityDataForSessionCache(load);
   try {
     window.sessionStorage.setItem(
       COMMUNITY_CACHE_KEY,
@@ -332,6 +410,127 @@ export function isMissingBackendError(error: unknown): boolean {
   );
 }
 
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string" && Boolean(item))
+    : [];
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === "object") return text((error as Row).message);
+  return typeof error === "string" ? error : "";
+}
+
+export function friendlyCommunityError(error: unknown, fallback: string): string {
+  const message = errorMessage(error).trim();
+  if (!message) return fallback;
+  const lower = message.toLowerCase();
+  const rawMarkers = [
+    "row-level security",
+    "row level security",
+    "violates",
+    "constraint",
+    "duplicate key",
+    "permission denied",
+    "schema cache",
+    "does not exist",
+    "could not find",
+    "invalid input syntax",
+    "foreign key",
+    "null value",
+    "pgrst",
+    "42501",
+    "42703",
+    "42p01",
+    'relation "',
+    'column "',
+    "syntax error",
+  ];
+  if (rawMarkers.some((marker) => lower.includes(marker))) return fallback;
+  const plainTopics = [
+    "slow down",
+    "too many",
+    "wait",
+    "audience",
+    "spam",
+    "image",
+    "picture",
+    "photo",
+    "close friend",
+    "only show",
+    "do not show",
+    "don't show",
+    "choose at least",
+    "choose who",
+    "friend",
+    "shared",
+    "share",
+    "hidden",
+    "blocked",
+    "admin only",
+    "helper",
+    "backup",
+    "database update",
+    "heic",
+    "heif",
+  ];
+  if (plainTopics.some((topic) => lower.includes(topic))) return message;
+  // Short plain sentences from our own checks can pass. Raw database text
+  // usually has underscores or code words and falls back.
+  if (/^[A-Z][^_]{2,180}[.!]$/.test(message)) return message;
+  return fallback;
+}
+
+function isAudienceBackendMissing(error: unknown): boolean {
+  const lower =
+    `${errorMessage(error)} ${error && typeof error === "object" ? text((error as Row).details) : ""}`.toLowerCase();
+  return (
+    isMissingBackendError(error) &&
+    (lower.includes("audience") ||
+      lower.includes("social_set_default_audience") ||
+      lower.includes("social_set_close_friend"))
+  );
+}
+
+function isRestrictedAudience(selection: AudienceSelection): boolean {
+  return (
+    selection.audience !== "public" ||
+    selection.includeIds.length > 0 ||
+    selection.excludeIds.length > 0
+  );
+}
+
+function cleanAudienceSelection(
+  selection: AudienceSelection | undefined,
+  circleId: string | null,
+): AudienceSelection {
+  if (circleId || !selection) return { ...PUBLIC_AUDIENCE };
+  const audience = normalizeAudience(selection.audience);
+  return {
+    audience,
+    includeIds: audience === "include" ? [...new Set(stringArray(selection.includeIds))] : [],
+    excludeIds: audience === "exclude" ? [...new Set(stringArray(selection.excludeIds))] : [],
+  };
+}
+
+export function isValidCommunityImageUrl(url: string, userId: string): boolean {
+  if (!url || !userId) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  if (parsed.hostname !== "rgmsaopxjmirvxslrtxk.supabase.co") return false;
+  const prefix = `/storage/v1/object/public/community-media/${encodeURIComponent(userId)}/`;
+  if (!parsed.pathname.startsWith(prefix)) return false;
+  const rest = parsed.pathname.slice(prefix.length);
+  if (!rest || rest.includes("/")) return false;
+  return /\.(?:jpe?g|png|webp|gif|avif)$/i.test(rest);
+}
+
 async function rows(table: string, query: (q: ReturnType<typeof db.from>) => unknown) {
   const result = (await query(db.from(table))) as { data: Row[] | null; error: unknown };
   if (result.error) throw result.error;
@@ -388,36 +587,31 @@ async function loadCircleRows(): Promise<{ rows: Row[]; ready: boolean }> {
 }
 
 async function loadCircleMemberRows(): Promise<{ rows: Row[]; ready: boolean }> {
+  // Public member fields only. Her own last seen, pin and mute choices come
+  // from social_my_circle_settings, so they never leak for other mothers.
   try {
     return {
       ready: true,
       rows: await rows("social_circle_members", (q) =>
-        q
-          .select(
-            "circle_id, user_id, role, joined_at, last_seen_at, pinned_at, notifications_enabled",
-          )
-          .limit(2000),
+        q.select("circle_id, user_id, role, joined_at").limit(2000),
       ),
     };
   } catch (error) {
     if (!isMissingBackendError(error)) throw error;
-    try {
-      return {
-        ready: false,
-        rows: await rows("social_circle_members", (q) =>
-          q.select("circle_id, user_id, role, joined_at").limit(2000),
-        ),
-      };
-    } catch (roleError) {
-      if (!isMissingBackendError(roleError)) throw roleError;
-      return {
-        ready: false,
-        rows: await rows("social_circle_members", (q) =>
-          q.select("circle_id, user_id").limit(2000),
-        ),
-      };
-    }
+    return {
+      ready: false,
+      rows: await rows("social_circle_members", (q) => q.select("circle_id, user_id").limit(2000)),
+    };
   }
+}
+
+async function loadMyCircleSettings(): Promise<{ rows: Row[]; ready: boolean }> {
+  const { data, error } = await db.rpc("social_my_circle_settings");
+  if (error) {
+    if (isMissingBackendError(error)) return { rows: [], ready: false };
+    throw error;
+  }
+  return { rows: Array.isArray(data) ? (data as Row[]) : [], ready: true };
 }
 
 function publicProfileFromRow(row: Row): PublicProfile {
@@ -434,12 +628,32 @@ function publicProfileFromRow(row: Row): PublicProfile {
 }
 
 function ownProfileFromRow(row: Row): OwnPublicProfile {
+  const hasDefault = Object.prototype.hasOwnProperty.call(row, "default_post_audience");
   return {
     ...publicProfileFromRow(row),
     community_consent_at: nullableText(row.community_consent_at),
     username_changed_at: nullableText(row.username_changed_at),
     username_ready: Object.prototype.hasOwnProperty.call(row, "username"),
+    ...(hasDefault
+      ? {
+          default_post_audience: normalizeAudience(row.default_post_audience),
+          default_audience_include_ids: stringArray(row.default_audience_include_ids),
+          default_audience_exclude_ids: stringArray(row.default_audience_exclude_ids),
+        }
+      : {}),
   };
+}
+
+function defaultAudienceFromProfile(me: OwnPublicProfile): AudienceSelection {
+  if (!me.default_post_audience) return { ...PUBLIC_AUDIENCE };
+  return cleanAudienceSelection(
+    {
+      audience: me.default_post_audience,
+      includeIds: me.default_audience_include_ids ?? [],
+      excludeIds: me.default_audience_exclude_ids ?? [],
+    },
+    null,
+  );
 }
 
 /**
@@ -485,6 +699,17 @@ export async function loadOwnPublicProfile(userId: string): Promise<OwnPublicPro
     return row ? ownProfileFromRow(row) : null;
   }
   if (!isMissingBackendError(rpc.error)) throw rpc.error;
+  const extended = await db
+    .from("profiles")
+    .select(
+      "id, display_name, avatar_url, bio, location, community_consent_at, default_post_audience, default_audience_include_ids, default_audience_exclude_ids",
+    )
+    .eq("id", userId)
+    .maybeSingle();
+  if (!extended.error) {
+    return extended.data ? ownProfileFromRow(extended.data as Row) : null;
+  }
+  if (!isMissingBackendError(extended.error)) throw extended.error;
   const { data, error } = await db
     .from("profiles")
     .select("id, display_name, avatar_url, bio, location, community_consent_at")
@@ -639,51 +864,137 @@ export async function uploadCommunityPicture(
   file: File,
   kind: "avatar" | "cover" | "post" | "story" | "circle",
 ): Promise<string> {
-  if (!file.type.startsWith("image/")) throw new Error("Please choose a picture file.");
+  const looksHeic = /\.(?:heic|heif)$/i.test(file.name) || /image\/hei[cf]/i.test(file.type);
+  if (!file.type.startsWith("image/") && !looksHeic) {
+    throw new Error("Please choose a picture file.");
+  }
   if (file.size > 8 * 1024 * 1024) throw new Error("Picture is too big. Choose one under 8 MB.");
+  let prepared: File;
+  try {
+    prepared = await prepareCommunityImage(file, kind);
+  } catch (error) {
+    throw new Error(
+      friendlyCommunityError(
+        error,
+        "This picture could not be prepared. Please choose another picture.",
+      ),
+    );
+  }
+  if (!prepared.type.startsWith("image/")) {
+    throw new Error("This picture could not be prepared. Please choose another picture.");
+  }
+  const extByType: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/avif": "avif",
+  };
   const ext =
-    file.name
+    extByType[prepared.type.toLowerCase()] ||
+    prepared.name
       .split(".")
       .pop()
       ?.toLowerCase()
-      .replace(/[^a-z0-9]/g, "") || "jpg";
+      .replace(/[^a-z0-9]/g, "") ||
+    "jpg";
+  if (!["jpg", "jpeg", "png", "webp", "gif", "avif"].includes(ext)) {
+    throw new Error("This picture type is not supported. Please choose a JPG or PNG picture.");
+  }
   const path = `${userId}/${kind}-${Date.now()}-${crypto.randomUUID()}.${ext}`;
-  const { error } = await db.storage.from("community-media").upload(path, file, {
-    contentType: file.type,
+  const { error } = await db.storage.from("community-media").upload(path, prepared, {
+    contentType: prepared.type,
     upsert: false,
   });
-  if (error) throw error;
-  return db.storage.from("community-media").getPublicUrl(path).data.publicUrl;
+  if (error) {
+    throw new Error(
+      friendlyCommunityError(error, "Picture upload did not work. Please try again."),
+    );
+  }
+  const publicUrl = db.storage.from("community-media").getPublicUrl(path).data.publicUrl;
+  if (!isValidCommunityImageUrl(publicUrl, userId)) {
+    throw new Error("Picture upload did not finish safely. Please try again.");
+  }
+  return publicUrl;
 }
 
 export async function deleteCommunityPicture(userId: string, publicUrl: string): Promise<void> {
   const marker = "/storage/v1/object/public/community-media/";
   const index = publicUrl.indexOf(marker);
   if (index < 0) return;
-  const path = decodeURIComponent(publicUrl.slice(index + marker.length).split("?")[0]);
+  const path = decodeURIComponent(publicUrl.slice(index + marker.length).split("?")[0] ?? "");
   if (!path.startsWith(`${userId}/`)) return;
   const { error } = await db.storage.from("community-media").remove([path]);
   if (error) throw error;
 }
 
-async function loadPostRows(): Promise<Row[]> {
+const POST_SELECT =
+  "id, user_id, circle_id, body, image_url, created_at, kind, life_event, shared_from_post_id, shared_original_unavailable, admin_hidden_at, audience, audience_include_ids, audience_exclude_ids";
+const POST_SELECT_NO_AUDIENCE =
+  "id, user_id, circle_id, body, image_url, created_at, kind, life_event, shared_from_post_id, shared_original_unavailable, admin_hidden_at";
+
+async function loadPostRows(): Promise<{ rows: Row[]; audienceReady: boolean }> {
   try {
-    return await rows("social_posts", (q) =>
+    return {
+      audienceReady: true,
+      rows: await rows("social_posts", (q) =>
+        q.select(POST_SELECT).order("created_at", { ascending: false }).limit(50),
+      ),
+    };
+  } catch (error) {
+    if (!isMissingBackendError(error)) throw error;
+  }
+  try {
+    return {
+      audienceReady: false,
+      rows: await rows("social_posts", (q) =>
+        q.select(POST_SELECT_NO_AUDIENCE).order("created_at", { ascending: false }).limit(50),
+      ),
+    };
+  } catch (error) {
+    if (!isMissingBackendError(error)) throw error;
+    return {
+      audienceReady: false,
+      rows: await rows("social_posts", (q) =>
+        q
+          .select("id, user_id, circle_id, body, image_url, created_at, kind, life_event")
+          .order("created_at", { ascending: false })
+          .limit(50),
+      ),
+    };
+  }
+}
+
+async function loadStoryRows(): Promise<Row[]> {
+  try {
+    return await rows("social_stories", (q) =>
       q
-        .select(
-          "id, user_id, circle_id, body, image_url, created_at, kind, life_event, shared_from_post_id, shared_original_unavailable, admin_hidden_at",
-        )
+        .select("id, user_id, image_url, caption, admin_hidden_at")
+        .gt("expires_at", new Date().toISOString())
         .order("created_at", { ascending: false })
         .limit(50),
     );
   } catch (error) {
     if (!isMissingBackendError(error)) throw error;
-    return rows("social_posts", (q) =>
+    return rows("social_stories", (q) =>
       q
-        .select("id, user_id, circle_id, body, image_url, created_at, kind, life_event")
+        .select("id, user_id, image_url, caption")
+        .gt("expires_at", new Date().toISOString())
         .order("created_at", { ascending: false })
         .limit(50),
     );
+  }
+}
+
+async function loadCloseFriendIds(userId: string): Promise<{ ids: string[]; ready: boolean }> {
+  try {
+    const result = await rows("social_close_friends", (q) =>
+      q.select("friend_id").eq("owner_id", userId).limit(500),
+    );
+    return { ids: result.map((row) => text(row.friend_id)).filter(Boolean), ready: true };
+  } catch (error) {
+    if (isMissingBackendError(error)) return { ids: [], ready: false };
+    throw error;
   }
 }
 
@@ -707,6 +1018,19 @@ async function loadRemovedSuggestionRows(
     if (isMissingBackendError(error)) return { ids: [], ready: false };
     throw error;
   }
+}
+
+async function loadHelperStatus(): Promise<{ isHelper: boolean; ready: boolean }> {
+  const { data, error } = await db.rpc("social_is_community_helper");
+  if (error) {
+    if (isMissingBackendError(error)) return { isHelper: false, ready: false };
+    throw error;
+  }
+  return { isHelper: data === true, ready: true };
+}
+
+export async function loadCommunityHelperStatus(): Promise<boolean> {
+  return (await loadHelperStatus()).isHelper;
 }
 
 export async function loadCommunity(userId: string): Promise<CommunityLoad> {
@@ -739,7 +1063,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
   try {
     const [
       profileRows,
-      postRows,
+      postLoad,
       likeRows,
       savedRows,
       followRows,
@@ -758,6 +1082,9 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       blockRows,
       removedSuggestionLoad,
       isAdmin,
+      closeFriendLoad,
+      helperLoad,
+      myCircleSettingsLoad,
     ] = await Promise.all([
       loadPeopleRows(),
       loadPostRows(),
@@ -769,13 +1096,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       optionalRows("social_comment_reactions", (q) =>
         q.select("comment_id, user_id, reaction").limit(5000),
       ),
-      rows("social_stories", (q) =>
-        q
-          .select("id, user_id, image_url, caption")
-          .gt("expires_at", new Date().toISOString())
-          .order("created_at", { ascending: false })
-          .limit(50),
-      ),
+      loadStoryRows(),
       rows("social_friendships", (q) =>
         q
           .select("id, requester_id, addressee_id, status")
@@ -812,7 +1133,11 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       rows("social_blocks", (q) => q.select("blocked_id").eq("blocker_id", userId)),
       loadRemovedSuggestionRows(userId),
       loadCommunityAdminStatus(),
+      loadCloseFriendIds(userId),
+      loadHelperStatus(),
+      loadMyCircleSettings(),
     ]);
+    const postRows = postLoad.rows;
 
     const blocked = new Set(blockRows.map((row) => text(row.blocked_id)));
     const peopleById = new Map(
@@ -821,10 +1146,22 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
         .map((row) => [text(row.id), personFromProfile(row)]),
     );
     const person = (id: string) => peopleById.get(id) ?? personFromProfile(undefined, id);
+    // Defense in depth. Database rules decide who can see a post. Comments,
+    // likes and reactions for any other post are dropped here too.
+    const visiblePostIds = new Set<string>([
+      ...postRows.filter((row) => !blocked.has(text(row.user_id))).map((row) => text(row.id)),
+      ...(postRows.map((row) => nullableText(row.shared_from_post_id)).filter(Boolean) as string[]),
+    ]);
+    const visibleCommentIds = new Set(
+      commentRows
+        .filter((row) => visiblePostIds.has(text(row.post_id)) && !blocked.has(text(row.user_id)))
+        .map((row) => text(row.id)),
+    );
     const reactionCountsByComment = new Map<string, Partial<Record<CommentReaction, number>>>();
     const myReactionByComment = new Map<string, CommentReaction>();
     for (const row of commentReactionRows) {
       if (blocked.has(text(row.user_id))) continue;
+      if (!visibleCommentIds.has(text(row.comment_id))) continue;
       const reaction = text(row.reaction) as CommentReaction;
       if (!["like", "love", "haha", "care", "sad", "angry"].includes(reaction)) continue;
       const commentId = text(row.comment_id);
@@ -836,6 +1173,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
     const commentsByPost = new Map<string, CommunityComment[]>();
     for (const row of commentRows) {
       if (blocked.has(text(row.user_id))) continue;
+      if (!visiblePostIds.has(text(row.post_id))) continue;
       const id = text(row.id);
       const comment: CommunityComment = {
         id,
@@ -858,26 +1196,39 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
     if (originalIds.length) {
       try {
         originalRows = await rows("social_posts", (q) =>
-          q
-            .select(
-              "id, user_id, circle_id, body, image_url, created_at, kind, life_event, shared_from_post_id, shared_original_unavailable, admin_hidden_at",
-            )
-            .in("id", originalIds),
+          q.select(POST_SELECT).in("id", originalIds),
         );
       } catch (error) {
         if (!isMissingBackendError(error)) throw error;
-        originalRows = await optionalRows("social_posts", (q) =>
-          q
-            .select(
-              "id, user_id, circle_id, body, image_url, created_at, kind, life_event, shared_from_post_id, shared_original_unavailable",
-            )
-            .in("id", originalIds),
-        );
+        try {
+          originalRows = await rows("social_posts", (q) =>
+            q.select(POST_SELECT_NO_AUDIENCE).in("id", originalIds),
+          );
+        } catch (fallbackError) {
+          if (!isMissingBackendError(fallbackError)) throw fallbackError;
+          originalRows = await optionalRows("social_posts", (q) =>
+            q
+              .select(
+                "id, user_id, circle_id, body, image_url, created_at, kind, life_event, shared_from_post_id, shared_original_unavailable",
+              )
+              .in("id", originalIds),
+          );
+        }
       }
     }
     const mapPost = (row: Row): CommunityPost => {
       const id = text(row.id);
-      const likes = likeRows.filter((like) => text(like.post_id) === id);
+      const likes = visiblePostIds.has(id)
+        ? likeRows.filter((like) => text(like.post_id) === id && !blocked.has(text(like.user_id)))
+        : [];
+      const audienceSelection = cleanAudienceSelection(
+        {
+          audience: normalizeAudience(row.audience),
+          includeIds: text(row.user_id) === userId ? stringArray(row.audience_include_ids) : [],
+          excludeIds: text(row.user_id) === userId ? stringArray(row.audience_exclude_ids) : [],
+        },
+        nullableText(row.circle_id),
+      );
       return {
         id,
         userId: text(row.user_id),
@@ -892,11 +1243,14 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
         comments: commentsByPost.get(id) ?? [],
         kind: (["life_event", "profile_picture", "cover_photo"].includes(text(row.kind))
           ? text(row.kind)
-          : "post") as CommunityPost["kind"],
+          : "post") as NonNullable<CommunityPost["kind"]>,
         lifeEvent: nullableText(row.life_event),
         sharedFromPostId: nullableText(row.shared_from_post_id),
         sharedOriginalUnavailable: row.shared_original_unavailable === true,
         adminHidden: Boolean(nullableText(row.admin_hidden_at)),
+        audience: audienceSelection.audience,
+        audienceIncludeIds: audienceSelection.includeIds,
+        audienceExcludeIds: audienceSelection.excludeIds,
       };
     };
     const sharedOriginals = originalRows
@@ -974,6 +1328,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       posts,
       stories: storyRows
         .filter((row) => !blocked.has(text(row.user_id)))
+        .filter((row) => !row.admin_hidden_at && row.admin_hidden !== true)
         .map((row) => ({
           id: text(row.id),
           userId: text(row.user_id),
@@ -990,7 +1345,10 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
           (member) => text(member.circle_id) === id && !blocked.has(text(member.user_id)),
         );
         const mine = memberRows.find((member) => text(member.user_id) === userId);
-        const lastSeenAt = nullableText(mine?.last_seen_at);
+        const mySettings = myCircleSettingsLoad.rows.find(
+          (setting) => text(setting.circle_id) === id,
+        );
+        const lastSeenAt = nullableText(mySettings?.last_seen_at);
         const meta = circlePostMetaRows.length
           ? circlePostMetaRows.filter((post) => text(post.circle_id) === id)
           : posts
@@ -1025,8 +1383,8 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
                   : 1,
             ),
           myRole: mine ? (text(mine.role) === "admin" ? "admin" : "member") : null,
-          pinned: Boolean(nullableText(mine?.pinned_at)),
-          notificationsEnabled: mine?.notifications_enabled !== false,
+          pinned: Boolean(nullableText(mySettings?.pinned_at)),
+          notificationsEnabled: mySettings?.notifications_enabled !== false,
           lastSeenAt,
           newPostCount:
             mine && lastSeenAt
@@ -1043,7 +1401,7 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
               .filter(Boolean)
               .sort()
               .at(-1) ?? null,
-          circlesReady: circleLoad.ready && memberLoad.ready,
+          circlesReady: circleLoad.ready && memberLoad.ready && myCircleSettingsLoad.ready,
         };
       }),
       conversations,
@@ -1065,6 +1423,14 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
       removedSuggestionIds: removedSuggestionLoad.ids,
       growthReady: removedSuggestionLoad.ready,
       isAdmin,
+      closeFriendIds: closeFriendLoad.ids,
+      defaultAudience: defaultAudienceFromProfile(me),
+      isHelper: helperLoad.isHelper,
+      securityReady:
+        postLoad.audienceReady &&
+        closeFriendLoad.ready &&
+        helperLoad.ready &&
+        me.default_post_audience !== undefined,
       notifications: notificationRows.map((row) => ({
         id: text(row.id),
         kind: text(row.kind),
@@ -1082,6 +1448,11 @@ export async function loadCommunity(userId: string): Promise<CommunityLoad> {
 async function must(result: PromiseLike<{ error: unknown }>) {
   const { error } = await result;
   if (error) throw error;
+}
+
+async function mustFriendly(result: PromiseLike<{ error: unknown }>, fallback: string) {
+  const { error } = await result;
+  if (error) throw new Error(friendlyCommunityError(error, fallback));
 }
 
 export function stripLegacySharedPrefix(body: string): string {
@@ -1108,6 +1479,12 @@ export async function createSharedPost(
   caption = "",
 ) {
   const root = original.sharedOriginal ?? original;
+  const originalLimited =
+    Boolean(root.circleId) ||
+    normalizeAudience(root.audience) !== "public" ||
+    (root.audienceIncludeIds?.length ?? 0) > 0 ||
+    (root.audienceExcludeIds?.length ?? 0) > 0 ||
+    normalizeAudience(original.audience) !== "public";
   const { error } = await db.from("social_posts").insert({
     user_id: userId,
     body: caption.trim(),
@@ -1117,18 +1494,28 @@ export async function createSharedPost(
     life_event: null,
     shared_from_post_id: root.id,
     shared_original_unavailable: false,
+    audience: "public",
+    audience_include_ids: [],
+    audience_exclude_ids: [],
   });
   if (!error) return;
   if (isMissingBackendError(error)) {
-    // Short deploy gap only. Copy clean words and picture, never the old
-    // Shared from line, so Community sharing still works before SQL is live.
+    if (originalLimited) {
+      throw new Error(
+        "Sharing this limited post needs the new Community database update first. Nothing was shared.",
+      );
+    }
+    // Short deploy gap only for a public original. Copy clean words and
+    // picture, never the old Shared from line.
     await createPost(userId, sharedPostBody(root), root.imageUrl, circleId);
     return;
   }
   if (text((error as Row).code) === "42501") {
     throw new Error("This post can only be shared where mothers can already see the original.");
   }
-  throw error;
+  throw new Error(
+    friendlyCommunityError(error, "This post could not be shared. Please try again."),
+  );
 }
 
 export async function createPost(
@@ -1136,9 +1523,14 @@ export async function createPost(
   body: string,
   imageUrl: string | null,
   circleId: string | null = null,
-  options: { kind?: CommunityPost["kind"]; lifeEvent?: string | null } = {},
+  options: {
+    kind?: CommunityPost["kind"];
+    lifeEvent?: string | null;
+    audience?: AudienceSelection;
+  } = {},
 ) {
   const kind = options.kind ?? "post";
+  const selection = cleanAudienceSelection(options.audience, circleId);
   const { error } = await db.from("social_posts").insert({
     user_id: userId,
     body: body.trim(),
@@ -1146,15 +1538,31 @@ export async function createPost(
     circle_id: circleId,
     kind,
     life_event: options.lifeEvent?.trim() || null,
+    audience: selection.audience,
+    audience_include_ids: selection.includeIds,
+    audience_exclude_ids: selection.excludeIds,
   });
   if (!error) return;
-  if (!isMissingBackendError(error)) throw error;
+  if (
+    isRestrictedAudience(selection) &&
+    (isAudienceBackendMissing(error) || isMissingBackendError(error))
+  ) {
+    throw new Error(
+      "This audience choice needs the new Community database update first. Your post was not shared.",
+    );
+  }
+  if (!isMissingBackendError(error)) {
+    throw new Error(
+      friendlyCommunityError(error, "Your post could not be shared. Please try again."),
+    );
+  }
   if (kind !== "post")
     throw new Error("This post type needs the new Community database update first.");
-  await must(
+  await mustFriendly(
     db
       .from("social_posts")
       .insert({ user_id: userId, body: body.trim(), image_url: imageUrl, circle_id: circleId }),
+    "Your post could not be shared. Please try again.",
   );
 }
 export const deletePost = (postId: string) =>
@@ -1172,12 +1580,17 @@ export async function addComment(
     body: body.trim(),
   });
   if (!error) return;
-  if (!isMissingBackendError(error)) throw error;
+  if (!isMissingBackendError(error)) {
+    throw new Error(
+      friendlyCommunityError(error, "Your comment could not be sent. Please try again."),
+    );
+  }
   if (parentCommentId) {
     throw new Error("Comment replies need the new Community database update first.");
   }
-  await must(
+  await mustFriendly(
     db.from("social_comments").insert({ user_id: userId, post_id: postId, body: body.trim() }),
+    "Your comment could not be sent. Please try again.",
   );
 }
 export const deleteComment = (commentId: string) =>
@@ -1210,7 +1623,10 @@ export const setLike = (userId: string, postId: string, liked: boolean) =>
     ? must(db.from("social_likes").insert({ user_id: userId, post_id: postId }))
     : must(db.from("social_likes").delete().eq("user_id", userId).eq("post_id", postId));
 export const createStory = (userId: string, imageUrl: string, caption = "") =>
-  must(db.from("social_stories").insert({ user_id: userId, image_url: imageUrl, caption }));
+  mustFriendly(
+    db.from("social_stories").insert({ user_id: userId, image_url: imageUrl, caption }),
+    "Your story could not be shared. Please try again.",
+  );
 export const sendFriendRequest = (userId: string, otherId: string) =>
   must(db.from("social_friendships").insert({ requester_id: userId, addressee_id: otherId }));
 export const answerFriendRequest = (id: string, accepted: boolean) =>
@@ -1339,10 +1755,11 @@ export async function startConversation(otherId: string): Promise<string> {
   return String(data);
 }
 export const sendMessage = (userId: string, conversationId: string, body: string) =>
-  must(
+  mustFriendly(
     db
       .from("social_messages")
       .insert({ sender_id: userId, conversation_id: conversationId, body: body.trim() }),
+    "Your message could not be sent. Please try again.",
   );
 export const markNotificationsRead = (userId: string) =>
   must(
@@ -1354,19 +1771,45 @@ export const markNotificationsRead = (userId: string) =>
   );
 export const blockUser = (userId: string, otherId: string) =>
   must(db.from("social_blocks").insert({ blocker_id: userId, blocked_id: otherId }));
-export const reportContent = (
+export async function reportContent(
   userId: string,
-  values: { reportedUserId?: string; postId?: string; commentId?: string; reason: string },
-) =>
-  must(
-    db.from("social_reports").insert({
-      reporter_id: userId,
-      reported_user_id: values.reportedUserId ?? null,
-      post_id: values.postId ?? null,
-      comment_id: values.commentId ?? null,
-      reason: values.reason.trim(),
-    }),
+  values: {
+    reportedUserId?: string;
+    postId?: string;
+    commentId?: string;
+    storyId?: string;
+    reason: string;
+  },
+): Promise<void> {
+  const { error } = await db.from("social_reports").insert({
+    reporter_id: userId,
+    reported_user_id: values.reportedUserId ?? null,
+    post_id: values.postId ?? null,
+    comment_id: values.commentId ?? null,
+    story_id: values.storyId ?? null,
+    reason: values.reason.trim(),
+  });
+  if (!error) return;
+  if (isMissingBackendError(error)) {
+    if (values.storyId) {
+      throw new Error("Story reports need the new Community database update first.");
+    }
+    await mustFriendly(
+      db.from("social_reports").insert({
+        reporter_id: userId,
+        reported_user_id: values.reportedUserId ?? null,
+        post_id: values.postId ?? null,
+        comment_id: values.commentId ?? null,
+        reason: values.reason.trim(),
+      }),
+      "Your report could not be sent. Please try again.",
+    );
+    return;
+  }
+  throw new Error(
+    friendlyCommunityError(error, "Your report could not be sent. Please try again."),
   );
+}
 export const setSavedPost = (userId: string, postId: string, saved: boolean) =>
   saved
     ? must(db.from("social_saved_posts").insert({ user_id: userId, post_id: postId }))
@@ -1381,8 +1824,85 @@ export const hidePost = (userId: string, postId: string) =>
   must(db.from("social_hidden_posts").insert({ user_id: userId, post_id: postId }));
 export const unhidePost = (userId: string, postId: string) =>
   must(db.from("social_hidden_posts").delete().eq("user_id", userId).eq("post_id", postId));
-export const editPost = (postId: string, body: string) =>
-  must(db.from("social_posts").update({ body: body.trim() }).eq("id", postId));
+export async function editPost(
+  postId: string,
+  body: string,
+  audience?: AudienceSelection,
+): Promise<void> {
+  const selection = audience ? cleanAudienceSelection(audience, null) : null;
+  const values: Row = { body: body.trim() };
+  if (selection) {
+    values.audience = selection.audience;
+    values.audience_include_ids = selection.includeIds;
+    values.audience_exclude_ids = selection.excludeIds;
+  }
+  const { error } = await db.from("social_posts").update(values).eq("id", postId);
+  if (!error) return;
+  if (selection && (isAudienceBackendMissing(error) || isMissingBackendError(error))) {
+    throw new Error(
+      "This audience choice needs the new Community database update first. Your post was not changed.",
+    );
+  }
+  throw new Error(
+    friendlyCommunityError(error, "Your post could not be updated. Please try again."),
+  );
+}
+
+export async function setCloseFriends(ids: string[]): Promise<void> {
+  const { data, error: userError } = await db.auth.getUser();
+  const userId = data.user?.id;
+  if (userError || !userId) throw new Error("Please sign in again, then try again.");
+  let current: string[];
+  try {
+    const loaded = await loadCloseFriendIds(userId);
+    if (!loaded.ready) {
+      throw new Error("Close Friends needs the new Community database update first.");
+    }
+    current = loaded.ids;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("database update")) throw error;
+    throw new Error(
+      friendlyCommunityError(error, "Close Friends could not be updated. Please try again."),
+    );
+  }
+  const next = [...new Set(stringArray(ids))].filter((id) => id !== userId);
+  const currentSet = new Set(current);
+  const nextSet = new Set(next);
+  const changes = [
+    ...current.filter((id) => !nextSet.has(id)).map((id) => ({ id, isClose: false })),
+    ...next.filter((id) => !currentSet.has(id)).map((id) => ({ id, isClose: true })),
+  ];
+  for (const change of changes) {
+    const { error } = await db.rpc("social_set_close_friend", {
+      p_friend_id: change.id,
+      p_is_close: change.isClose,
+    });
+    if (error) {
+      if (isMissingBackendError(error)) {
+        throw new Error("Close Friends needs the new Community database update first.");
+      }
+      throw new Error(
+        friendlyCommunityError(error, "Close Friends could not be updated. Please try again."),
+      );
+    }
+  }
+}
+
+export async function setDefaultAudience(selection: AudienceSelection): Promise<void> {
+  const clean = cleanAudienceSelection(selection, null);
+  const { error } = await db.rpc("social_set_default_audience", {
+    p_audience: clean.audience,
+    p_include_ids: clean.includeIds,
+    p_exclude_ids: clean.excludeIds,
+  });
+  if (!error) return;
+  if (isMissingBackendError(error)) {
+    throw new Error("Default audience needs the new Community database update first.");
+  }
+  throw new Error(
+    friendlyCommunityError(error, "Default audience could not be saved. Please try again."),
+  );
+}
 
 export async function removePeopleSuggestion(
   userId: string,
@@ -1536,7 +2056,9 @@ export async function loadCommunityAdminStatus(): Promise<boolean> {
 
 export async function loadCommunityReports(): Promise<CommunityReport[]> {
   const { data, error } = await db.rpc("social_admin_reports");
-  if (error) throw error;
+  if (error) {
+    throw new Error(friendlyCommunityError(error, "Reports could not load. Please try again."));
+  }
   return (Array.isArray(data) ? data : []).map((raw) => {
     const row = raw as Row;
     const personFor = (prefix: string): Person => ({
@@ -1564,13 +2086,23 @@ export async function loadCommunityReports(): Promise<CommunityReport[]> {
       contentHidden: row.content_hidden === true,
       reportedUserBlocked: row.reported_user_blocked === true,
       resolutionNote: nullableText(row.resolution_note),
+      storyId: nullableText(row.story_id),
+      storyCaption: nullableText(row.story_caption),
+      storyImageUrl: nullableText(row.story_image_url),
+      audience: row.audience ? normalizeAudience(row.audience) : null,
+      waitingForAdmin: row.waiting_for_admin === true,
+      canAct: typeof row.can_act === "boolean" ? row.can_act : undefined,
     };
   });
 }
 
 export async function loadCommunityAdminCounts(): Promise<CommunityAdminCounts> {
   const { data, error } = await db.rpc("social_admin_counts");
-  if (error) throw error;
+  if (error) {
+    throw new Error(
+      friendlyCommunityError(error, "Admin counts could not load. Please try again."),
+    );
+  }
   const row = (Array.isArray(data) ? data[0] : data) as Row | undefined;
   const count = (value: unknown) => {
     const number = Number(value);
@@ -1591,13 +2123,110 @@ export const actOnCommunityReport = (
   action: "resolve" | "dismiss" | "hide_content" | "block_user",
   note = "",
 ) =>
-  must(
+  mustFriendly(
     db.rpc("social_admin_act_report", {
       p_report_id: reportId,
       p_action: action,
       p_note: note.trim() || null,
     }),
+    "That report action did not work. Please try again.",
   );
+
+export async function searchHelpers(query: string): Promise<HelperCandidate[]> {
+  const { data, error } = await db.rpc("social_admin_search_helpers", {
+    p_query: query.trim(),
+  });
+  if (error) {
+    if (isMissingBackendError(error)) {
+      throw new Error("Helper tools need the new Community database update first.");
+    }
+    throw new Error(friendlyCommunityError(error, "Helper search did not work. Please try again."));
+  }
+  return (Array.isArray(data) ? data : []).map((raw) => {
+    const row = raw as Row;
+    return {
+      id: text(row.id),
+      displayName: text(row.display_name).trim() || "Mamagist mother",
+      username: nullableText(row.username),
+      avatarUrl: nullableText(row.avatar_url),
+      isVerified: row.is_verified === true,
+      isHelper: row.is_helper === true,
+      isAdmin: row.is_admin === true,
+    };
+  });
+}
+
+export async function setHelper(userId: string, isHelper: boolean): Promise<void> {
+  const { error } = await db.rpc("social_admin_set_helper", {
+    p_user_id: userId,
+    p_is_helper: isHelper,
+  });
+  if (!error) return;
+  if (isMissingBackendError(error)) {
+    throw new Error("Helper tools need the new Community database update first.");
+  }
+  throw new Error(
+    friendlyCommunityError(error, "Helper access could not be changed. Please try again."),
+  );
+}
+
+export async function loadAuditLog(limit = 30): Promise<AuditEntry[]> {
+  const safeLimit = Math.min(100, Math.max(1, Math.floor(limit) || 30));
+  const { data, error } = await db.rpc("social_admin_audit_log", { p_limit: safeLimit });
+  if (error) {
+    if (isMissingBackendError(error)) {
+      throw new Error("Recent actions need the new Community database update first.");
+    }
+    throw new Error(
+      friendlyCommunityError(error, "Recent actions could not load. Please try again."),
+    );
+  }
+  return (Array.isArray(data) ? data : []).map((raw) => {
+    const row = raw as Row;
+    return {
+      id: text(row.id),
+      actorId: nullableText(row.actor_id),
+      actorName: text(row.actor_name).trim() || "Mamagist admin",
+      actorRole: text(row.actor_role),
+      action: text(row.action),
+      targetType: text(row.target_type),
+      targetId: nullableText(row.target_id),
+      reportId: nullableText(row.report_id),
+      createdAt: text(row.created_at),
+    };
+  });
+}
+
+export async function loadBackupStatus(): Promise<string | null> {
+  const { data, error } = await db.rpc("social_admin_backup_status");
+  if (error) {
+    if (isMissingBackendError(error)) {
+      throw new Error("Backup status needs the new Community database update first.");
+    }
+    throw new Error(
+      friendlyCommunityError(error, "Backup status could not load. Please try again."),
+    );
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as Row | string | undefined;
+  if (typeof row === "string") return row.slice(0, 10) || null;
+  const value = row?.last_manual_backup_date;
+  return typeof value === "string" && value ? value.slice(0, 10) : null;
+}
+
+export async function setBackupDate(date: string): Promise<void> {
+  const clean = date.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+    throw new Error("Please choose a backup date.");
+  }
+  const { error } = await db.rpc("social_admin_set_backup_date", { p_date: clean });
+  if (!error) return;
+  if (isMissingBackendError(error)) {
+    throw new Error("Backup status needs the new Community database update first.");
+  }
+  throw new Error(
+    friendlyCommunityError(error, "Backup date could not be saved. Please try again."),
+  );
+}
 
 export const markConversationRead = (userId: string, conversationId: string) =>
   must(

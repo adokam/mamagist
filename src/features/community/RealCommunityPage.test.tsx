@@ -66,6 +66,8 @@ const api = vi.hoisted(() => ({
   sendFriendRequest: vi.fn(async () => undefined),
   savePublicProfile: vi.fn(async () => undefined),
   sendMessage: vi.fn(async () => undefined),
+  setCloseFriends: vi.fn(async () => undefined),
+  setDefaultAudience: vi.fn(async () => undefined),
   setCommentReaction: vi.fn(async () => undefined),
   setFollowing: vi.fn(async () => undefined),
   setLike: vi.fn(async () => undefined),
@@ -197,6 +199,9 @@ const data: CommunityData = {
       likeCount: 2,
       likedByMe: false,
       savedByMe: false,
+      audience: "public",
+      audienceIncludeIds: [],
+      audienceExcludeIds: [],
       comments: [],
     },
     {
@@ -210,6 +215,9 @@ const data: CommunityData = {
       likeCount: 0,
       likedByMe: false,
       savedByMe: false,
+      audience: "public",
+      audienceIncludeIds: [],
+      audienceExcludeIds: [],
       comments: [],
     },
   ],
@@ -257,6 +265,9 @@ const data: CommunityData = {
   hiddenPostIds: [],
   notifications: [],
   isAdmin: false,
+  closeFriendIds: [],
+  defaultAudience: { audience: "public", includeIds: [], excludeIds: [] },
+  isHelper: false,
 };
 
 describe("RealCommunityPage", () => {
@@ -404,7 +415,11 @@ describe("RealCommunityPage", () => {
       target: { value: "Edited first post." },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(api.editPost).toHaveBeenCalledWith("post-me", "Edited first post.");
+    expect(api.editPost).toHaveBeenCalledWith("post-me", "Edited first post.", {
+      audience: "public",
+      includeIds: [],
+      excludeIds: [],
+    });
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Post updated."));
   });
 });
@@ -478,6 +493,9 @@ describe("RealCommunityPage shared post card", () => {
           likeCount: 2,
           likedByMe: false,
           savedByMe: false,
+          audience: "public",
+          audienceIncludeIds: [],
+          audienceExcludeIds: [],
           comments: [],
           sharedFromPostId: original.id,
           sharedOriginal: original,
@@ -493,6 +511,9 @@ describe("RealCommunityPage shared post card", () => {
           likeCount: 0,
           likedByMe: false,
           savedByMe: false,
+          audience: "public",
+          audienceIncludeIds: [],
+          audienceExcludeIds: [],
           comments: [],
           sharedOriginalUnavailable: true,
         },
@@ -724,6 +745,9 @@ const circleData: CommunityData = {
       likeCount: 1,
       likedByMe: false,
       savedByMe: false,
+      audience: "public",
+      audienceIncludeIds: [],
+      audienceExcludeIds: [],
       comments: [],
     },
     {
@@ -737,6 +761,9 @@ const circleData: CommunityData = {
       likeCount: 0,
       likedByMe: false,
       savedByMe: false,
+      audience: "public",
+      audienceIncludeIds: [],
+      audienceExcludeIds: [],
       comments: [],
     },
     {
@@ -750,6 +777,9 @@ const circleData: CommunityData = {
       likeCount: 0,
       likedByMe: false,
       savedByMe: false,
+      audience: "public",
+      audienceIncludeIds: [],
+      audienceExcludeIds: [],
       comments: [],
     },
   ],

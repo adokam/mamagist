@@ -3,6 +3,7 @@ import {
   Outlet,
   Link,
   createRootRouteWithContext,
+  useLocation,
   useRouter,
   HeadContent,
   Scripts,
@@ -10,8 +11,8 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
+import { AppLockGate } from "@/features/app-lock/AppLock";
 import { AuthProvider } from "@/features/auth/AuthProvider";
-import { InactivityWatcher } from "@/features/auth/InactivityWatcher";
 import { PrivacyUpdateNotice } from "@/legal/PrivacyUpdateNotice";
 import { activePalette } from "@/config/theme";
 import { initTheme } from "@/features/settings/darkMode";
@@ -144,6 +145,7 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const pathname = useLocation({ select: (location) => location.pathname });
 
   // Start PWA capture once, in the browser only: install prompt, installed
   // state and service worker updates. The worker caches the app shell and
@@ -160,14 +162,14 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        {/* Warns in the last minute of inactivity, then signs her out on this phone. */}
-        <InactivityWatcher />
-        {/* App column: full width on phones, centered 430px column on bigger screens. */}
-        <div className="mx-auto min-h-dvh w-full max-w-[430px] bg-background">
-          <PrivacyUpdateNotice />
-          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-          <Outlet />
-        </div>
+        <AppLockGate pathname={pathname}>
+          {/* App column: full width on phones, centered 430px column on bigger screens. */}
+          <div className="mx-auto min-h-dvh w-full max-w-[430px] bg-background">
+            <PrivacyUpdateNotice />
+            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+            <Outlet />
+          </div>
+        </AppLockGate>
       </AuthProvider>
     </QueryClientProvider>
   );

@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 
 import { NameWithBadge } from "./Identity";
 import { PictureViewer, type PictureViewerAction } from "./PostMedia";
+import { SafeText } from "./SafeText";
 import { POST_LIST_CLASS } from "./timestamp";
 
 export type SocialProfilePerson = {
@@ -212,7 +213,7 @@ export function SocialProfile({
           <strong className="text-black dark:text-white">{counts.following}</strong> following ·{" "}
           <strong className="text-black dark:text-white">{counts.posts}</strong> posts
         </p>
-        {bio && <p className="mt-2 text-center text-[15px] leading-relaxed whitespace-pre-wrap">{bio}</p>}
+        {bio && <p className="mt-2 text-center text-[15px] leading-relaxed whitespace-pre-wrap"><SafeText text={bio} /></p>}
         {location && (
           <p className="mt-1.5 flex items-center justify-center gap-1.5 text-center text-[15px] font-semibold">
             <MapPin className="h-5 w-5 text-[#7b1e2b]" aria-hidden /> {location}

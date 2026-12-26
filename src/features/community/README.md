@@ -219,3 +219,29 @@ Community place lives in validated address search values: tab, Circles subtab, c
 - Invite landing is public and safe. It shows Mamagist logo, inviter public name, picture, username and badge, plus circle name and description when present. Signed-out visitors store only username and circle slug on the phone for up to 30 days. Attribution is claimed only before Community joining, first valid inviter wins, self invite and already-joined attribution are refused, and completion after joining sends at most one `invite_joined` notification with an hourly safety limit. Old usernames do not resolve. No user id is in the public link.
 - Migration `20261226220000_social_growth_invites_suggestions.sql` adds removed suggestions with RLS, invite attributions with no direct mother table access, invite preview, claim and complete RPCs, and the `invite_joined` notification kind. Before SQL is live, ranking and feed still work, remove suggestion works for the current screen, signed-in invite preview uses the safe public profile view, and attribution waits plainly.
 - Demo fallback mirrors joined circle Home posts, quiet circles, ranked suggestions with reasons, local remove, compact Home suggestions and local demo invite sheets.
+
+## Security batch (2026-12-26)
+
+- Post audience choices, a private Close Friends list and named include
+  or exclude choices decide who can read each post. Audience is checked
+  in the database, not only hidden in the app.
+- A Mamagist helper can see reported content only. Reports do not open
+  a mother's posts or friend messages to a helper.
+- Spam limits slow very fast posting and messaging without blocking
+  normal mothers.
+- `SafeText.tsx` renders post and comment text as plain text. Only http
+  and https links linkify. Outside links warn with the full address
+  before opening in a new tab with noopener and noreferrer. Links to
+  mamagist.vercel.app open directly. No HTML from a post is rendered.
+- `imagePrepare.ts` re-encodes pictures on the phone before upload.
+  Avatar caps at 1024, cover and circle at 1600, post and story at
+  2048 on the longest side. Output is JPEG quality 0.85 with metadata
+  stripped and rotation fixed. SVG is refused. GIF becomes a still
+  JPEG. A picture that cannot decode, such as HEIC on a browser
+  without support, fails with a plain message and the original file is
+  never uploaded as a fallback. Callers in upload flows must use this
+  helper for every community picture.
+- App lock, password rules, signup honeypot and Vercel headers are app
+  wide. See the security batch section in `ARCHITECTURE.md` and
+  `docs/SECURITY_AND_BACKUP.md`. The parent or owner must verify the
+  Supabase Auth settings in the dashboard.

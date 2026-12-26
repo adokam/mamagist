@@ -20,7 +20,8 @@ export function homeFeedPosts(data: CommunityData): CommunityPost[] {
 
   for (const post of data.posts) {
     if (seen.has(post.id) || hidden.has(post.id)) continue;
-    if (post.adminHidden && post.userId !== data.me.id && !data.isAdmin) continue;
+    if (post.adminHidden && post.userId !== data.me.id) continue;
+    if (post.audience === "only_me" && post.userId === data.me.id && !post.circleId) continue;
     if (post.circleId) {
       const circle = circlesById.get(post.circleId);
       if (!circle?.joined || circle.notificationsEnabled === false) continue;

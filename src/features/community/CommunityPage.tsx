@@ -13,7 +13,6 @@ import {
   Eye,
   EyeOff,
   Flag,
-  Globe2,
   Heart,
   House,
   Image as ImageIcon,
@@ -37,7 +36,16 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import { LogoMark } from "@/components/Logo";
 import { useAuth } from "@/features/auth/AuthProvider";
 
+import { AudienceIcon, AudiencePill, AudienceSelector } from "./AudienceSelector";
+import {
+  isLimitedAudience,
+  PUBLIC_AUDIENCE,
+  type AudiencePerson,
+  type AudienceSelection,
+  type PostAudience,
+} from "./audience";
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
+import { SafeText } from "./SafeText";
 import { DemoCircles } from "./DemoCircles";
 import { INITIAL_DEMO_CIRCLES, type DemoCircle } from "./demoCirclesData";
 import { InviteMotherButton } from "./InviteMother";
@@ -99,6 +107,9 @@ type Post = {
   imageUrl?: string | undefined;
   lifeEvent?: string | null;
   circleId?: string | null;
+  audience: PostAudience;
+  audienceIncludeIds: string[];
+  audienceExcludeIds: string[];
   sharedOriginal?: Post | null;
   sharedOriginalUnavailable?: boolean;
 };
@@ -115,6 +126,9 @@ const INITIAL_POSTS: Post[] = [
     initials: "M",
     text: "Welcome to Mamagist Community. This is where mothers support each other. Demo post only.",
     likes: 42,
+    audience: "public",
+    audienceIncludeIds: [],
+    audienceExcludeIds: [],
   },
   {
     id: 5,
@@ -125,6 +139,9 @@ const INITIAL_POSTS: Post[] = [
     initials: "D",
     text: "I am Debby, your Mamagist guide. Ask me in Ask Debby when you need help. Demo post only.",
     likes: 35,
+    audience: "public",
+    audienceIncludeIds: [],
+    audienceExcludeIds: [],
   },
   {
     id: 1,
@@ -134,6 +151,9 @@ const INITIAL_POSTS: Post[] = [
     initials: "CO",
     text: "Any tips for soothing a fussy newborn at night? We are in the thick of it!",
     likes: 18,
+    audience: "public",
+    audienceIncludeIds: [],
+    audienceExcludeIds: [],
   },
   {
     id: 2,
@@ -143,6 +163,9 @@ const INITIAL_POSTS: Post[] = [
     initials: "AB",
     text: "My check-up went well today. How are you all feeling?",
     likes: 24,
+    audience: "public",
+    audienceIncludeIds: [],
+    audienceExcludeIds: [],
   },
   {
     id: 3,
@@ -152,6 +175,9 @@ const INITIAL_POSTS: Post[] = [
     initials: "BE",
     text: "What is your go-to food idea for toddlers? I need fresh inspiration.",
     likes: 12,
+    audience: "public",
+    audienceIncludeIds: [],
+    audienceExcludeIds: [],
   },
   {
     id: 101,
@@ -161,6 +187,9 @@ const INITIAL_POSTS: Post[] = [
     initials: "AB",
     text: "Daily Help demo post. What helped your baby sleep better last night?",
     likes: 9,
+    audience: "public",
+    audienceIncludeIds: [],
+    audienceExcludeIds: [],
     circleId: "daily-help",
   },
   {
@@ -171,6 +200,9 @@ const INITIAL_POSTS: Post[] = [
     initials: "CO",
     text: "Daily Help demo post. Small reminder to drink water and rest when you can.",
     likes: 14,
+    audience: "public",
+    audienceIncludeIds: [],
+    audienceExcludeIds: [],
     circleId: "daily-help",
   },
   {
@@ -181,6 +213,9 @@ const INITIAL_POSTS: Post[] = [
     initials: "BE",
     text: "Mother Support demo post. You are not alone today.",
     likes: 11,
+    audience: "public",
+    audienceIncludeIds: [],
+    audienceExcludeIds: [],
     circleId: "mother-support",
   },
 ];
@@ -555,6 +590,12 @@ function DemoCommunityPage({
   const [composerLifeEvent, setComposerLifeEvent] = useState(false);
   const [composerFile, setComposerFile] = useState<File>();
   const [composerCircleId, setComposerCircleId] = useState<string | null>(null);
+  const [closeFriendIds, setCloseFriendIds] = useState<string[]>([]);
+  const [defaultAudience, setDefaultAudience] = useState<AudienceSelection>(PUBLIC_AUDIENCE);
+  const [editAudience, setEditAudience] = useState<AudienceSelection>(PUBLIC_AUDIENCE);
+  const [editAudienceOpen, setEditAudienceOpen] = useState(false);
+  const [changeAudiencePostId, setChangeAudiencePostId] = useState<number>();
+  const [helperPanelOpen, setHelperPanelOpen] = useState(false);
   const [profilePicture, setProfilePicture] = useState<string>();
   const [storyPicture, setStoryPicture] = useState<string>();
   const [circlePictures, setCirclePictures] = useState<Record<string, string>>({});
@@ -687,6 +728,31 @@ function DemoCommunityPage({
     setNotice(message);
   }
 
+  const demoAudienceFriends: AudiencePerson[] = (() => {
+    const seen = new Set<string>();
+    const people: AudiencePerson[] = [];
+    for (const person of [...CHATS, ...REQUESTS, ...PEOPLE]) {
+      if (seen.has(person.name)) continue;
+      seen.add(person.name);
+      people.push({
+        id: person.name,
+        name: person.name,
+        username: person.username,
+        initials: person.initials,
+      });
+    }
+    return people;
+  })();
+  const selectionForDemoPost = (post: Post): AudienceSelection => ({
+    audience: post.audience ?? "public",
+    includeIds: post.audienceIncludeIds ?? [],
+    excludeIds: post.audienceExcludeIds ?? [],
+  });
+  const demoPostIsLimited = (post: Post) => {
+    const root = post.sharedOriginal ?? post;
+    return Boolean(root.circleId) || isLimitedAudience(selectionForDemoPost(root));
+  };
+
   function fullDemoName(name: string) {
     const known = [
       ...INITIAL_POSTS.map((post) => post.name),
@@ -765,16 +831,22 @@ function DemoCommunityPage({
         imageUrl,
         lifeEvent: draft.lifeEvent,
         circleId: composerCircleId,
+        audience: composerCircleId ? "public" : draft.audience.audience,
+        audienceIncludeIds: composerCircleId ? [] : draft.audience.includeIds,
+        audienceExcludeIds: composerCircleId ? [] : draft.audience.excludeIds,
       },
       ...old,
     ]);
     setComposerFile(undefined);
+    if (!composerCircleId && draft.audience.setDefault) setDefaultAudience(draft.audience);
     demo(
-      composerCircleId
-        ? "Your demo circle post is showing on this phone only. Nothing was uploaded."
-        : draft.lifeEvent
-          ? "Your demo life event is showing on this phone only."
-          : "Your demo post is showing on this phone only. Nothing was uploaded.",
+      !composerCircleId && draft.audience.audience === "only_me"
+        ? "Your demo post is only for you. Find it on your demo profile."
+        : composerCircleId
+          ? "Your demo circle post is showing on this phone only. Nothing was uploaded."
+          : draft.lifeEvent
+            ? "Your demo life event is showing on this phone only."
+            : "Your demo post is showing on this phone only. Nothing was uploaded.",
     );
     return true;
   }
@@ -782,6 +854,12 @@ function DemoCommunityPage({
   async function shareDemoPost(post: Post, choice: ShareChoice) {
     setMenuPostId(undefined);
     const original = post.sharedOriginal ?? post;
+    if (demoPostIsLimited(post) && (choice.kind === "friend" || choice.kind === "outside")) {
+      demo(
+        "This post has a limited audience. Sending it to a friend or outside Mamagist would widen who can see it, so that choice is off. Share it to feed or to a circle and it keeps the same audience.",
+      );
+      return;
+    }
     if (choice.kind === "feed" || choice.kind === "circle") {
       setPosts((old) => [
         {
@@ -794,6 +872,9 @@ function DemoCommunityPage({
           text: "",
           likes: 0,
           circleId: choice.kind === "circle" ? choice.id : null,
+          audience: original.audience,
+          audienceIncludeIds: original.audienceIncludeIds,
+          audienceExcludeIds: original.audienceExcludeIds,
           sharedOriginal: original,
         },
         ...old,
@@ -1075,6 +1156,7 @@ function DemoCommunityPage({
     .filter((post) => {
       if (blockedNames[post.name]) return false;
       if (showSaved) return saved[post.id];
+      if (post.audience === "only_me") return false;
       if (hiddenPosts[post.id]) return false;
       if (!post.circleId) return true;
       const circle = demoCircles.find((item) => item.id === post.circleId);
@@ -1237,6 +1319,16 @@ function DemoCommunityPage({
     );
   }
 
+  const selectedProfilePosts = selectedDemoName
+    ? posts.filter(
+        (post) =>
+          post.name === selectedDemoName &&
+          !post.circleId &&
+          !hiddenPosts[post.id] &&
+          (selectedDemoName === demoName || post.audience === "public"),
+      )
+    : [];
+
   function demoPostCard(post: Post) {
     const isLiked = Boolean(liked[post.id]);
     return (
@@ -1259,7 +1351,7 @@ function DemoCommunityPage({
               <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
                 <FacebookTimestamp iso={post.createdAt} /> · Demo
                 {post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""}{" "}
-                <Globe2 className="h-3.5 w-3.5" aria-hidden />
+                <AudienceIcon audience={post.circleId ? "circle" : post.audience} />
               </span>
             </span>
           </button>
@@ -1423,6 +1515,7 @@ function DemoCommunityPage({
                   onClick={() => {
                     setEditingPostId(post.id);
                     setEditDraft(post.text);
+                    setEditAudience(selectionForDemoPost(post));
                     setMenuPostId(undefined);
                   }}
                   className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
@@ -1430,6 +1523,19 @@ function DemoCommunityPage({
                   <Pencil className="h-5 w-5" aria-hidden />
                   Edit post
                 </button>
+                {!post.circleId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChangeAudiencePostId(post.id);
+                      setMenuPostId(undefined);
+                    }}
+                    className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold"
+                  >
+                    <Users className="h-5 w-5" aria-hidden />
+                    Change audience
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1457,6 +1563,11 @@ function DemoCommunityPage({
                 className="w-full resize-none rounded-2xl bg-[#fff3ec] p-3 text-[15px] outline-none dark:bg-[#1c1c1e]"
               />
             </label>
+            {!post.circleId && (
+              <div className="mt-2">
+                <AudiencePill selection={editAudience} onClick={() => setEditAudienceOpen(true)} />
+              </div>
+            )}
             <div className="mt-2 flex gap-2">
               <button
                 type="button"
@@ -1464,9 +1575,22 @@ function DemoCommunityPage({
                 onClick={() => {
                   setPosts((old) =>
                     old.map((item) =>
-                      item.id === post.id ? { ...item, text: editDraft.trim() } : item,
+                      item.id === post.id
+                        ? {
+                            ...item,
+                            text: editDraft.trim(),
+                            ...(item.circleId
+                              ? {}
+                              : {
+                                  audience: editAudience.audience,
+                                  audienceIncludeIds: editAudience.includeIds,
+                                  audienceExcludeIds: editAudience.excludeIds,
+                                }),
+                          }
+                        : item,
                     ),
                   );
+                  if (!post.circleId && editAudience.setDefault) setDefaultAudience(editAudience);
                   setEditingPostId(undefined);
                   demo("Demo post updated.");
                 }}
@@ -1485,7 +1609,7 @@ function DemoCommunityPage({
           </div>
         ) : (
           <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-            {post.text}
+            <SafeText text={post.text} />
           </p>
         )}
         {post.imageUrl && (
@@ -1522,13 +1646,17 @@ function DemoCommunityPage({
                     )}
                     <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
                       <FacebookTimestamp iso={post.sharedOriginal.createdAt} /> ·{" "}
-                      <Globe2 className="h-3.5 w-3.5" aria-label="Original public post" />
+                      <AudienceIcon
+                        audience={
+                          post.sharedOriginal.circleId ? "circle" : post.sharedOriginal.audience
+                        }
+                      />
                     </span>
                   </span>
                 </button>
                 {post.sharedOriginal.text && (
                   <p className="px-3 pt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-                    {post.sharedOriginal.text}
+                    <SafeText text={post.sharedOriginal.text} />
                   </p>
                 )}
                 {post.sharedOriginal.imageUrl && (
@@ -1692,9 +1820,7 @@ function DemoCommunityPage({
             friends: 4,
             followers: followingNames[selectedDemoName] ? 1 : 0,
             following: 0,
-            posts: posts.filter(
-              (post) => post.name === selectedDemoName && !post.circleId && !hiddenPosts[post.id],
-            ).length,
+            posts: selectedProfilePosts.length,
           }}
           friends={[...REQUESTS, ...PEOPLE]
             .filter((person) => person.name !== selectedDemoName)
@@ -1706,8 +1832,8 @@ function DemoCommunityPage({
               avatarUrl: null,
               initials: person.initials,
             }))}
-          photos={posts
-            .filter((post) => post.name === selectedDemoName && post.imageUrl)
+          photos={selectedProfilePosts
+            .filter((post) => post.imageUrl)
             .map((post) => post.imageUrl!)}
           onBack={() => setSelectedDemoName(undefined)}
           onMenu={() => demo("Profile menu will open here in the real Community.")}
@@ -1783,6 +1909,15 @@ function DemoCommunityPage({
               >
                 <Flag className="h-5 w-5" aria-hidden /> Report impersonation
               </button>
+              {selectedDemoName === demoName && (
+                <button
+                  type="button"
+                  onClick={() => setHelperPanelOpen(true)}
+                  className="flex h-11 items-center justify-center gap-2 rounded-full bg-[#fff3ec] text-sm font-extrabold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]"
+                >
+                  <Flag className="h-5 w-5" aria-hidden /> Helper panel
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1797,36 +1932,30 @@ function DemoCommunityPage({
             </div>
           }
           posts={
-            posts.filter(
-              (post) => post.name === selectedDemoName && !post.circleId && !hiddenPosts[post.id],
-            ).length ? (
-              posts
-                .filter(
-                  (post) =>
-                    post.name === selectedDemoName && !post.circleId && !hiddenPosts[post.id],
-                )
-                .map((post) => (
-                  <article key={post.id} className={POST_SECTION_CLASS}>
-                    <p className="px-4 text-xs font-bold text-black/55 dark:text-white/55">
-                      <FacebookTimestamp iso={post.createdAt} /> · Demo
-                      {post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""}
+            selectedProfilePosts.length ? (
+              selectedProfilePosts.map((post) => (
+                <article key={post.id} className={POST_SECTION_CLASS}>
+                  <p className="flex items-center gap-1 px-4 text-xs font-bold text-black/55 dark:text-white/55">
+                    <FacebookTimestamp iso={post.createdAt} /> · Demo
+                    {post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""}
+                    <AudienceIcon audience={post.audience} />
+                  </p>
+                  {post.text && (
+                    <p className="mt-1 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
+                      <SafeText text={post.text} />
                     </p>
-                    {post.text && (
-                      <p className="mt-1 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-                        {post.text}
-                      </p>
-                    )}
-                    {post.imageUrl && (
-                      <PostImage
-                        edgeToEdge
-                        src={post.imageUrl}
-                        alt="Demo post picture preview"
-                        authorName={post.name}
-                        onOpen={() => setViewerPostId(post.id)}
-                      />
-                    )}
-                  </article>
-                ))
+                  )}
+                  {post.imageUrl && (
+                    <PostImage
+                      edgeToEdge
+                      src={post.imageUrl}
+                      alt="Demo post picture preview"
+                      authorName={post.name}
+                      onOpen={() => setViewerPostId(post.id)}
+                    />
+                  )}
+                </article>
+              ))
             ) : (
               <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">
                 No demo posts yet.
@@ -2189,14 +2318,14 @@ function DemoCommunityPage({
 
           <div className="mt-4 space-y-2.5">
             <p className="max-w-[82%] rounded-2xl rounded-bl-md bg-[#fff3ec] px-3 py-2 text-[15px] dark:bg-[#1c1c1e]">
-              {CHATS.find((chat) => chat.name === openChat)?.text}
+              <SafeText text={CHATS.find((chat) => chat.name === openChat)?.text ?? ""} />
             </p>
             {(chatMessages[openChat] ?? []).map((message, index) => (
               <p
                 key={`${message}-${index}`}
                 className="ml-auto max-w-[82%] rounded-2xl rounded-br-md bg-[#7b1e2b] px-3 py-2 text-[15px] text-white"
               >
-                {message}
+                <SafeText text={message} />
               </p>
             ))}
           </div>
@@ -2298,10 +2427,16 @@ function DemoCommunityPage({
           }
           initialLifeEvent={composerLifeEvent}
           initialFile={composerFile}
-          audienceLabel={
+          initialAudience={defaultAudience}
+          audienceFriends={demoAudienceFriends}
+          closeFriendIds={closeFriendIds}
+          onCloseFriendsChange={setCloseFriendIds}
+          circleName={
             composerCircleId
-              ? (CIRCLES.find((circle) => circle.id === composerCircleId)?.name ?? "Demo circle")
-              : "Joined mothers"
+              ? (demoCircles.find((circle) => circle.id === composerCircleId)?.name ??
+                CIRCLES.find((circle) => circle.id === composerCircleId)?.name ??
+                "Demo circle")
+              : null
           }
           onClose={() => {
             setComposerOpen(false);
@@ -2323,6 +2458,10 @@ function DemoCommunityPage({
           onOpenProfile={(item) => {
             setStoryIndex(undefined);
             openDemoProfile(item.authorName);
+          }}
+          onReport={() => {
+            setStoryIndex(undefined);
+            demo("Story report sent in this demo.");
           }}
         />
       )}
@@ -2461,9 +2600,86 @@ function DemoCommunityPage({
             isVerified: chat.isVerified,
             avatar: <Avatar initials={chat.initials} size="h-10 w-10 text-xs" />,
           }))}
+          limitedAudience={demoPostIsLimited(shareTarget)}
           onClose={() => setSharePostId(undefined)}
           onShare={(choice) => void shareDemoPost(shareTarget, choice)}
         />
+      )}
+      {editAudienceOpen && editingPostId && (
+        <AudienceSelector
+          value={editAudience}
+          friends={demoAudienceFriends}
+          closeFriendIds={closeFriendIds}
+          onCloseFriendsChange={setCloseFriendIds}
+          onClose={() => setEditAudienceOpen(false)}
+          onDone={(selection) => setEditAudience(selection)}
+        />
+      )}
+      {changeAudiencePostId &&
+        (() => {
+          const target = posts.find((post) => post.id === changeAudiencePostId);
+          if (!target || target.name !== demoName || target.circleId) return null;
+          return (
+            <AudienceSelector
+              value={selectionForDemoPost(target)}
+              friends={demoAudienceFriends}
+              closeFriendIds={closeFriendIds}
+              onCloseFriendsChange={setCloseFriendIds}
+              onClose={() => setChangeAudiencePostId(undefined)}
+              onDone={(selection) => {
+                setPosts((old) =>
+                  old.map((item) =>
+                    item.id === target.id
+                      ? {
+                          ...item,
+                          audience: selection.audience,
+                          audienceIncludeIds: selection.includeIds,
+                          audienceExcludeIds: selection.excludeIds,
+                        }
+                      : item,
+                  ),
+                );
+                if (selection.setDefault) setDefaultAudience(selection);
+                demo("Demo audience updated.");
+              }}
+            />
+          );
+        })()}
+      {helperPanelOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Helper panel demo"
+          className="fixed inset-0 z-[80] flex items-end bg-black/55"
+        >
+          <button
+            type="button"
+            aria-label="Close helper panel demo"
+            onClick={() => setHelperPanelOpen(false)}
+            className="absolute inset-0"
+          />
+          <section className="relative w-full rounded-t-3xl bg-white px-4 pt-3 pb-6 text-black dark:bg-[#171717] dark:text-white">
+            <div className="mx-auto h-1.5 w-12 rounded-full bg-black/20 dark:bg-white/25" />
+            <h2 className="mt-3 text-xl font-black">Helper panel</h2>
+            <p className="mt-2 text-[15px] leading-relaxed text-black/65 dark:text-white/70">
+              Demo only. A chosen helper can see reports here and hide bad content. She cannot see
+              private pregnancy details.
+            </p>
+            <div className="mt-3 rounded-2xl bg-[#fff3ec] p-3 dark:bg-[#2b1116]">
+              <p className="font-extrabold">Sample report</p>
+              <p className="mt-1 text-sm font-semibold text-black/60 dark:text-white/65">
+                Bad words in a post. Waiting for a helper.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHelperPanelOpen(false)}
+              className="mt-4 h-11 w-full rounded-full bg-[#7b1e2b] font-extrabold text-white"
+            >
+              Close
+            </button>
+          </section>
+        </div>
       )}
     </main>
   );

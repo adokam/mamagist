@@ -9,6 +9,7 @@ import { LoadError } from "@/components/LoadError";
 import { PageHeader } from "@/components/PageHeader";
 import { TextInput } from "@/components/TextInput";
 import { clearDebbyMemory } from "@/features/ai-chat/debbyMemory";
+import { AppLockSettings } from "@/features/app-lock/AppLock";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { InstallAppButton } from "@/features/pwa/InstallAppButton";
 import { FormError } from "@/features/auth/FormField";
@@ -202,6 +203,10 @@ export function SettingsPage() {
             <Row label="Language" hint="Debby answers in the language you write.">
               <span className="text-base font-bold text-foreground">English</span>
             </Row>
+          </LineCard>
+
+          <LineCard>
+            <AppLockSettings />
           </LineCard>
 
           <button

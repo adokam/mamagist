@@ -111,6 +111,9 @@ vi.mock("@/features/community/communityApi", () => ({
         likeCount: 0,
         likedByMe: false,
         savedByMe: false,
+        audience: "public",
+        audienceIncludeIds: [],
+        audienceExcludeIds: [],
         comments: [],
       },
     ],
@@ -161,12 +164,17 @@ vi.mock("@/features/community/communityApi", () => ({
     hiddenPostIds: [],
     notifications: [],
     isAdmin: false,
+    closeFriendIds: [],
+    defaultAudience: { audience: "public", includeIds: [], excludeIds: [] },
+    isHelper: false,
   })),
   cacheCommunityForSession: vi.fn(),
   communityQueryKey: (userId: string) => ["community", userId],
   readCommunitySessionCache: vi.fn(() => undefined),
   loadCommunityAdminStatus: vi.fn(async () => false),
   deletePost: vi.fn(async () => undefined),
+  setCloseFriends: vi.fn(async () => undefined),
+  setDefaultAudience: vi.fn(async () => undefined),
   editPost: vi.fn(async () => undefined),
   setLike: vi.fn(async () => undefined),
   setSavedPost: vi.fn(async () => undefined),
@@ -202,7 +210,7 @@ describe("ProfilePage public preview", () => {
     expect((await screen.findAllByRole("heading", { name: "Daniel Ameh" })).length).toBeGreaterThan(
       0,
     );
-    expect(screen.getByText("Mother").className).toContain("text-center");
+    expect(screen.getByText("Mother").closest("p")?.className).toContain("text-center");
     expect(screen.getByText("@danielameh")).toBeTruthy();
     expect(screen.queryByLabelText("Verified official account")).toBeNull();
     expect(
@@ -210,7 +218,7 @@ describe("ProfilePage public preview", () => {
         .getAllByRole("heading", { name: "Daniel Ameh" })
         .some((heading) => heading.className.includes("text-center")),
     ).toBe(true);
-    expect(screen.getByText("Mother").parentElement?.className).toContain("text-center");
+    expect(screen.getByText("Mother").closest("p")?.className).toContain("text-center");
     expect(screen.getByRole("button", { name: "Update cover photo" }).className).toContain("h-10");
     expect(screen.queryByRole("button", { name: /Remove cover/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Change cover/ })).toBeNull();
@@ -237,6 +245,7 @@ describe("ProfilePage public preview", () => {
     expect(document.body.textContent).not.toContain("First baby");
     const menu = await openMenu();
     expect(within(menu).getByRole("button", { name: /View as public/ })).toBeTruthy();
+    expect(within(menu).getByRole("button", { name: /Close Friends/ })).toBeTruthy();
     expect(within(menu).getByRole("button", { name: /Saved posts/ })).toBeTruthy();
     expect(within(menu).getByRole("button", { name: /My pregnancy details/ })).toBeTruthy();
     expect(within(menu).getByRole("button", { name: /Settings/ })).toBeTruthy();
