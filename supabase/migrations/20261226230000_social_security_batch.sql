@@ -213,7 +213,7 @@ revoke all on function public.social_validate_audience_people(uuid, text, uuid[]
 -- Central audience check. Admin and helper do not pass here merely because
 -- of role. Reported private content is returned only by report RPCs.
 create or replace function public.social_post_visible_to(
-  p_post uuid,
+  p_post_id uuid,
   p_viewer uuid,
   p_ignore_hidden boolean default false
 )
@@ -226,7 +226,7 @@ begin
   if p_viewer is null or not public.social_has_community_consent(p_viewer) then
     return false;
   end if;
-  select * into post_row from public.social_posts where id = p_post;
+  select * into post_row from public.social_posts where id = p_post_id;
   if not found then return false; end if;
   if public.social_is_blocked(p_viewer, post_row.user_id) then return false; end if;
   if not p_ignore_hidden and post_row.admin_hidden_at is not null

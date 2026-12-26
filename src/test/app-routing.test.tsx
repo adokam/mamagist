@@ -65,6 +65,8 @@ describe("App routing", () => {
     "/community?tab=saved",
     "/profile",
     "/profile?view=menu",
+    "/profile?view=helper",
+    "/profile?view=close-friends",
     "/settings",
     "/daily",
     "/tools/kick-counter",

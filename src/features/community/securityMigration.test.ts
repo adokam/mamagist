@@ -8,6 +8,10 @@ describe("security migration safety", () => {
     expect(sql).toContain("audience text not null default 'public'");
     expect(sql).toContain("'public','friends','close_friends','only_me','include','exclude'");
     expect(sql).toContain("social_post_visible_to");
+    expect(sql).toContain(
+      "create or replace function public.social_post_visible_to(\n  p_post_id uuid,\n  p_viewer uuid,\n  p_ignore_hidden boolean default false\n)",
+    );
+    expect(sql).not.toContain("p_post uuid");
     expect(sql).toContain("social_close_friends");
     expect(sql).toContain("owner_id = auth.uid()");
   });

@@ -1,6 +1,7 @@
 import { Camera, Eye, Image as ImageIcon, Loader2, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { normalizeAudience } from "./audience";
 import {
   createPost,
   deleteCommunityPicture,
@@ -25,6 +26,15 @@ async function squarePicture(file: File, zoom: number, x: number, y: number): Pr
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
   if (!blob) throw new Error("Could not prepare this picture.");
   return new File([blob], "profile-picture.jpg", { type: "image/jpeg" });
+}
+
+
+function defaultAudience(profile: OwnPublicProfile | null) {
+  return {
+    audience: normalizeAudience(profile?.default_post_audience),
+    includeIds: profile?.default_audience_include_ids ?? [],
+    excludeIds: profile?.default_audience_exclude_ids ?? [],
+  };
 }
 
 export function ProfilePictureButton({
@@ -79,7 +89,7 @@ export function ProfilePictureButton({
       const prepared = await squarePicture(file, zoom, x, y);
       const url = await uploadCommunityPicture(userId, prepared, "avatar");
       await savePublicProfile(userId, { avatar_url: url });
-      await createPost(userId, "", url, null, { kind: "profile_picture" });
+      await createPost(userId, "", url, null, { kind: "profile_picture", audience: defaultAudience(profile) });
       await onSaved();
       setMessage("Profile picture updated everywhere.");
       setFile(undefined); setPreview("");
@@ -187,7 +197,7 @@ export function CoverPictureButton({
     try {
       const url = await uploadCommunityPicture(userId, file, "cover");
       await savePublicProfile(userId, { cover_url: url });
-      await createPost(userId, "", url, null, { kind: "cover_photo" });
+      await createPost(userId, "", url, null, { kind: "cover_photo", audience: defaultAudience(profile) });
       await onSaved();
       setMessage("Cover photo updated.");
       window.setTimeout(() => setOpen(false), 700);

@@ -23,6 +23,9 @@ const profile = {
   bio: null,
   location: null,
   community_consent_at: "2026-12-25T00:00:00Z",
+  default_post_audience: "exclude" as const,
+  default_audience_include_ids: [],
+  default_audience_exclude_ids: ["hidden-friend"],
 };
 
 describe("ProfilePictureButton", () => {
@@ -51,7 +54,10 @@ describe("ProfilePictureButton", () => {
     await waitFor(() => expect(screen.getByText("Profile picture updated everywhere.")).toBeTruthy());
     expect(api.uploadCommunityPicture).toHaveBeenCalledWith("me", expect.any(File), "avatar");
     expect(api.savePublicProfile).toHaveBeenCalledWith("me", { avatar_url: "https://example.com/new.jpg" });
-    expect(api.createPost).toHaveBeenCalledWith("me", "", "https://example.com/new.jpg", null, { kind: "profile_picture" });
+    expect(api.createPost).toHaveBeenCalledWith("me", "", "https://example.com/new.jpg", null, {
+      kind: "profile_picture",
+      audience: { audience: "exclude", includeIds: [], excludeIds: ["hidden-friend"] },
+    });
     expect(api.deleteCommunityPicture).not.toHaveBeenCalled();
     expect(onSaved).toHaveBeenCalled();
   });
@@ -86,6 +92,15 @@ describe("ProfilePictureButton", () => {
     expect(screen.getByRole("dialog", { name: "Cover photo options" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /View cover/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Change cover/ })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Choose cover photo"), {
+      target: { files: [new File(["cover"], "cover.jpg", { type: "image/jpeg" })] },
+    });
+    await waitFor(() =>
+      expect(api.createPost).toHaveBeenCalledWith("me", "", "https://example.com/new.jpg", null, {
+        kind: "cover_photo",
+        audience: { audience: "exclude", includeIds: [], excludeIds: ["hidden-friend"] },
+      }),
+    );
     fireEvent.click(screen.getByRole("button", { name: /Remove cover/ }));
     await waitFor(() => expect(api.savePublicProfile).toHaveBeenCalledWith("me", { cover_url: null }));
     expect(onSaved).toHaveBeenCalled();
