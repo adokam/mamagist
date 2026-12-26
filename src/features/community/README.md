@@ -120,3 +120,9 @@ only. Community has no shield or Reports entry.
 - Reply opens a full Replies page with parent comment, nested replies and a focused input prefilled with the person name. Replies are one level in data. Replying to a reply stays in the same thread and mentions that person in the draft. Comment count includes replies.
 - Own comment or reply can be deleted. Other mothers comments can be reported or blocked. Admin report hide covers comments and replies through comment_id.
 - Database change is `supabase/migrations/20261226170000_social_comment_replies_reactions.sql`: parent_comment_id with one-level validation, social_comment_reactions with RLS, notification comment_id, comment_reply and comment_reaction kinds, and notify trigger updates. It must be run live once after `20261226160000`. Demo comments, replies and reactions stay local on the phone.
+
+## Post dividers and timestamps
+
+Feed, circle, saved, profile timeline and demo posts sit in white sections separated by a thick light gray band like Facebook. Dark mode uses black sections with a dark gray band.
+
+Timestamps read Just now under one minute, then 1m to 59m, 1h to 23h, 1d to 6d, then month and day, with the year added for earlier years. Values round down. Exact date and time are in the title and aria label. Posts, comments, replies, stories, notifications and chats use the same helper.

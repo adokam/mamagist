@@ -219,3 +219,8 @@ Multi-chat design (like Claude and ChatGPT, but Mamagist's own look):
 - Reply opens a full Replies page with parent comment, nested replies and a focused input prefilled with the person name. Replies are one level in data. Replying to a reply stays in the same thread and mentions that person in the draft. Comment count includes replies.
 - Own comment or reply can be deleted. Other mothers comments can be reported or blocked. Admin report hide covers comments and replies through comment_id.
 - Database change is `supabase/migrations/20261226170000_social_comment_replies_reactions.sql`: parent_comment_id with one-level validation, social_comment_reactions with RLS, notification comment_id, comment_reply and comment_reaction kinds, and notify trigger updates. It must be run live once after `20261226160000`. Demo comments, replies and reactions stay local on the phone.
+
+## Community post dividers and timestamps (2026-12-26)
+
+- Feed, circle, saved, profile timeline and demo posts are white sections in light mode and black sections in dark mode, separated by one thick light gray band like Facebook. Post pictures stay edge to edge, with header, text and actions padded.
+- Community timestamps use one helper: under one minute is Just now, then rounded-down minutes, hours and days, then month and day in the current year, with year added for earlier years. The exact date and time stay in the time element title and aria label. It is used for posts, comments, replies, stories, notifications, chat list and chat messages.

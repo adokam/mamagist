@@ -2,6 +2,7 @@ import { ArrowLeft, ChevronRight, ImagePlus, MapPin, MoreHorizontal } from "luci
 import { useState, type ReactNode } from "react";
 
 import { PictureViewer, type PictureViewerAction } from "./PostMedia";
+import { POST_LIST_CLASS } from "./timestamp";
 
 export type SocialProfilePerson = {
   id: string;
@@ -248,7 +249,7 @@ export function SocialProfile({
           </div>
           <h4 className="px-4 pt-6 text-lg font-black">Posts</h4>
           {composer && <div className="px-4 pt-3">{composer}</div>}
-          <div className="mt-3 border-t border-black/10 dark:border-white/15">{posts}</div>
+          <div className={POST_LIST_CLASS}>{posts}</div>
         </>
       )}
 

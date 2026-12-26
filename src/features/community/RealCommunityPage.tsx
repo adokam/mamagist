@@ -70,6 +70,7 @@ import {
   type PublicProfile,
 } from "./communityApi";
 import { CommentSheet } from "./CommentThread";
+import { FacebookTimestamp, POST_LIST_CLASS, POST_SECTION_CLASS } from "./timestamp";
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
 import { CoverPictureButton, ProfilePictureButton } from "./ProfilePictureEditor";
 import { buildPhotoAlbums, SocialProfile, type CommunityPhoto } from "./SocialProfile";
@@ -107,15 +108,6 @@ function Avatar({ person, size = "h-10 w-10 text-xs" }: { person: Person; size?:
       )}
     </span>
   );
-}
-
-function timeAgo(iso: string) {
-  const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
-  if (minutes < 1) return "Now";
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
 }
 
 export function CommunityConsent({
@@ -271,6 +263,7 @@ export function RealCommunityPage({
     avatarUrl: story.author.avatarUrl,
     initials: story.author.initials,
     caption: story.caption,
+    createdAt: story.createdAt,
     own: story.userId === userId,
   }));
   useCommunityBackClose(Boolean(menuPostId), () => setMenuPostId(undefined));
@@ -435,7 +428,7 @@ export function RealCommunityPage({
   function postCard(post: CommunityPost) {
     const own = post.userId === userId;
     return (
-      <article key={post.id} className="relative border-b border-black/10 py-3 dark:border-white/15">
+      <article key={post.id} className={POST_SECTION_CLASS}>
         <div className="flex items-center gap-3 px-4">
           <button
             type="button"
@@ -451,9 +444,7 @@ export function RealCommunityPage({
                 {post.kind === "cover_photo" && <span className="font-semibold"> updated cover photo</span>}
                 {post.kind === "life_event" && post.lifeEvent && <span className="font-semibold"> · Life event: {post.lifeEvent}</span>}
               </span>
-              <span className="block text-xs text-black/55 dark:text-white/55">
-                {timeAgo(post.createdAt)}
-              </span>
+              <FacebookTimestamp iso={post.createdAt} className="block text-xs text-black/55 dark:text-white/55" />
             </span>
           </button>
           <button
@@ -1044,7 +1035,7 @@ export function RealCommunityPage({
             </div>
           )}
           {tab === "saved" && <h2 className="px-4 pt-4 text-2xl font-black">Saved posts</h2>}
-          <div className="mt-3 border-t border-black/10 dark:border-white/15">
+          <div className={POST_LIST_CLASS}>
             {visiblePosts.length ? visiblePosts.map(postCard) : (
               <p className="px-4 py-8 text-center font-bold text-black/55 dark:text-white/55">
                 {tab === "saved" ? "No saved posts yet. Use the three dots on a post to save it." : "No posts yet. Share the first one."}
@@ -1187,7 +1178,7 @@ export function RealCommunityPage({
                   <span className="block truncate font-extrabold">{conversation.person.name}</span>
                   <span className="block truncate text-[13px] text-black/55 dark:text-white/55">{conversation.messages.at(-1)?.body ?? "Say hello"}</span>
                 </button>
-                <span className="text-xs font-bold text-[#7b1e2b]">{timeAgo(conversation.updatedAt)}</span>
+                <FacebookTimestamp iso={conversation.updatedAt} label="Last message" className="text-xs font-bold text-[#7b1e2b]" />
               </div>
             ))}
           </div>
@@ -1221,9 +1212,12 @@ export function RealCommunityPage({
           </div>
           <div className="mt-4 space-y-2.5">
             {openConversation.messages.map((message) => (
-              <p key={message.id} className={message.senderId === userId ? "ml-auto max-w-[82%] rounded-2xl rounded-br-md bg-[#7b1e2b] px-3 py-2 text-[15px] text-white" : "max-w-[82%] rounded-2xl rounded-bl-md bg-[#fff3ec] px-3 py-2 text-[15px] dark:bg-[#1c1c1e]"}>
-                {message.body}
-              </p>
+              <div key={message.id} className={message.senderId === userId ? "ml-auto max-w-[82%]" : "max-w-[82%]"}>
+                <p className={message.senderId === userId ? "rounded-2xl rounded-br-md bg-[#7b1e2b] px-3 py-2 text-[15px] text-white" : "rounded-2xl rounded-bl-md bg-[#fff3ec] px-3 py-2 text-[15px] dark:bg-[#1c1c1e]"}>
+                  {message.body}
+                </p>
+                <FacebookTimestamp iso={message.createdAt} label="Message sent" className={`mt-0.5 block px-1 text-[11px] font-bold text-black/45 dark:text-white/50 ${message.senderId === userId ? "text-right" : ""}`} />
+              </div>
             ))}
           </div>
           <form
@@ -1269,7 +1263,7 @@ export function RealCommunityPage({
                   )}{" "}
                   {item.body}
                 </p>
-                <span className="text-xs font-bold text-[#7b1e2b]">{timeAgo(item.createdAt)}</span>
+                <FacebookTimestamp iso={item.createdAt} label="Notification" className="text-xs font-bold text-[#7b1e2b]" />
               </div>
             )) : <p className="font-bold text-black/55 dark:text-white/55">No notifications yet.</p>}
           </div>

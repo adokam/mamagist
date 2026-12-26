@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 
+import { FacebookTimestamp } from "./timestamp";
+
 type BackEntry = {
   id: string;
   close: () => void;
@@ -101,6 +103,7 @@ export type StoryViewerItem = {
   avatarUrl?: string | null | undefined;
   initials?: string | undefined;
   caption?: string | undefined;
+  createdAt?: string | undefined;
   tone?: string | undefined;
   own?: boolean | undefined;
 };
@@ -201,7 +204,11 @@ export function StoryViewer({
           </span>
           <span className="min-w-0">
             <span className="block truncate font-extrabold">{story.own ? "Your Story" : story.authorName}</span>
-            <span className="block text-xs font-bold text-white/70">Story</span>
+            {story.createdAt ? (
+              <FacebookTimestamp iso={story.createdAt} label="Story posted" className="block text-xs font-bold text-white/70" />
+            ) : (
+              <span className="block text-xs font-bold text-white/70">Story</span>
+            )}
           </span>
         </button>
         {story.own && onAddStory && (

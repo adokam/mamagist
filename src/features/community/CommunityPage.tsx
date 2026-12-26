@@ -48,6 +48,7 @@ import {
   type Person,
 } from "./communityApi";
 import { SocialProfile } from "./SocialProfile";
+import { FacebookTimestamp, POST_LIST_CLASS, POST_SECTION_CLASS } from "./timestamp";
 import {
   PictureViewer,
   PostImage,
@@ -66,7 +67,7 @@ type PictureKind = "post" | "story" | "circle";
 type Post = {
   id: number;
   name: string;
-  time: string;
+  createdAt: string;
   initials: string;
   text: string;
   likes: number;
@@ -80,7 +81,7 @@ const INITIAL_POSTS: Post[] = [
   {
     id: 1,
     name: "Chiamaka O.",
-    time: "2h",
+    createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
     initials: "CO",
     text: "Any tips for soothing a fussy newborn at night? We are in the thick of it!",
     likes: 18,
@@ -88,7 +89,7 @@ const INITIAL_POSTS: Post[] = [
   {
     id: 2,
     name: "Aisha Bello",
-    time: "5h",
+    createdAt: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(),
     initials: "AB",
     text: "My check-up went well today. How are you all feeling?",
     likes: 24,
@@ -96,7 +97,7 @@ const INITIAL_POSTS: Post[] = [
   {
     id: 3,
     name: "Blessing E.",
-    time: "1d",
+    createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
     initials: "BE",
     text: "What is your go-to food idea for toddlers? I need fresh inspiration.",
     likes: 12,
@@ -154,9 +155,9 @@ const CIRCLES = [
 ];
 
 const CHATS = [
-  { name: "Chiamaka O.", text: "How is baby kicking today?", time: "2m", initials: "CO" },
-  { name: "Aisha Bello", text: "I packed my hospital bag already.", time: "1h", initials: "AB" },
-  { name: "Blessing E.", text: "Thank you for checking on me.", time: "3h", initials: "BE" },
+  { name: "Chiamaka O.", text: "How is baby kicking today?", createdAt: new Date(Date.now() - 2 * 60 * 1000).toISOString(), initials: "CO" },
+  { name: "Aisha Bello", text: "I packed my hospital bag already.", createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), initials: "AB" },
+  { name: "Blessing E.", text: "Thank you for checking on me.", createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(), initials: "BE" },
 ];
 
 function Avatar({
@@ -274,14 +275,16 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           avatarUrl: profilePicture,
           initials: "M",
           caption: "Your demo story. Nothing was uploaded.",
+          createdAt: new Date().toISOString(),
           own: true,
         }]
       : []),
-    ...STORIES.map((story) => ({
+    ...STORIES.map((story, index) => ({
       id: `demo-story-${story.name}`,
       authorName: fullDemoName(story.name),
       initials: story.initials,
       caption: "Demo story. Sample mother only.",
+      createdAt: new Date(Date.now() - (index + 1) * 60 * 60 * 1000).toISOString(),
       tone: story.tone,
     })),
   ];
@@ -369,7 +372,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
       {
         id: Date.now(),
         name: "You",
-        time: "Now",
+        createdAt: new Date().toISOString(),
         initials: "M",
         text: draft.text.trim(),
         likes: 0,
@@ -386,7 +389,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
   async function shareDemoPost(post: Post, choice: ShareChoice) {
     setMenuPostId(undefined);
     if (choice.kind === "feed") {
-      setPosts((old) => [{ ...post, id: Date.now(), name: "You", initials: "M", time: "Now", text: `Shared from ${post.name}\n\n${post.text}`, likes: 0 }, ...old]);
+      setPosts((old) => [{ ...post, id: Date.now(), name: "You", initials: "M", createdAt: new Date().toISOString(), text: `Shared from ${post.name}\n\n${post.text}`, likes: 0 }, ...old]);
       demo("Post shared to your demo feed.");
     } else if (choice.kind === "circle") {
       demo(`Post shared to ${choice.name} in this demo.`);
@@ -632,8 +635,8 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
 
           )}
           posts={posts.filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id]).length ? posts.filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id]).map((post) => (
-            <article key={post.id} className="border-b border-black/10 py-3 dark:border-white/15">
-              <p className="px-4 text-xs font-bold text-black/55 dark:text-white/55">{post.time} · Demo{post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""}</p>
+            <article key={post.id} className={POST_SECTION_CLASS}>
+              <p className="px-4 text-xs font-bold text-black/55 dark:text-white/55"><FacebookTimestamp iso={post.createdAt} /> · Demo{post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""}</p>
               {post.text && <p className="mt-1 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.text}</p>}
               {post.imageUrl && <PostImage edgeToEdge src={post.imageUrl} alt="Demo post picture preview" authorName={post.name} onOpen={() => setViewerPostId(post.id)} />}
             </article>
@@ -719,7 +722,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           </div>
 
           {showSaved && <h2 className="px-4 pt-4 text-2xl font-black">Saved posts</h2>}
-          <div className="mt-3 border-t border-black/10 dark:border-white/15">
+          <div className={POST_LIST_CLASS}>
             {posts
               .filter(
                 (post) =>
@@ -729,11 +732,8 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
               .map((post) => {
               const isLiked = Boolean(liked[post.id]);
               return (
-                <article
-                  key={post.id}
-                  className="relative border-b border-black/10 px-4 py-3 dark:border-white/15"
-                >
-                  <div className="flex items-center gap-3">
+                <article key={post.id} className={POST_SECTION_CLASS}>
+                  <div className="flex items-center gap-3 px-4">
                     <button
                       type="button"
                       aria-label={`Open ${post.name} profile`}
@@ -749,7 +749,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                           {post.name}
                         </span>
                         <span className="flex items-center gap-1 text-xs text-black/55 dark:text-white/55">
-                          {post.time} · Demo{post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""} <Globe2 className="h-3.5 w-3.5" aria-hidden />
+                          <FacebookTimestamp iso={post.createdAt} /> · Demo{post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""} <Globe2 className="h-3.5 w-3.5" aria-hidden />
                         </span>
                       </span>
                     </button>
@@ -781,7 +781,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                     </div>
                   )}
                   {editingPostId === post.id ? (
-                    <div className="mt-3">
+                    <div className="mt-3 px-4">
                       <label className="block">
                         <span className="sr-only">Edit post words</span>
                         <textarea
@@ -818,12 +818,12 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                       </div>
                     </div>
                   ) : (
-                    <p className="mt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.text}</p>
+                    <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.text}</p>
                   )}
                   {post.imageUrl && (
-                    <PostImage src={post.imageUrl} alt="Demo post picture preview" authorName={post.name} onOpen={() => setViewerPostId(post.id)} />
+                    <PostImage edgeToEdge src={post.imageUrl} alt="Demo post picture preview" authorName={post.name} onOpen={() => setViewerPostId(post.id)} />
                   )}
-                  <div className="mt-2 grid grid-cols-3 text-sm font-semibold text-black/70 dark:text-white/70">
+                  <div className="mt-2 grid grid-cols-3 px-4 text-sm font-semibold text-black/70 dark:text-white/70">
                     <button
                       type="button"
                       aria-label={`Like ${post.name} post`}
@@ -1010,7 +1010,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                     {chatMessages[chat.name]?.at(-1) ?? chat.text}
                   </span>
                 </button>
-                <span className="text-xs font-bold text-[#7b1e2b]">{chat.time}</span>
+                <FacebookTimestamp iso={chat.createdAt} label="Last message" className="text-xs font-bold text-[#7b1e2b]" />
               </div>
             ))}
           </div>

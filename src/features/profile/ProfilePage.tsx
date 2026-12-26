@@ -77,6 +77,7 @@ import { PictureViewer, PostImage, savePhotoToPhone, useCommunityBackClose } fro
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "@/features/community/CreatePost";
 import { CoverPictureButton, ProfilePictureButton } from "@/features/community/ProfilePictureEditor";
 import { buildPhotoAlbums, SocialProfile, type CommunityPhoto } from "@/features/community/SocialProfile";
+import { FacebookTimestamp, POST_SECTION_CLASS } from "@/features/community/timestamp";
 import { AdminPanel } from "./AdminPanel";
 
 import { LIFE_STAGES, detailsUpdate } from "./details";
@@ -349,7 +350,7 @@ export function ProfilePage() {
   function timelinePosts(preview = false) {
     if (!ownPosts.length) return <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">No posts yet.</p>;
     return ownPosts.map((post) => (
-      <article key={post.id} className="relative border-b border-black/10 py-3 dark:border-white/15">
+      <article key={post.id} className={POST_SECTION_CLASS}>
         <div className="flex items-center gap-3 px-4">
           {avatar}
           <div className="min-w-0 flex-1">
@@ -359,7 +360,7 @@ export function ProfilePage() {
               {post.kind === "cover_photo" && <span className="font-semibold"> updated cover photo</span>}
               {post.kind === "life_event" && post.lifeEvent && <span className="font-semibold"> · Life event: {post.lifeEvent}</span>}
             </p>
-            <p className="text-xs text-black/55 dark:text-white/55">{new Date(post.createdAt).toLocaleDateString()}</p>
+            <FacebookTimestamp iso={post.createdAt} className="block text-xs text-black/55 dark:text-white/55" />
           </div>
           {!preview && (
             <button type="button" aria-label={`More options for ${profileName} post`} aria-expanded={menuPostId === post.id} onClick={() => setMenuPostId(menuPostId === post.id ? undefined : post.id)} className="grid h-10 w-10 place-items-center">

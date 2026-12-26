@@ -9,15 +9,7 @@ import {
   type CommunityAdminCounts,
   type CommunityReport,
 } from "@/features/community/communityApi";
-
-function timeAgo(iso: string) {
-  const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
-  if (minutes < 1) return "Now";
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
-}
+import { FacebookTimestamp } from "@/features/community/timestamp";
 
 export function AdminPanel() {
   const [counts, setCounts] = useState<CommunityAdminCounts>();
@@ -133,7 +125,7 @@ export function AdminPanel() {
                     {report.postId ? "Post report" : report.commentId ? "Comment report" : "Profile report"}
                   </h4>
                   <p className="text-xs font-bold text-muted">
-                    {timeAgo(report.createdAt)} ago · {report.status}
+                    <FacebookTimestamp iso={report.createdAt} label="Reported" /> · {report.status}
                   </p>
                 </div>
                 <span className="rounded-full bg-surface px-2.5 py-1 text-xs font-black text-foreground">

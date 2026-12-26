@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { CommunityComment, CommentReaction, Person } from "./communityApi";
 import { useCommunityBackClose } from "./PostMedia";
+import { FacebookTimestamp } from "./timestamp";
 
 export const COMMENT_REACTIONS: { id: CommentReaction; label: string; icon: string }[] = [
   { id: "like", label: "Like", icon: "👍" },
@@ -36,17 +37,6 @@ export type CommentSheetPost = {
 
 function reactionMeta(id: CommentReaction) {
   return COMMENT_REACTIONS.find((item) => item.id === id) ?? COMMENT_REACTIONS[0];
-}
-
-function timeAgo(iso: string) {
-  const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
-  if (minutes < 1) return "Now";
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d`;
-  return `${Math.floor(days / 7)}w`;
 }
 
 function Avatar({ person, small = false }: { person: Person; small?: boolean }) {
@@ -266,7 +256,7 @@ export function CommentSheet({
             </div>
 
             <div className="relative mt-0.5 flex min-h-8 items-center gap-3 pl-3 text-xs font-bold text-black/60 dark:text-white/65">
-              <span>{timeAgo(comment.createdAt)}</span>
+              <FacebookTimestamp iso={comment.createdAt} label={isReply ? "Replied" : "Commented"} />
               <span
                 className="relative"
                 onMouseEnter={() => setPickerId(comment.id)}
