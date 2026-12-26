@@ -632,10 +632,10 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
 
           )}
           posts={posts.filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id]).length ? posts.filter((post) => post.name === selectedDemoName && !hiddenPosts[post.id]).map((post) => (
-            <article key={post.id} className="border-b border-black/10 px-4 py-3 dark:border-white/15">
-              <p className="text-xs font-bold text-black/55 dark:text-white/55">{post.time} · Demo{post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""}</p>
-              {post.text && <p className="mt-1 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.text}</p>}
-              {post.imageUrl && <PostImage src={post.imageUrl} alt="Demo post picture preview" authorName={post.name} onOpen={() => setViewerPostId(post.id)} />}
+            <article key={post.id} className="border-b border-black/10 py-3 dark:border-white/15">
+              <p className="px-4 text-xs font-bold text-black/55 dark:text-white/55">{post.time} · Demo{post.lifeEvent ? ` · Life event: ${post.lifeEvent}` : ""}</p>
+              {post.text && <p className="mt-1 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.text}</p>}
+              {post.imageUrl && <PostImage edgeToEdge src={post.imageUrl} alt="Demo post picture preview" authorName={post.name} onOpen={() => setViewerPostId(post.id)} />}
             </article>
           )) : <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">No demo posts yet.</p>}
         />

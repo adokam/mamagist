@@ -1,4 +1,4 @@
-import { Camera, Image as ImageIcon, Loader2, Trash2, X } from "lucide-react";
+import { Camera, Eye, Image as ImageIcon, Loader2, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -8,7 +8,7 @@ import {
   uploadCommunityPicture,
   type OwnPublicProfile,
 } from "./communityApi";
-import { useCommunityBackClose } from "./PostMedia";
+import { PictureViewer, useCommunityBackClose } from "./PostMedia";
 
 async function squarePicture(file: File, zoom: number, x: number, y: number): Promise<File> {
   const bitmap = await createImageBitmap(file);
@@ -49,6 +49,7 @@ export function ProfilePictureButton({
   pictureLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState("");
   const [zoom, setZoom] = useState(1);
@@ -59,6 +60,7 @@ export function ProfilePictureButton({
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useCommunityBackClose(open, () => !busy && setOpen(false));
+  useCommunityBackClose(viewing, () => setViewing(false));
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
@@ -105,7 +107,7 @@ export function ProfilePictureButton({
       <span className={`relative grid shrink-0 place-items-center overflow-visible rounded-full bg-primary font-extrabold text-primary-contrast ${size}`}>
         <button
           type="button"
-          aria-label={profile?.avatar_url ? pictureLabel ?? "Open profile picture" : label}
+          aria-label={profile?.avatar_url ? pictureLabel ?? "Open profile picture" : "Add profile picture"}
           onClick={() => {
             if (onOpenPicture && profile?.avatar_url) onOpenPicture();
             else { setOpen(true); setError(""); setMessage(""); }
@@ -142,13 +144,17 @@ export function ProfilePictureButton({
             {error && <p role="alert" className="mt-4 rounded-2xl bg-red-50 p-3 font-bold text-red-800">{error}</p>}
             {message && <p role="status" className="mt-4 rounded-2xl bg-[#fff3ec] p-3 font-bold text-[#7b1e2b]">{message}</p>}
             <div className="mt-5 space-y-2.5">
-              <button type="button" disabled={Boolean(busy)} onClick={() => input.current?.click()} className="flex h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] font-extrabold text-[#7b1e2b] disabled:opacity-40"><Camera className="h-5 w-5" aria-hidden /> {file || profile?.avatar_url ? "Choose another picture" : "Choose picture"}</button>
+              {profile?.avatar_url && !file && <button type="button" disabled={Boolean(busy)} onClick={() => { setOpen(false); if (onOpenPicture) onOpenPicture(); else setViewing(true); }} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-black/5 font-extrabold disabled:opacity-40 dark:bg-white/10"><Eye className="h-5 w-5" aria-hidden /> View profile picture</button>}
+              <button type="button" disabled={Boolean(busy)} onClick={() => input.current?.click()} className="flex h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] font-extrabold text-[#7b1e2b] disabled:opacity-40"><Camera className="h-5 w-5" aria-hidden /> {profile?.avatar_url ? "Change profile picture" : "Add profile picture"}</button>
               {file && <button type="button" disabled={Boolean(busy)} aria-busy={busy === "upload"} onClick={() => void usePicture()} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#7b1e2b] font-extrabold text-white disabled:opacity-50">{busy === "upload" ? <><Loader2 className="h-5 w-5 animate-spin" aria-hidden /> Uploading picture...</> : "Use this picture"}</button>}
-              {profile?.avatar_url && !file && <button type="button" disabled={Boolean(busy)} aria-busy={busy === "remove"} onClick={() => void remove()} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-black/5 font-extrabold text-red-700 disabled:opacity-50 dark:bg-white/10">{busy === "remove" ? <><Loader2 className="h-5 w-5 animate-spin" aria-hidden /> Removing...</> : <><Trash2 className="h-5 w-5" aria-hidden /> Remove picture</>}</button>}
+              {profile?.avatar_url && !file && <button type="button" disabled={Boolean(busy)} aria-busy={busy === "remove"} onClick={() => void remove()} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-black/5 font-extrabold text-red-700 disabled:opacity-50 dark:bg-white/10">{busy === "remove" ? <><Loader2 className="h-5 w-5 animate-spin" aria-hidden /> Removing...</> : <><Trash2 className="h-5 w-5" aria-hidden /> Remove profile picture</>}</button>}
               <button type="button" disabled={Boolean(busy)} onClick={() => setOpen(false)} className="h-12 w-full rounded-full font-extrabold">Cancel</button>
             </div>
           </div>
         </div>
+      )}
+      {viewing && profile?.avatar_url && (
+        <PictureViewer src={profile.avatar_url} authorName={profile.display_name || "Profile picture"} onClose={() => setViewing(false)} />
       )}
     </>
   );
@@ -159,14 +165,20 @@ export function CoverPictureButton({
   userId,
   profile,
   onSaved,
+  onViewCover,
 }: {
   userId: string;
   profile: OwnPublicProfile | null;
   onSaved: () => void | Promise<void>;
+  onViewCover?: () => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  useCommunityBackClose(open, () => !busy && setOpen(false));
+  useCommunityBackClose(viewing, () => setViewing(false));
 
   async function choose(file?: File) {
     if (!file) return;
@@ -178,6 +190,7 @@ export function CoverPictureButton({
       await createPost(userId, "", url, null, { kind: "cover_photo" });
       await onSaved();
       setMessage("Cover photo updated.");
+      window.setTimeout(() => setOpen(false), 700);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not update cover photo.");
     } finally { setBusy(false); }
@@ -190,25 +203,53 @@ export function CoverPictureButton({
       await savePublicProfile(userId, { cover_url: null });
       await onSaved();
       setMessage("Cover photo removed.");
+      window.setTimeout(() => setOpen(false), 700);
     } catch { setMessage("Could not remove cover photo."); }
     finally { setBusy(false); }
   }
 
   return (
-    <div className="absolute right-3 bottom-3 z-10 flex flex-col items-end gap-1">
+    <>
       <input ref={input} type="file" accept="image/*" aria-label="Choose cover photo" className="hidden" onChange={(event) => { void choose(event.target.files?.[0]); event.target.value = ""; }} />
-      <div className="flex gap-2">
-        {profile?.cover_url && (
-          <button type="button" disabled={busy} onClick={() => void remove()} className="flex h-10 items-center gap-1.5 rounded-full bg-white/95 px-3 text-sm font-extrabold text-[#7b1e2b] shadow disabled:opacity-50">
-            <Trash2 className="h-4 w-4" aria-hidden /> Remove cover
-          </button>
-        )}
-        <button type="button" disabled={busy} onClick={() => input.current?.click()} className="flex h-10 items-center gap-1.5 rounded-full bg-white/95 px-3 text-sm font-extrabold text-black shadow disabled:opacity-50">
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ImageIcon className="h-4 w-4" aria-hidden />}
-          {profile?.cover_url ? "Change cover" : "Add cover photo"}
-        </button>
-      </div>
-      {message && <p role="status" className="max-w-64 rounded-xl bg-white/95 px-3 py-1.5 text-right text-xs font-bold text-[#7b1e2b] shadow">{message}</p>}
-    </div>
+      <button
+        type="button"
+        aria-label="Update cover photo"
+        onClick={() => { setOpen(true); setMessage(""); }}
+        className="absolute right-3 bottom-3 z-10 grid h-10 w-10 place-items-center rounded-full border border-black/10 bg-white text-black shadow dark:border-white/20 dark:bg-[#171717] dark:text-white"
+      >
+        {busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Camera className="h-5 w-5" aria-hidden />}
+      </button>
+      {open && (
+        <div role="dialog" aria-modal="true" aria-label="Cover photo options" className="fixed inset-0 z-[80] grid place-items-end bg-black/60 text-black sm:place-items-center sm:p-4 dark:text-white" onClick={() => !busy && setOpen(false)}>
+          <div className="w-full max-w-md rounded-t-[28px] bg-white p-5 shadow-2xl sm:rounded-[28px] dark:bg-[#171717]" onClick={(event) => event.stopPropagation()}>
+            <div className="flex items-center gap-3">
+              <h2 className="min-w-0 flex-1 text-xl font-black">Cover photo</h2>
+              <button type="button" aria-label="Close cover photo options" disabled={busy} onClick={() => setOpen(false)} className="grid h-10 w-10 place-items-center rounded-full bg-black/5 dark:bg-white/10"><X className="h-5 w-5" aria-hidden /></button>
+            </div>
+            {message && <p role="status" className="mt-4 rounded-2xl bg-[#fff3ec] p-3 font-bold text-[#7b1e2b] dark:bg-[#2b1116] dark:text-[#ffd3c0]">{message}</p>}
+            <div className="mt-5 space-y-2.5">
+              {profile?.cover_url && (
+                <button type="button" disabled={busy} onClick={() => { setOpen(false); if (onViewCover) onViewCover(); else setViewing(true); }} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-black/5 font-extrabold disabled:opacity-40 dark:bg-white/10">
+                  <Eye className="h-5 w-5" aria-hidden /> View cover
+                </button>
+              )}
+              <button type="button" disabled={busy} aria-busy={busy} onClick={() => input.current?.click()} className="flex h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] font-extrabold text-[#7b1e2b] disabled:opacity-40">
+                {busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <ImageIcon className="h-5 w-5" aria-hidden />}
+                {profile?.cover_url ? "Change cover" : "Add cover photo"}
+              </button>
+              {profile?.cover_url && (
+                <button type="button" disabled={busy} onClick={() => void remove()} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-black/5 font-extrabold text-red-700 disabled:opacity-50 dark:bg-white/10">
+                  <Trash2 className="h-5 w-5" aria-hidden /> Remove cover
+                </button>
+              )}
+              <button type="button" disabled={busy} onClick={() => setOpen(false)} className="h-12 w-full rounded-full font-extrabold">Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {viewing && profile?.cover_url && (
+        <PictureViewer src={profile.cover_url} authorName={profile.display_name || "Cover photo"} onClose={() => setViewing(false)} />
+      )}
+    </>
   );
 }

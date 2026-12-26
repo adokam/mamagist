@@ -8,14 +8,18 @@ const api = vi.hoisted(() => ({
   uploadCommunityPicture: vi.fn(async () => "https://example.com/new.jpg"),
 }));
 vi.mock("./communityApi", () => api);
-vi.mock("./PostMedia", () => ({ useCommunityBackClose: vi.fn() }));
+vi.mock("./PostMedia", () => ({
+  useCommunityBackClose: vi.fn(),
+  PictureViewer: ({ src, authorName }: { src: string; authorName: string }) => <div role="dialog" aria-label={`Picture viewer ${authorName}`}><img src={src} alt="" /></div>,
+}));
 
-import { ProfilePictureButton } from "./ProfilePictureEditor";
+import { CoverPictureButton, ProfilePictureButton } from "./ProfilePictureEditor";
 
 const profile = {
   id: "me",
   display_name: "Daniel Ameh",
   avatar_url: "https://example.com/old.jpg",
+  cover_url: "https://example.com/cover.jpg",
   bio: null,
   location: null,
   community_consent_at: "2026-12-25T00:00:00Z",
@@ -35,6 +39,9 @@ describe("ProfilePictureButton", () => {
     const onSaved = vi.fn(async () => undefined);
     render(<ProfilePictureButton userId="me" profile={profile} initials="DA" onSaved={onSaved} />);
     fireEvent.click(screen.getByRole("button", { name: "Update profile picture" }));
+    expect(screen.getByRole("button", { name: /View profile picture/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Change profile picture/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Remove profile picture/ })).toBeTruthy();
     const file = new File(["picture"], "me.png", { type: "image/png" });
     fireEvent.change(screen.getByLabelText("Choose new profile picture"), { target: { files: [file] } });
     expect(screen.getByAltText("Profile picture preview")).toBeTruthy();
@@ -54,7 +61,7 @@ describe("ProfilePictureButton", () => {
     const onSaved = vi.fn(async () => undefined);
     render(<ProfilePictureButton userId="me" profile={profile} initials="DA" onSaved={onSaved} />);
     fireEvent.click(screen.getByRole("button", { name: "Update profile picture" }));
-    fireEvent.click(screen.getByRole("button", { name: /Remove picture/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Remove profile picture/ }));
     await waitFor(() => expect(screen.getByText("Profile picture removed.")).toBeTruthy());
     expect(api.savePublicProfile).toHaveBeenCalledWith("me", { avatar_url: null });
 
@@ -64,5 +71,23 @@ describe("ProfilePictureButton", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Use this picture" }));
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Network failed");
+  });
+
+  it("cover camera is small and opens Change Remove View sheet", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const onSaved = vi.fn(async () => undefined);
+    render(<CoverPictureButton userId="me" profile={profile} onSaved={onSaved} />);
+    const camera = screen.getByRole("button", { name: "Update cover photo" });
+    expect(camera.className).toContain("h-10");
+    expect(camera.className).toContain("w-10");
+    expect(screen.queryByRole("button", { name: /Remove cover/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Change cover/ })).toBeNull();
+    fireEvent.click(camera);
+    expect(screen.getByRole("dialog", { name: "Cover photo options" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /View cover/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Change cover/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Remove cover/ }));
+    await waitFor(() => expect(api.savePublicProfile).toHaveBeenCalledWith("me", { cover_url: null }));
+    expect(onSaved).toHaveBeenCalled();
   });
 });

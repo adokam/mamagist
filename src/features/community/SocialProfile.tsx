@@ -170,7 +170,7 @@ export function SocialProfile({
         ) : <span className="w-10" />}
       </header>
 
-      <div className="relative h-40 overflow-hidden bg-gradient-to-br from-[#fff3ec] via-[#ffd3c0] to-[#f4b183] dark:from-[#2b1116] dark:via-[#4a1720] dark:to-[#7b1e2b]">
+      <div className="relative h-48 overflow-hidden bg-gradient-to-br from-[#fff3ec] via-[#ffd3c0] to-[#f4b183] dark:from-[#2b1116] dark:via-[#4a1720] dark:to-[#7b1e2b]">
         {coverUrl && currentCoverPhoto ? (
           <button type="button" aria-label={`Open ${name} cover photo`} onClick={() => setSelectedPhoto(currentCoverPhoto)} className="absolute inset-0">
             <img src={coverUrl} alt={`${name} cover photo`} className="h-full w-full object-cover" />
@@ -179,28 +179,28 @@ export function SocialProfile({
         {coverControl}
       </div>
 
-      <div className="px-4">
-        <div className="-mt-12">
+      <div className="px-4 text-center">
+        <div className="-mt-20 flex justify-center">
           {avatarControl ?? (
-            <button type="button" disabled={!avatarUrl || !currentAvatarPhoto} aria-label={`Open ${name} profile picture`} onClick={() => currentAvatarPhoto && setSelectedPhoto(currentAvatarPhoto)} className="relative grid h-28 w-28 place-items-center overflow-hidden rounded-full border-4 border-white bg-[#fff3ec] text-3xl font-black text-[#7b1e2b] disabled:cursor-default dark:border-black">
+            <button type="button" disabled={!avatarUrl || !currentAvatarPhoto} aria-label={`Open ${name} profile picture`} onClick={() => currentAvatarPhoto && setSelectedPhoto(currentAvatarPhoto)} className="relative grid h-36 w-36 place-items-center overflow-hidden rounded-full border-4 border-white bg-[#fff3ec] text-3xl font-black text-[#7b1e2b] disabled:cursor-default dark:border-black">
               {avatarUrl ? <img src={avatarUrl} alt={`${name} profile picture`} className="absolute inset-0 h-full w-full object-cover" /> : initials}
             </button>
           )}
         </div>
-        <h3 className="mt-2 text-[28px] leading-tight font-black">{name}</h3>
-        <p className="mt-1 text-sm font-semibold text-black/70 dark:text-white/70">
+        <h3 className="mt-2 text-center text-[28px] leading-tight font-black">{name}</h3>
+        <p className="mt-1 text-center text-sm font-semibold text-black/70 dark:text-white/70">
           <strong className="text-black dark:text-white">{counts.friends}</strong> friends ·{" "}
           <strong className="text-black dark:text-white">{counts.followers}</strong> followers ·{" "}
           <strong className="text-black dark:text-white">{counts.following}</strong> following ·{" "}
           <strong className="text-black dark:text-white">{counts.posts}</strong> posts
         </p>
-        {bio && <p className="mt-2 text-[15px] leading-relaxed whitespace-pre-wrap">{bio}</p>}
+        {bio && <p className="mt-2 text-center text-[15px] leading-relaxed whitespace-pre-wrap">{bio}</p>}
         {location && (
-          <p className="mt-1.5 flex items-center gap-1.5 text-[15px] font-semibold">
+          <p className="mt-1.5 flex items-center justify-center gap-1.5 text-center text-[15px] font-semibold">
             <MapPin className="h-5 w-5 text-[#7b1e2b]" aria-hidden /> {location}
           </p>
         )}
-        {actions && <div className="mt-4">{actions}</div>}
+        {actions && <div className="mt-4 w-full text-left">{actions}</div>}
       </div>
 
       <nav aria-label="Profile sections" className="mt-5 grid grid-cols-3 border-y border-black/10 dark:border-white/15">
@@ -246,9 +246,9 @@ export function SocialProfile({
               </div>
             ) : <p className="mt-2 text-sm font-bold text-black/55 dark:text-white/55">No friends to show.</p>}
           </div>
-          {composer && <div className="px-4 pt-6">{composer}</div>}
           <h4 className="px-4 pt-6 text-lg font-black">Posts</h4>
-          <div className="mt-2 border-t border-black/10 dark:border-white/15">{posts}</div>
+          {composer && <div className="px-4 pt-3">{composer}</div>}
+          <div className="mt-3 border-t border-black/10 dark:border-white/15">{posts}</div>
         </>
       )}
 

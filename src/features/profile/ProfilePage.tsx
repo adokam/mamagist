@@ -349,8 +349,8 @@ export function ProfilePage() {
   function timelinePosts(preview = false) {
     if (!ownPosts.length) return <p className="px-4 py-6 text-center font-bold text-black/55 dark:text-white/55">No posts yet.</p>;
     return ownPosts.map((post) => (
-      <article key={post.id} className="relative border-b border-black/10 px-4 py-3 dark:border-white/15">
-        <div className="flex items-center gap-3">
+      <article key={post.id} className="relative border-b border-black/10 py-3 dark:border-white/15">
+        <div className="flex items-center gap-3 px-4">
           {avatar}
           <div className="min-w-0 flex-1">
             <p className="truncate text-[15px] font-extrabold">
@@ -395,9 +395,10 @@ export function ProfilePage() {
             }} className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-sm font-extrabold text-[#7b1e2b]"><Trash2 className="h-5 w-5" aria-hidden />Delete post</button>
           </div>
         )}
-        {post.body && <p className="mt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.body}</p>}
+        {post.body && <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.body}</p>}
         {post.imageUrl && (
           <PostImage
+            edgeToEdge
             src={post.imageUrl}
             alt="Your post picture"
             authorName={profileName}
@@ -417,7 +418,7 @@ export function ProfilePage() {
             })}
           />
         )}
-        <p className="mt-2 flex items-center gap-4 text-sm font-semibold text-black/65 dark:text-white/65">
+        <p className="mt-2 flex items-center gap-4 px-4 text-sm font-semibold text-black/65 dark:text-white/65">
           <span className="flex items-center gap-1.5"><Heart className="h-5 w-5" aria-hidden /> {post.likeCount}</span>
           <span className="flex items-center gap-1.5"><MessageCircle className="h-5 w-5" aria-hidden /> {post.comments.length} Comment</span>
         </p>
@@ -427,7 +428,7 @@ export function ProfilePage() {
 
   if (view === "preview" && publicData) {
     return (
-      <main className="-mx-4 -mt-4">
+      <main>
         <SocialProfile
           name={profileName}
           initials={initialsFor(profileName)}
@@ -511,7 +512,7 @@ export function ProfilePage() {
   }
 
   return (
-    <main className="-mx-4 -mt-4">
+    <main>
       <input ref={storyInput} type="file" accept="image/*" aria-label="Choose story picture" className="hidden" onChange={(event) => {
         const file = event.target.files?.[0]; event.target.value = "";
         if (!file) return;
@@ -549,9 +550,19 @@ export function ProfilePage() {
         onBack={() => void navigate({ to: "/community" })}
         onMenu={() => setView("menu")}
         onOpenFriend={() => void navigate({ to: "/community" })}
-        coverControl={<CoverPictureButton userId={userId} profile={publicData} onSaved={refreshCommunity} />}
+        coverControl={(
+          <CoverPictureButton
+            userId={userId}
+            profile={publicData}
+            onSaved={refreshCommunity}
+            onViewCover={() => {
+              const photo = ownPhotoAlbums.flatMap((album) => album.photos).find((item) => item.currentCover);
+              if (photo) setViewerPhoto(photo);
+            }}
+          />
+        )}
         avatarControl={(
-          <span className="block h-28 w-28 rounded-full border-4 border-white bg-white dark:border-black dark:bg-black">
+          <span className="block h-36 w-36 rounded-full border-4 border-white bg-white dark:border-black dark:bg-black">
             <ProfilePictureButton
               userId={userId}
               profile={publicData}

@@ -151,14 +151,23 @@ describe("ProfilePage public preview", () => {
   it("main profile is Facebook style and private details stay in menu", async () => {
     renderProfile();
     expect((await screen.findAllByRole("heading", { name: "Daniel Ameh" })).length).toBeGreaterThan(0);
-    expect(screen.getByText("Mother")).toBeTruthy();
+    expect(screen.getByText("Mother").className).toContain("text-center");
+    expect(screen.getAllByRole("heading", { name: "Daniel Ameh" }).some((heading) => heading.className.includes("text-center"))).toBe(true);
+    expect(screen.getByText("Mother").parentElement?.className).toContain("text-center");
+    expect(screen.getByRole("button", { name: "Update cover photo" }).className).toContain("h-10");
+    expect(screen.queryByRole("button", { name: /Remove cover/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Change cover/ })).toBeNull();
     expect(document.body.textContent).toContain("1 friends");
     expect(document.body.textContent).toContain("1 followers");
     expect(document.body.textContent).toContain("1 following");
     expect(document.body.textContent).toContain("1 posts");
     expect(screen.getByRole("button", { name: "Edit profile" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add to story" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Post a status update/ })).toBeTruthy();
+    const postsHeading = screen.getByRole("heading", { name: "Posts" });
+    const composerButton = screen.getByRole("button", { name: /Post a status update/ });
+    expect(postsHeading.compareDocumentPosition(composerButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(postsHeading.className).toContain("px-4");
+    expect(composerButton.closest("div")?.parentElement?.parentElement?.className).toContain("px-4");
     expect(screen.getByRole("button", { name: "Photo" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Story" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Life event" })).toBeTruthy();
@@ -211,8 +220,9 @@ describe("ProfilePage public preview", () => {
     renderProfile();
     fireEvent.click(await screen.findByRole("button", { name: "Update profile picture" }));
     expect(screen.getByRole("dialog", { name: "Update profile picture" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Choose another picture/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Remove picture/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /View profile picture/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Change profile picture/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Remove profile picture/ })).toBeTruthy();
   });
 
   it("own profile has photo albums, Post Photos and Save photo in post menu", async () => {

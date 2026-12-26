@@ -71,6 +71,7 @@ import {
 } from "./communityApi";
 import { CommentSheet } from "./CommentThread";
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
+import { CoverPictureButton, ProfilePictureButton } from "./ProfilePictureEditor";
 import { buildPhotoAlbums, SocialProfile, type CommunityPhoto } from "./SocialProfile";
 import {
   PictureViewer,
@@ -434,8 +435,8 @@ export function RealCommunityPage({
   function postCard(post: CommunityPost) {
     const own = post.userId === userId;
     return (
-      <article key={post.id} className="relative border-b border-black/10 px-4 py-3 dark:border-white/15">
-        <div className="flex items-center gap-3">
+      <article key={post.id} className="relative border-b border-black/10 py-3 dark:border-white/15">
+        <div className="flex items-center gap-3 px-4">
           <button
             type="button"
             aria-label={`Open ${post.author.name} profile`}
@@ -581,7 +582,7 @@ export function RealCommunityPage({
           </div>
         )}
         {editingPostId === post.id ? (
-          <div className="mt-3">
+          <div className="mt-3 px-4">
             <label className="block">
               <span className="sr-only">Edit post words</span>
               <textarea
@@ -614,12 +615,12 @@ export function RealCommunityPage({
             </div>
           </div>
         ) : (
-          post.body && <p className="mt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.body}</p>
+          post.body && <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">{post.body}</p>
         )}
         {post.imageUrl && (
-          <PostImage src={post.imageUrl} alt="Community post picture" authorName={post.author.name} onOpen={() => setViewerPostId(post.id)} />
+          <PostImage edgeToEdge src={post.imageUrl} alt="Community post picture" authorName={post.author.name} onOpen={() => setViewerPostId(post.id)} />
         )}
-        <div className="mt-2 grid grid-cols-3 text-sm font-semibold text-black/70 dark:text-white/70">
+        <div className="mt-2 grid grid-cols-3 px-4 text-sm font-semibold text-black/70 dark:text-white/70">
           <button
             type="button"
             aria-label={`Like ${post.author.name} post`}
@@ -748,6 +749,12 @@ export function RealCommunityPage({
           }}
           onBack={() => { setSelectedPersonId(undefined); setSelectedProfile(undefined); }}
           onMenu={() => setProfileMenuOpen(true)}
+          coverControl={selectedPerson.id === userId ? <CoverPictureButton userId={userId} profile={data.me} onSaved={reload} /> : undefined}
+          avatarControl={selectedPerson.id === userId ? (
+            <span className="block h-36 w-36 rounded-full border-4 border-white bg-white dark:border-black dark:bg-black">
+              <ProfilePictureButton userId={userId} profile={data.me} initials={me.initials} onSaved={reload} size="h-full w-full text-3xl" pictureLabel={`Open ${me.name} profile picture`} />
+            </span>
+          ) : undefined}
           onOpenFriend={openProfile}
           composer={selectedPerson.id === userId ? (
             <ComposerBar

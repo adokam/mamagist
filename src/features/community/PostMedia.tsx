@@ -270,18 +270,20 @@ export function PostImage({
   alt,
   authorName,
   onOpen,
+  edgeToEdge = false,
 }: {
   src: string;
   alt: string;
   authorName: string;
   onOpen: () => void;
+  edgeToEdge?: boolean;
 }) {
   return (
     <button
       type="button"
       aria-label={`Open ${authorName} post picture`}
       onClick={onOpen}
-      className="mt-2.5 block w-full overflow-hidden rounded-2xl bg-[#fff3ec] dark:bg-[#2b1116]"
+      className={`mt-2.5 block w-full overflow-hidden bg-[#fff3ec] dark:bg-[#2b1116] ${edgeToEdge ? "rounded-none" : "rounded-2xl"}`}
     >
       <img
         src={src}

@@ -179,6 +179,9 @@ describe("RealCommunityPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open your public profile" }));
     expect((await screen.findAllByRole("heading", { name: "Daniel Ameh" })).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /Edit profile/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Update cover photo" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Update profile picture" })).toBeTruthy();
+    expect(screen.getAllByRole("heading", { name: "Daniel Ameh" }).some((heading) => heading.className.includes("text-center"))).toBe(true);
     expect(screen.getByRole("button", { name: "photos" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Friends" })).toBeTruthy();
     expect(screen.getByText("My first post.")).toBeTruthy();
