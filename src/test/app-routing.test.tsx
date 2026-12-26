@@ -56,6 +56,27 @@ describe("App routing", () => {
     expect(leaf?.params).toEqual({ chatId: "chat-123" });
   });
 
+  it.each([
+    "/community?tab=friends",
+    "/community?tab=circles&circles=discover",
+    "/community?tab=circles&circle=daily-help&circleTab=members",
+    "/community?tab=chat&chat=chat-1",
+    "/community?tab=notifications",
+    "/community?tab=saved",
+    "/profile",
+    "/profile?view=menu",
+    "/settings",
+    "/daily",
+    "/tools/kick-counter",
+  ])("refresh address %s stays on its route", async (path) => {
+    const router = makeRouter(path);
+    await router.load();
+    expect(router.state.location.pathname).toBe(path.split("?")[0]);
+    expect(router.state.location.searchStr).toBe(
+      path.includes("?") ? `?${path.split("?")[1]}` : "",
+    );
+  });
+
   it("opens a new chat at /debby", () => {
     const router = makeRouter("/debby");
     const leaf = router.matchRoutes("/debby").at(-1);

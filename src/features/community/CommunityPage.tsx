@@ -2,7 +2,7 @@
 // Until then, or if loading fails, it clearly falls back to the approved
 // demo design so the app does not break.
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Ban,
@@ -70,6 +70,12 @@ import {
   type ShareChoice,
   type StoryViewerItem,
 } from "./PostMedia";
+import {
+  communitySearchFromLocation,
+  parseCommunitySearch,
+  type CommunityLocation,
+  type CommunityLocationPatch,
+} from "./communityNavigation";
 import {
   CommunityConsent,
   RealCommunityPage,
@@ -448,9 +454,19 @@ const INITIAL_DEMO_COMMENTS: Record<number, CommunityComment[]> = {
   ],
 };
 
-function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView }) {
+function DemoCommunityPage({
+  initialView,
+  location,
+  onLocationChange,
+}: {
+  initialView?: CommunityInitialView | undefined;
+  location?: CommunityLocation | undefined;
+  onLocationChange?: (patch: CommunityLocationPatch, replace?: boolean) => void;
+}) {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<Tab>("home");
+  const [tab, setTabState] = useState<Tab>(
+    location && location.tab !== "saved" ? location.tab : "home",
+  );
   const [joinedDemo, setJoinedDemo] = useState(false);
   const [demoName, setDemoName] = useState("");
   const [demoUsername, setDemoUsername] = useState("");
@@ -467,7 +483,9 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
   const [posts, setPosts] = useState(INITIAL_POSTS);
   const [liked, setLiked] = useState<Record<number, boolean>>({});
   const [saved, setSaved] = useState<Record<number, boolean>>({});
-  const [showSaved, setShowSaved] = useState(initialView === "saved");
+  const [showSaved, setShowSavedState] = useState(
+    location?.tab === "saved" || initialView === "saved",
+  );
   const [menuPostId, setMenuPostId] = useState<number>();
   const [viewerPostId, setViewerPostId] = useState<number>();
   const [commentPostId, setCommentPostId] = useState<number>();
@@ -479,11 +497,19 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
   const [hiddenPosts, setHiddenPosts] = useState<Record<number, boolean>>({});
   const [followingNames, setFollowingNames] = useState<Record<string, boolean>>({});
   const [requestedNames, setRequestedNames] = useState<Record<string, boolean>>({});
-  const [selectedDemoName, setSelectedDemoName] = useState<string>();
+  const [selectedDemoName, setSelectedDemoNameState] = useState<string | undefined>(() =>
+    location?.person === "you"
+      ? "You"
+      : Object.entries(DEMO_IDENTITIES).find(
+          ([, identity]) => identity.username === location?.person,
+        )?.[0],
+  );
   const [blockedNames, setBlockedNames] = useState<Record<string, boolean>>({});
   const [requests, setRequests] = useState(REQUESTS);
   const [added, setAdded] = useState<Record<number, boolean>>({});
-  const [openChat, setOpenChat] = useState<string>();
+  const [openChat, setOpenChatState] = useState<string | undefined>(
+    () => CHATS.find((chat) => chat.username === location?.chat)?.name,
+  );
   const [chatDraft, setChatDraft] = useState("");
   const [chatMessages, setChatMessages] = useState<Record<string, string[]>>({});
   const [composerOpen, setComposerOpen] = useState(false);
@@ -498,6 +524,52 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
   const storyInput = useRef<HTMLInputElement>(null);
   const circleInput = useRef<HTMLInputElement>(null);
   const selectedCircle = useRef<string>("");
+  const locationChangeRef = useRef(onLocationChange);
+  locationChangeRef.current = onLocationChange;
+  function changeLocation(patch: CommunityLocationPatch, replace = false) {
+    locationChangeRef.current?.(patch, replace);
+  }
+  function setTab(next: Tab) {
+    setTabState(next);
+    setShowSavedState(false);
+    setSelectedDemoNameState(undefined);
+    setOpenChatState(undefined);
+    changeLocation({
+      tab: next,
+      person: undefined,
+      chat: undefined,
+      circle: undefined,
+      circleTab: undefined,
+      circles: next === "circles" ? (location?.circles ?? "yours") : undefined,
+    });
+  }
+  function setShowSaved(next: boolean) {
+    setShowSavedState(next);
+    if (next) {
+      setTabState("home");
+      changeLocation({ tab: "saved", person: undefined, chat: undefined });
+    }
+  }
+  function setSelectedDemoName(next: string | undefined) {
+    setSelectedDemoNameState(next);
+    changeLocation({
+      person: next
+        ? next === demoName || next === "You"
+          ? "you"
+          : (DEMO_IDENTITIES[next]?.username ?? next.toLowerCase().replace(/[^a-z0-9]+/g, ""))
+        : undefined,
+    });
+  }
+  function setOpenChat(next: string | undefined) {
+    setOpenChatState(next);
+    setTabState("chat");
+    setSelectedDemoNameState(undefined);
+    changeLocation({
+      tab: "chat",
+      chat: next ? CHATS.find((chat) => chat.name === next)?.username : undefined,
+      person: undefined,
+    });
+  }
 
   useEffect(() => {
     const urls = pictureUrls.current;
@@ -533,8 +605,37 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
     })),
   ];
   useCommunityBackClose(Boolean(menuPostId), () => setMenuPostId(undefined));
-  useCommunityBackClose(Boolean(selectedDemoName), () => setSelectedDemoName(undefined));
-  useCommunityBackClose(Boolean(openChat), () => setOpenChat(undefined));
+  useCommunityBackClose(!onLocationChange && Boolean(selectedDemoName), () =>
+    setSelectedDemoNameState(undefined),
+  );
+  useCommunityBackClose(!onLocationChange && Boolean(openChat), () => setOpenChatState(undefined));
+  useEffect(() => {
+    if (!location) return;
+    setTabState(location.tab === "saved" ? "home" : location.tab);
+    setShowSavedState(location.tab === "saved");
+    setSelectedDemoNameState(
+      location.person === "you"
+        ? demoName || "You"
+        : Object.entries(DEMO_IDENTITIES).find(
+            ([, identity]) => identity.username === location.person,
+          )?.[0],
+    );
+    setOpenChatState(CHATS.find((chat) => chat.username === location.chat)?.name);
+  }, [demoName, location?.chat, location?.person, location?.tab]);
+  useEffect(() => {
+    if (
+      location?.person &&
+      location.person !== "you" &&
+      !Object.values(DEMO_IDENTITIES).some((identity) => identity.username === location.person)
+    ) {
+      setSelectedDemoNameState(undefined);
+      changeLocation({ person: undefined }, true);
+    }
+    if (location?.chat && !CHATS.some((chat) => chat.username === location.chat)) {
+      setOpenChatState(undefined);
+      changeLocation({ tab: "chat", chat: undefined }, true);
+    }
+  }, [location?.chat, location?.person]);
   const tabs = [
     { id: "home" as Tab, label: "Home", Icon: House, badge: 0 },
     { id: "friends" as Tab, label: "Friends", Icon: Users, badge: requests.length },
@@ -980,11 +1081,7 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
                 type="button"
                 aria-label={badge ? `${label}, ${badge} unread` : label}
                 aria-current={tab === id ? "page" : undefined}
-                onClick={() => {
-                  setSelectedDemoName(undefined);
-                  setTab(id);
-                  setShowSaved(false);
-                }}
+                onClick={() => setTab(id)}
                 className={`relative flex h-[52px] flex-col items-center justify-center gap-0.5 border-b-[3px] ${
                   tab === id
                     ? "border-[#7b1e2b] text-[#7b1e2b]"
@@ -1795,6 +1892,8 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
           onOpenProfile={openDemoProfile}
           onComment={(post) => setCommentPostId(post.id)}
           onShare={(post) => setSharePostId(post.id)}
+          location={location}
+          onLocationChange={onLocationChange}
           onBackToCommunity={() => setTab("home")}
         />
       )}
@@ -2158,10 +2257,25 @@ function DemoCommunityPage({ initialView }: { initialView?: CommunityInitialView
 
 export function CommunityPage() {
   const { user, loading } = useAuth();
-  const [initialView] = useState<CommunityInitialView | undefined>(() => {
-    const view = new URLSearchParams(window.location.search).get("view");
-    return view === "saved" ? view : undefined;
-  });
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as Record<string, unknown>;
+  const location = parseCommunitySearch(search);
+  const initialView: CommunityInitialView | undefined =
+    location.tab === "saved" ? "saved" : undefined;
+  const onLocationChange = useCallback(
+    (patch: CommunityLocationPatch, replace = false) => {
+      const next = parseCommunitySearch({
+        ...communitySearchFromLocation(location),
+        ...patch,
+      } as Record<string, unknown>);
+      void navigate({
+        to: "/community",
+        search: communitySearchFromLocation(next),
+        replace,
+      });
+    },
+    [location, navigate],
+  );
   const userId = user?.id ?? "";
   const community = useQuery({
     queryKey: communityQueryKey(userId),
@@ -2214,8 +2328,21 @@ export function CommunityPage() {
   }
   if (state?.mode === "real" && user) {
     return (
-      <RealCommunityPage userId={user.id} data={state} reload={reload} initialView={initialView} />
+      <RealCommunityPage
+        userId={user.id}
+        data={state}
+        reload={reload}
+        initialView={initialView}
+        location={location}
+        onLocationChange={onLocationChange}
+      />
     );
   }
-  return <DemoCommunityPage initialView={initialView} />;
+  return (
+    <DemoCommunityPage
+      initialView={initialView}
+      location={location}
+      onLocationChange={onLocationChange}
+    />
+  );
 }

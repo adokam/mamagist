@@ -494,7 +494,9 @@ describe("RealCommunityPage shared post card", () => {
       ],
       sharedOriginals: [original],
     };
-    render(<RealCommunityPage userId="me" data={sharedData} reload={vi.fn(async () => undefined)} />);
+    render(
+      <RealCommunityPage userId="me" data={sharedData} reload={vi.fn(async () => undefined)} />,
+    );
     expect(screen.getByText("This helped me")).toBeTruthy();
     expect(screen.getByText("@blessinge")).toBeTruthy();
     expect(screen.getByAltText("Original post picture")).toBeTruthy();
@@ -1042,5 +1044,120 @@ describe("RealCommunityPage Circles", () => {
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("circle admin"));
     fireEvent.click(screen.getByRole("button", { name: "Remove Grace Ade from circle" }));
     expect(api.removeCircleMember).toHaveBeenCalledWith("daily-help", "grace");
+  });
+});
+
+describe("RealCommunityPage refresh location", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("refresh inside a circle stays in same circle and inner tab", () => {
+    render(
+      <RealCommunityPage
+        userId="me"
+        data={circleData}
+        reload={vi.fn(async () => undefined)}
+        location={{ tab: "circles", circles: "yours", circle: "daily-help", circleTab: "members" }}
+        onLocationChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Back to Circles" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Members" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    expect(screen.queryByTestId("community-sticky-header")).toBeNull();
+  });
+
+  it("refresh Circles Discover stays on Discover", () => {
+    render(
+      <RealCommunityPage
+        userId="me"
+        data={circleData}
+        reload={vi.fn(async () => undefined)}
+        location={{ tab: "circles", circles: "discover" }}
+        onLocationChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Discover" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    expect(screen.getByText("Mother Support")).toBeTruthy();
+  });
+
+  it("refresh open chat and public profile stays there", async () => {
+    const chatData: CommunityData = {
+      ...data,
+      conversations: [
+        {
+          id: "chat-1",
+          person: grace,
+          messages: [
+            {
+              id: "message-1",
+              conversationId: "chat-1",
+              senderId: "grace",
+              body: "Hello from Grace",
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          updatedAt: new Date().toISOString(),
+          unreadCount: 0,
+        },
+      ],
+    };
+    const { unmount } = render(
+      <RealCommunityPage
+        userId="me"
+        data={chatData}
+        reload={vi.fn(async () => undefined)}
+        location={{ tab: "chat", chat: "chat-1" }}
+        onLocationChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Hello from Grace")).toBeTruthy();
+    unmount();
+    render(
+      <RealCommunityPage
+        userId="me"
+        data={data}
+        reload={vi.fn(async () => undefined)}
+        location={{ tab: "friends", person: "blessing" }}
+        onLocationChange={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText(/Hello mothers/)).toBeTruthy();
+  });
+
+  it("invalid chat falls back to Chat list and invalid circle falls back inside Circles", async () => {
+    const onLocationChange = vi.fn();
+    const { unmount } = render(
+      <RealCommunityPage
+        userId="me"
+        data={data}
+        reload={vi.fn(async () => undefined)}
+        location={{ tab: "chat", chat: "missing-chat" }}
+        onLocationChange={onLocationChange}
+      />,
+    );
+    await waitFor(() =>
+      expect(onLocationChange).toHaveBeenCalledWith({ tab: "chat", chat: undefined }, true),
+    );
+    expect(screen.getByRole("heading", { name: "Chats" })).toBeTruthy();
+    unmount();
+    render(
+      <RealCommunityPage
+        userId="me"
+        data={circleData}
+        reload={vi.fn(async () => undefined)}
+        location={{ tab: "circles", circles: "yours", circle: "missing-circle" }}
+        onLocationChange={onLocationChange}
+      />,
+    );
+    await waitFor(() =>
+      expect(onLocationChange).toHaveBeenCalledWith(
+        { tab: "circles", circles: "yours", circle: undefined, circleTab: undefined },
+        true,
+      ),
+    );
+    expect(screen.getByRole("heading", { name: "Circles" })).toBeTruthy();
   });
 });

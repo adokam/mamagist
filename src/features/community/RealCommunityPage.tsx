@@ -70,6 +70,7 @@ import {
   type PublicProfile,
 } from "./communityApi";
 import { RealCircles } from "./Circles";
+import type { CommunityLocation, CommunityLocationPatch } from "./communityNavigation";
 import { CommentSheet } from "./CommentThread";
 import { NameWithBadge, VerifiedBadge } from "./Identity";
 import { UsernameField, type UsernameAvailability } from "./UsernameField";
@@ -462,14 +463,20 @@ export function RealCommunityPage({
   data,
   reload,
   initialView,
+  location,
+  onLocationChange,
 }: {
   userId: string;
   data: CommunityData;
   reload: () => Promise<void>;
-  initialView?: CommunityInitialView;
+  initialView?: CommunityInitialView | undefined;
+  location?: CommunityLocation | undefined;
+  onLocationChange?: (patch: CommunityLocationPatch, replace?: boolean) => void;
 }) {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<Tab>(initialView === "saved" ? "saved" : "home");
+  const [tab, setTabState] = useState<Tab>(
+    location?.tab ?? (initialView === "saved" ? "saved" : "home"),
+  );
   const [notice, setNotice] = useState("");
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerLifeEvent, setComposerLifeEvent] = useState(false);
@@ -483,15 +490,47 @@ export function RealCommunityPage({
   const [sharePostId, setSharePostId] = useState<string>();
   const [editingPostId, setEditingPostId] = useState<string>();
   const [editDraft, setEditDraft] = useState("");
-  const [selectedPersonId, setSelectedPersonId] = useState<string>();
+  const [selectedPersonId, setSelectedPersonIdState] = useState<string | undefined>(
+    location?.person,
+  );
   const [selectedProfile, setSelectedProfile] = useState<PublicProfile | null>();
-  const [openConversationId, setOpenConversationId] = useState<string>();
+  const [openConversationId, setOpenConversationIdState] = useState<string | undefined>(
+    location?.chat,
+  );
   const [innerMenuPostId, setInnerMenuPostId] = useState<string>();
   const [chatDraft, setChatDraft] = useState("");
   const [peopleSearch, setPeopleSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const postInput = useRef<HTMLInputElement>(null);
   const storyInput = useRef<HTMLInputElement>(null);
+  const locationChangeRef = useRef(onLocationChange);
+  locationChangeRef.current = onLocationChange;
+  function changeLocation(patch: CommunityLocationPatch, replace = false) {
+    locationChangeRef.current?.(patch, replace);
+  }
+  function setTab(next: Tab) {
+    setTabState(next);
+    setSelectedPersonIdState(undefined);
+    setSelectedProfile(undefined);
+    setOpenConversationIdState(undefined);
+    changeLocation({
+      tab: next,
+      person: undefined,
+      chat: undefined,
+      circle: undefined,
+      circleTab: undefined,
+      circles: next === "circles" ? (location?.circles ?? "yours") : undefined,
+    });
+  }
+  function setSelectedPersonId(next: string | undefined) {
+    setSelectedPersonIdState(next);
+    if (!next) setSelectedProfile(undefined);
+    changeLocation({ person: next });
+  }
+  function setOpenConversationId(next: string | undefined) {
+    setOpenConversationIdState(next);
+    changeLocation({ tab: "chat", chat: next, person: undefined });
+  }
   const me: Person = {
     id: userId,
     name: data.me.display_name || "Mamagist mother",
@@ -551,11 +590,54 @@ export function RealCommunityPage({
   }));
   useCommunityBackClose(Boolean(menuPostId), () => setMenuPostId(undefined));
   useCommunityBackClose(Boolean(innerMenuPostId), () => setInnerMenuPostId(undefined));
-  useCommunityBackClose(Boolean(selectedPersonId), () => {
-    setSelectedPersonId(undefined);
+  useCommunityBackClose(!onLocationChange && Boolean(selectedPersonId), () =>
+    setSelectedPersonIdState(undefined),
+  );
+  useCommunityBackClose(!onLocationChange && Boolean(openConversationId), () =>
+    setOpenConversationIdState(undefined),
+  );
+  useEffect(() => {
+    if (!location) return;
+    setTabState(location.tab);
+    setSelectedPersonIdState(location.person);
+    setOpenConversationIdState(location.chat);
+  }, [location?.chat, location?.person, location?.tab]);
+  useEffect(() => {
+    if (!selectedPersonId) {
+      setSelectedProfile(undefined);
+      return;
+    }
+    let live = true;
     setSelectedProfile(undefined);
-  });
-  useCommunityBackClose(Boolean(openConversationId), () => setOpenConversationId(undefined));
+    void loadPublicProfile(selectedPersonId)
+      .then((profile) => live && setSelectedProfile(profile))
+      .catch(() => live && setSelectedProfile(null));
+    return () => {
+      live = false;
+    };
+  }, [selectedPersonId]);
+  useEffect(() => {
+    if (tab === "notifications" && unreadNotifications > 0) {
+      void markNotificationsRead(userId)
+        .then(reload)
+        .catch(() => undefined);
+    }
+  }, [reload, tab, unreadNotifications, userId]);
+  useEffect(() => {
+    if (location?.person && !data.allPeople.some((person) => person.id === location.person)) {
+      setSelectedPersonIdState(undefined);
+      changeLocation({ person: undefined }, true);
+    }
+    if (
+      location?.chat &&
+      !data.conversations.some((conversation) => conversation.id === location.chat)
+    ) {
+      setOpenConversationIdState(undefined);
+      changeLocation({ tab: "chat", chat: undefined }, true);
+      setNotice("That chat is not available. Choose another chat.");
+    }
+    // changeLocation reads the latest callback through a ref.
+  }, [data.allPeople, data.conversations, location?.chat, location?.person]);
   const selectedFriends = selectedPerson
     ? data.publicFriendships.flatMap((item) => {
         const friendId =
@@ -641,12 +723,8 @@ export function RealCommunityPage({
   }
 
   function openProfile(person: Person) {
-    setSelectedPersonId(person.id);
-    setSelectedProfile(undefined);
     setMenuPostId(undefined);
-    void loadPublicProfile(person.id)
-      .then((profile) => setSelectedProfile(profile))
-      .catch(() => setSelectedProfile(null));
+    setSelectedPersonId(person.id);
   }
 
   function openStory(story: CommunityStory) {
@@ -655,6 +733,8 @@ export function RealCommunityPage({
   }
 
   function showConversation(id: string) {
+    setTabState("chat");
+    setSelectedPersonIdState(undefined);
     setOpenConversationId(id);
     void markConversationRead(userId, id)
       .then(reload)
@@ -970,7 +1050,13 @@ export function RealCommunityPage({
             <div className="mt-2 flex gap-2">
               <button
                 type="button"
-                disabled={busy || (!editDraft.trim() && !post.imageUrl && !post.sharedFromPostId && !post.sharedOriginalUnavailable)}
+                disabled={
+                  busy ||
+                  (!editDraft.trim() &&
+                    !post.imageUrl &&
+                    !post.sharedFromPostId &&
+                    !post.sharedOriginalUnavailable)
+                }
                 onClick={() =>
                   void act(() => editPost(post.id, editDraft), "Post updated.").then((ok) => {
                     if (ok) setEditingPostId(undefined);
@@ -1088,7 +1174,9 @@ export function RealCommunityPage({
                           icon={<Flag className="h-5 w-5" />}
                           label="Report original post"
                           onClick={() => {
-                            const reason = window.prompt("Why are you reporting this original post?");
+                            const reason = window.prompt(
+                              "Why are you reporting this original post?",
+                            );
                             setInnerMenuPostId(undefined);
                             if (reason?.trim()) {
                               void act(
@@ -1282,7 +1370,6 @@ export function RealCommunityPage({
                 }
                 aria-current={tab === id ? "page" : undefined}
                 onClick={() => {
-                  setSelectedPersonId(undefined);
                   setTab(id);
                   if (id === "notifications")
                     void markNotificationsRead(userId)
@@ -1521,8 +1608,6 @@ export function RealCommunityPage({
                       void act(async () => {
                         const id = await startConversation(selectedPerson.id);
                         showConversation(id);
-                        setSelectedPersonId(undefined);
-                        setTab("chat");
                       }, `Chat with ${selectedPerson.name} is open.`);
                     }}
                     className="flex h-11 items-center justify-center gap-2 rounded-full border-2 border-[#7b1e2b] text-sm font-extrabold text-[#7b1e2b] dark:text-[#ffd3c0]"
@@ -1963,7 +2048,6 @@ export function RealCommunityPage({
                     void act(async () => {
                       const id = await startConversation(item.person.id);
                       showConversation(id);
-                      setTab("chat");
                     }, `Chat with ${item.person.name} is open.`)
                   }
                   className="h-10 rounded-xl bg-[#7b1e2b] px-3 text-sm font-extrabold text-white"
@@ -1997,6 +2081,8 @@ export function RealCommunityPage({
           openComposer={(circleId) => openComposer(false, circleId)}
           openPhotoComposer={(circleId) => openPhotoComposer(circleId)}
           openPicture={(post) => setViewerPostId(post.id)}
+          location={location}
+          onLocationChange={onLocationChange}
           onBackToCommunity={() => setTab("home")}
         />
       )}

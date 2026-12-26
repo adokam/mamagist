@@ -7,6 +7,7 @@ vi.setConfig({ testTimeout: 15000 });
 const navigate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
+  useSearch: () => ({}),
 }));
 vi.mock("@/features/auth/AuthProvider", () => ({
   useAuth: () => ({ user: { id: "user-1" }, loading: false }),

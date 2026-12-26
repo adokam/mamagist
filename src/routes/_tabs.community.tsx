@@ -1,14 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { CommunityPage } from "@/features/community/CommunityPage";
+import { validateCommunitySearch } from "@/features/community/communityNavigation";
 
 export const Route = createFileRoute("/_tabs/community")({
-  validateSearch: (search: Record<string, unknown>) => ({
-    view:
-      search.view === "saved"
-        ? search.view
-        : undefined,
-  }),
+  validateSearch: validateCommunitySearch,
   head: () => ({
     meta: [
       { title: "Community | Mamagist" },

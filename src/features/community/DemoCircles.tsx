@@ -18,9 +18,10 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { validateCircleName } from "./communityApi";
+import type { CommunityLocation, CommunityLocationPatch } from "./communityNavigation";
 import { NameWithBadge } from "./Identity";
 import { useCommunityBackClose } from "./PostMedia";
 import { FacebookTimestamp, POST_LIST_CLASS, POST_SECTION_CLASS } from "./timestamp";
@@ -172,6 +173,8 @@ export function DemoCircles({
   onOpenProfile,
   onComment,
   onShare,
+  location,
+  onLocationChange,
   onBackToCommunity,
 }: {
   posts: DemoCirclePost[];
@@ -187,14 +190,20 @@ export function DemoCircles({
   onOpenProfile: (name: string) => void;
   onComment: (post: DemoCirclePost) => void;
   onShare: (post: DemoCirclePost) => void;
+  location?: CommunityLocation | undefined;
+  onLocationChange?: (patch: CommunityLocationPatch, replace?: boolean) => void;
   onBackToCommunity: () => void;
 }) {
   const [circles, setCircles] = useState(INITIAL_DEMO_CIRCLES);
-  const [subtab, setSubtab] = useState<"yours" | "posts" | "discover">("yours");
+  const [subtab, setSubtabState] = useState<"yours" | "posts" | "discover">(
+    location?.circles ?? "yours",
+  );
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string>();
-  const [circleTab, setCircleTab] = useState<"posts" | "about" | "photos" | "members">("posts");
+  const [selectedId, setSelectedIdState] = useState<string | undefined>(location?.circle);
+  const [circleTab, setCircleTabState] = useState<"posts" | "about" | "photos" | "members">(
+    location?.circleTab ?? "posts",
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [circleSearchOpen, setCircleSearchOpen] = useState(false);
   const [circleSearch, setCircleSearch] = useState("");
@@ -207,9 +216,64 @@ export function DemoCircles({
   const [formError, setFormError] = useState("");
 
   const selected = circles.find((circle) => circle.id === selectedId);
-  useCommunityBackClose(!selectedId, onBackToCommunity);
-  useCommunityBackClose(Boolean(selectedId), () => setSelectedId(undefined));
+  const locationChangeRef = useRef(onLocationChange);
+  locationChangeRef.current = onLocationChange;
+  function changeLocation(patch: CommunityLocationPatch, replace = false) {
+    locationChangeRef.current?.(patch, replace);
+  }
+  function setSubtab(next: "yours" | "posts" | "discover") {
+    setSubtabState(next);
+    setSelectedIdState(undefined);
+    changeLocation({ tab: "circles", circles: next, circle: undefined, circleTab: undefined });
+  }
+  function setSelectedId(next: string | undefined) {
+    setSelectedIdState(next);
+    changeLocation({
+      tab: "circles",
+      circles: "yours",
+      circle: next,
+      circleTab: next ? circleTab : undefined,
+    });
+  }
+  function setCircleTab(next: "posts" | "about" | "photos" | "members") {
+    setCircleTabState(next);
+    if (selectedId) {
+      changeLocation({
+        tab: "circles",
+        circles: "yours",
+        circle: selectedId,
+        circleTab: next === "posts" ? undefined : next,
+      });
+    }
+  }
+  useCommunityBackClose(!onLocationChange && !selectedId, onBackToCommunity);
+  useCommunityBackClose(!onLocationChange && Boolean(selectedId), () =>
+    setSelectedIdState(undefined),
+  );
   useCommunityBackClose(menuOpen, () => setMenuOpen(false));
+  useEffect(() => {
+    if (!location || location.tab !== "circles") return;
+    setSubtabState(location.circles ?? "yours");
+    setSelectedIdState(location.circle);
+    setCircleTabState(location.circleTab ?? "posts");
+  }, [location?.circle, location?.circleTab, location?.circles, location?.tab]);
+  useEffect(() => {
+    if (!location?.circle) return;
+    const circle = circles.find((item) => item.id === location.circle);
+    if (!circle || !circle.joined) {
+      setSelectedIdState(undefined);
+      setSubtabState(circle ? "discover" : "yours");
+      changeLocation(
+        {
+          tab: "circles",
+          circles: circle ? "discover" : "yours",
+          circle: undefined,
+          circleTab: undefined,
+        },
+        true,
+      );
+    }
+  }, [circles, location?.circle]);
 
   const matches = (circle: DemoCircle) => {
     const query = search.trim().toLowerCase();
@@ -232,8 +296,9 @@ export function DemoCircles({
   const joinedIds = new Set(joined.map((circle) => circle.id));
 
   function openCircle(circle: DemoCircle) {
-    setSelectedId(circle.id);
-    setCircleTab("posts");
+    setSelectedIdState(circle.id);
+    setCircleTabState("posts");
+    changeLocation({ tab: "circles", circles: "yours", circle: circle.id, circleTab: undefined });
     setCircles((old) =>
       old.map((item) => (item.id === circle.id ? { ...item, newPosts: 0 } : item)),
     );

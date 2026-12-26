@@ -49,6 +49,7 @@ import {
   type Person,
 } from "./communityApi";
 import { NameWithBadge } from "./Identity";
+import type { CommunityLocation, CommunityLocationPatch } from "./communityNavigation";
 import { useCommunityBackClose } from "./PostMedia";
 import { POST_LIST_CLASS } from "./timestamp";
 
@@ -185,6 +186,8 @@ export function RealCircles({
   openComposer,
   openPhotoComposer,
   openPicture,
+  location,
+  onLocationChange,
   onBackToCommunity,
 }: {
   userId: string;
@@ -199,13 +202,17 @@ export function RealCircles({
   openComposer: (circleId: string) => void;
   openPhotoComposer: (circleId: string) => void;
   openPicture: (post: CommunityPost) => void;
+  location?: CommunityLocation | undefined;
+  onLocationChange?: (patch: CommunityLocationPatch, replace?: boolean) => void;
   onBackToCommunity: () => void;
 }) {
-  const [subtab, setSubtab] = useState<CirclesSubtab>("yours");
+  const [subtab, setSubtabState] = useState<CirclesSubtab>(location?.circles ?? "yours");
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [selectedCircleId, setSelectedCircleId] = useState<string>();
-  const [circleTab, setCircleTab] = useState<CircleViewTab>("posts");
+  const [selectedCircleId, setSelectedCircleIdState] = useState<string | undefined>(
+    location?.circle,
+  );
+  const [circleTab, setCircleTabState] = useState<CircleViewTab>(location?.circleTab ?? "posts");
   const [circleSearchOpen, setCircleSearchOpen] = useState(false);
   const [circleSearch, setCircleSearch] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -223,6 +230,36 @@ export function RealCircles({
   const [formFile, setFormFile] = useState<File>();
   const [formError, setFormError] = useState("");
   const formInput = useRef<HTMLInputElement>(null);
+  const locationChangeRef = useRef(onLocationChange);
+  locationChangeRef.current = onLocationChange;
+  function changeLocation(patch: CommunityLocationPatch, replace = false) {
+    locationChangeRef.current?.(patch, replace);
+  }
+  function setSubtab(next: CirclesSubtab) {
+    setSubtabState(next);
+    setSelectedCircleIdState(undefined);
+    changeLocation({ tab: "circles", circles: next, circle: undefined, circleTab: undefined });
+  }
+  function setSelectedCircleId(next: string | undefined) {
+    setSelectedCircleIdState(next);
+    changeLocation({
+      tab: "circles",
+      circles: "yours",
+      circle: next,
+      circleTab: next ? circleTab : undefined,
+    });
+  }
+  function setCircleTab(next: CircleViewTab) {
+    setCircleTabState(next);
+    if (selectedCircleId) {
+      changeLocation({
+        tab: "circles",
+        circles: "yours",
+        circle: selectedCircleId,
+        circleTab: next === "posts" ? undefined : next,
+      });
+    }
+  }
 
   const hiddenPostIds = useMemo(() => new Set(data.hiddenPostIds), [data.hiddenPostIds]);
   const joinedCircles = useMemo(
@@ -240,9 +277,33 @@ export function RealCircles({
     .map((item) => item.person);
   const circlesReady = data.circles.every((circle) => circle.circlesReady !== false);
 
-  useCommunityBackClose(!selectedCircleId, onBackToCommunity);
-  useCommunityBackClose(Boolean(selectedCircleId), () => closeCircle());
+  useCommunityBackClose(!onLocationChange && !selectedCircleId, onBackToCommunity);
+  useCommunityBackClose(!onLocationChange && Boolean(selectedCircleId), () => closeCircle());
   useCommunityBackClose(menuOpen, () => setMenuOpen(false));
+  useEffect(() => {
+    if (!location || location.tab !== "circles") return;
+    setSubtabState(location.circles ?? "yours");
+    setSelectedCircleIdState(location.circle);
+    setCircleTabState(location.circleTab ?? "posts");
+  }, [location?.circle, location?.circleTab, location?.circles, location?.tab]);
+  useEffect(() => {
+    if (!location?.circle) return;
+    const circle = data.circles.find((item) => item.id === location.circle);
+    if (!circle || !circle.joined) {
+      setSelectedCircleIdState(undefined);
+      setSubtabState(circle ? "discover" : "yours");
+      changeLocation(
+        {
+          tab: "circles",
+          circles: circle ? "discover" : "yours",
+          circle: undefined,
+          circleTab: undefined,
+        },
+        true,
+      );
+      if (!circle) setNotice("That circle is not available. Choose another circle.");
+    }
+  }, [data.circles, location?.circle]);
 
   useEffect(() => {
     if (!pendingOpenId) return;
@@ -263,8 +324,9 @@ export function RealCircles({
   }
 
   function openCircle(circle: CommunityCircle) {
-    setSelectedCircleId(circle.id);
-    setCircleTab("posts");
+    setSelectedCircleIdState(circle.id);
+    setCircleTabState("posts");
+    changeLocation({ tab: "circles", circles: "yours", circle: circle.id, circleTab: undefined });
     setCircleSearch("");
     setCircleSearchOpen(false);
     setMenuOpen(false);
@@ -272,7 +334,8 @@ export function RealCircles({
   }
 
   function closeCircle() {
-    setSelectedCircleId(undefined);
+    setSelectedCircleIdState(undefined);
+    changeLocation({ tab: "circles", circles: "yours", circle: undefined, circleTab: undefined });
     setMenuOpen(false);
     setCircleSearchOpen(false);
     setCircleSearch("");
@@ -403,8 +466,14 @@ export function RealCircles({
     void act(() => leaveCircle(userId, circle.id), `You left ${circle.name}.`).then((ok) => {
       if (ok) {
         setMenuOpen(false);
-        setSelectedCircleId(undefined);
-        setSubtab("discover");
+        setSelectedCircleIdState(undefined);
+        setSubtabState("discover");
+        changeLocation({
+          tab: "circles",
+          circles: "discover",
+          circle: undefined,
+          circleTab: undefined,
+        });
       }
     });
   }

@@ -197,7 +197,6 @@ The Mamagist title row and Home, Friends, Circles, Chat and Notifications tab ro
 - Demo fallback mirrors Your Circles, Posts, Discover, inside circle, menu
   and create locally, clearly labelled demo.
 
-
 ## Community shared posts (2026-12-26)
 
 - Sharing to feed or a circle creates a real outer post pointing at the original post with `shared_from_post_id`. Original words and picture are not copied and no Shared from line is written.
@@ -207,3 +206,7 @@ The Mamagist title row and Home, Friends, Circles, Chat and Notifications tab ro
 - Original author receives a `post_share` notification. Friend chat and outside sharing send clean original words and picture link without a Shared from line.
 - Legacy copied shares beginning with Shared from are cleaned in display only. Database rows are not deleted or guessed backfilled.
 - Migration `20261226210000_social_shared_posts.sql` must run live after push. Before it runs, sharing falls back to clean copied words and picture so Community does not lock.
+
+## Refresh navigation (2026-12-26)
+
+Community place lives in validated address search values: tab, Circles subtab, circle id, circle inner tab, chat id and person id. Refresh, phone back, forward and reopening a copied Community link stay on the same tab, circle, chat or public profile. Invalid ids fall back inside Community, not app Home. No message text, health data, due date or private pregnancy detail goes in the address. Profile view also lives in its address. Auth loading waits for the saved browser session check before deciding signed out, so refresh does not bounce through login to Home.

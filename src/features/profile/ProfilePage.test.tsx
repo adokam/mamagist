@@ -4,12 +4,22 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to, search: _search, ...props }: { children: ReactNode; to: string; search?: unknown }) => (
+  Link: ({
+    children,
+    to,
+    search: _search,
+    ...props
+  }: {
+    children: ReactNode;
+    to: string;
+    search?: unknown;
+  }) => (
     <a href={to} {...props}>
       {children}
     </a>
   ),
   useNavigate: () => vi.fn(),
+  useSearch: () => ({}),
 }));
 
 vi.mock("@/features/auth/AuthProvider", () => ({
@@ -90,7 +100,14 @@ vi.mock("@/features/community/communityApi", () => ({
         body: "My public post",
         imageUrl: "https://example.com/post.jpg",
         createdAt: new Date().toISOString(),
-        author: { id: "me", name: "Daniel Ameh", username: "danielameh", isVerified: false, avatarUrl: null, initials: "DA" },
+        author: {
+          id: "me",
+          name: "Daniel Ameh",
+          username: "danielameh",
+          isVerified: false,
+          avatarUrl: null,
+          initials: "DA",
+        },
         likeCount: 0,
         likedByMe: false,
         savedByMe: false,
@@ -103,7 +120,14 @@ vi.mock("@/features/community/communityApi", () => ({
         userId: "me",
         imageUrl: "https://example.com/story.jpg",
         caption: "",
-        author: { id: "me", name: "Daniel Ameh", username: "danielameh", isVerified: false, avatarUrl: null, initials: "DA" },
+        author: {
+          id: "me",
+          name: "Daniel Ameh",
+          username: "danielameh",
+          isVerified: false,
+          avatarUrl: null,
+          initials: "DA",
+        },
       },
     ],
     people: [],
@@ -111,12 +135,29 @@ vi.mock("@/features/community/communityApi", () => ({
     circles: [],
     conversations: [],
     allPeople: [
-      { id: "me", name: "Daniel Ameh", username: "danielameh", isVerified: false, avatarUrl: null, initials: "DA" },
-      { id: "grace", name: "Grace Ade", username: "graceade", isVerified: false, avatarUrl: null, initials: "GA" },
+      {
+        id: "me",
+        name: "Daniel Ameh",
+        username: "danielameh",
+        isVerified: false,
+        avatarUrl: null,
+        initials: "DA",
+      },
+      {
+        id: "grace",
+        name: "Grace Ade",
+        username: "graceade",
+        isVerified: false,
+        avatarUrl: null,
+        initials: "GA",
+      },
     ],
     publicFriendships: [{ requesterId: "me", addresseeId: "grace" }],
     followingIds: ["grace"],
-    follows: [{ followerId: "grace", followingId: "me" }, { followerId: "me", followingId: "grace" }],
+    follows: [
+      { followerId: "grace", followingId: "me" },
+      { followerId: "me", followingId: "grace" },
+    ],
     hiddenPostIds: [],
     notifications: [],
     isAdmin: false,
@@ -158,11 +199,17 @@ describe("ProfilePage public preview", () => {
 
   it("main profile is Facebook style and private details stay in menu", async () => {
     renderProfile();
-    expect((await screen.findAllByRole("heading", { name: "Daniel Ameh" })).length).toBeGreaterThan(0);
+    expect((await screen.findAllByRole("heading", { name: "Daniel Ameh" })).length).toBeGreaterThan(
+      0,
+    );
     expect(screen.getByText("Mother").className).toContain("text-center");
     expect(screen.getByText("@danielameh")).toBeTruthy();
     expect(screen.queryByLabelText("Verified official account")).toBeNull();
-    expect(screen.getAllByRole("heading", { name: "Daniel Ameh" }).some((heading) => heading.className.includes("text-center"))).toBe(true);
+    expect(
+      screen
+        .getAllByRole("heading", { name: "Daniel Ameh" })
+        .some((heading) => heading.className.includes("text-center")),
+    ).toBe(true);
     expect(screen.getByText("Mother").parentElement?.className).toContain("text-center");
     expect(screen.getByRole("button", { name: "Update cover photo" }).className).toContain("h-10");
     expect(screen.queryByRole("button", { name: /Remove cover/ })).toBeNull();
@@ -175,9 +222,13 @@ describe("ProfilePage public preview", () => {
     expect(screen.getByRole("button", { name: "Add to story" })).toBeTruthy();
     const postsHeading = screen.getByRole("heading", { name: "Posts" });
     const composerButton = screen.getByRole("button", { name: /Post a status update/ });
-    expect(postsHeading.compareDocumentPosition(composerButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      postsHeading.compareDocumentPosition(composerButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(postsHeading.className).toContain("px-4");
-    expect(composerButton.closest("div")?.parentElement?.parentElement?.className).toContain("px-4");
+    expect(composerButton.closest("div")?.parentElement?.parentElement?.className).toContain(
+      "px-4",
+    );
     expect(screen.getByRole("button", { name: "Photo" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Story" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Life event" })).toBeTruthy();
@@ -203,20 +254,30 @@ describe("ProfilePage public preview", () => {
     renderProfile();
     const menu = await openMenu();
     fireEvent.click(within(menu).getByRole("button", { name: /View as public/ }));
-    expect(await screen.findByText("This content on your profile is public to joined mothers.")).toBeTruthy();
+    expect(
+      await screen.findByText("This content on your profile is public to joined mothers."),
+    ).toBeTruthy();
     expect(screen.getAllByRole("heading", { name: "Daniel Ameh" }).length).toBeGreaterThan(0);
     expect(screen.getByText("Mother")).toBeTruthy();
     expect(screen.getAllByText("Abuja").length).toBeGreaterThan(0);
     expect(screen.getByText("My public post")).toBeTruthy();
     expect(screen.getByText("Grace Ade")).toBeTruthy();
-    expect((screen.getByRole("button", { name: /Add friend/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: /Follow/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Add friend/ }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect((screen.getByRole("button", { name: /Follow/ }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
     expect(document.body.textContent).not.toContain("Private Full Name");
     expect(document.body.textContent).not.toContain("Kano");
     expect(document.body.textContent).not.toContain("Pregnant");
     expect(document.body.textContent).not.toContain("First baby");
     fireEvent.click(screen.getByRole("button", { name: "Exit" }));
-    await waitFor(() => expect(screen.queryByText("This content on your profile is public to joined mothers.")).toBeNull());
+    await waitFor(() =>
+      expect(
+        screen.queryByText("This content on your profile is public to joined mothers."),
+      ).toBeNull(),
+    );
     expect(screen.getByRole("button", { name: "Profile menu" })).toBeTruthy();
   });
 
@@ -245,7 +306,9 @@ describe("ProfilePage public preview", () => {
     expect(screen.getByRole("button", { name: "Post Photos" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open Uploads album, 2 photos" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open Cover photos album, 1 photo" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open Profile pictures album, 1 photo" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Open Profile pictures album, 1 photo" }),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Cover photos album, 1 photo" }));
     fireEvent.click(screen.getByRole("button", { name: "Open Daniel Ameh photo" }));
     fireEvent.click(screen.getByRole("button", { name: "Picture options" }));
@@ -259,19 +322,24 @@ describe("ProfilePage public preview", () => {
     renderProfile();
     const menu = await openMenu();
     fireEvent.click(within(menu).getByRole("button", { name: /View as public/ }));
-    expect(await screen.findByText("This content on your profile is public to joined mothers.")).toBeTruthy();
+    expect(
+      await screen.findByText("This content on your profile is public to joined mothers."),
+    ).toBeTruthy();
     window.history.back();
-    await waitFor(() => expect(screen.queryByText("This content on your profile is public to joined mothers.")).toBeNull());
+    await waitFor(() =>
+      expect(
+        screen.queryByText("This content on your profile is public to joined mothers."),
+      ).toBeNull(),
+    );
     expect(screen.getByRole("button", { name: "Profile menu" })).toBeTruthy();
   });
 });
-
 
 describe("ProfilePage username edit", () => {
   it("shows username locked for 30 days with next change date", async () => {
     renderProfile();
     fireEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
-    const username = await screen.findByLabelText("Username") as HTMLInputElement;
+    const username = (await screen.findByLabelText("Username")) as HTMLInputElement;
     expect(username.value).toBe("danielameh");
     expect(username.disabled).toBe(true);
     expect(screen.getByText(/Username can be changed once every 30 days/)).toBeTruthy();

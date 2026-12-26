@@ -3,6 +3,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ProfilePage } from "@/features/profile/ProfilePage";
 
 export const Route = createFileRoute("/_tabs/profile")({
+  validateSearch: (search: Record<string, unknown>) =>
+    ({
+      view: ["menu", "pregnancy", "edit-public", "admin", "preview"].includes(String(search.view))
+        ? (search.view as "menu" | "pregnancy" | "edit-public" | "admin" | "preview")
+        : undefined,
+    }) as { view?: "menu" | "pregnancy" | "edit-public" | "admin" | "preview" },
   head: () => ({
     meta: [
       { title: "Profile | Mamagist" },
