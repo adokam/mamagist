@@ -374,3 +374,5 @@ Community place lives in validated address search values: tab, Circles subtab, c
   recovery off when checked on 2026-12-26. The parent or owner must
   verify the Supabase Auth settings in the dashboard. Code cannot set
   email confirmation, rate limits or the redirect allowlist.
+
+- Post words show the first paragraph in feeds with Facebook style …see more. Tapping it expands the exact remaining paragraphs in place and See less wraps them again. A very long first paragraph is shortened in the feed. This applies to Home, profile, Circles, Saved and shared posts. Comments stay unchanged.

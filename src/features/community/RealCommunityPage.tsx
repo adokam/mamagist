@@ -103,6 +103,7 @@ import {
   type AudienceSelection,
 } from "./audience";
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
+import { PostBodyText } from "./PostBodyText";
 import { SafeText } from "./SafeText";
 import { CoverPictureButton, ProfilePictureButton } from "./ProfilePictureEditor";
 import { buildPhotoAlbums, SocialProfile, type CommunityPhoto } from "./SocialProfile";
@@ -1357,7 +1358,7 @@ export function RealCommunityPage({
         ) : (
           post.body && (
             <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-              <SafeText text={post.body} />
+              <PostBodyText key={post.id} text={post.body} />
             </p>
           )
         )}
@@ -1515,7 +1516,7 @@ export function RealCommunityPage({
                 )}
                 {post.sharedOriginal.body && (
                   <p className="px-3 pt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-                    <SafeText text={post.sharedOriginal.body} />
+                    <PostBodyText key={post.sharedOriginal.id} text={post.sharedOriginal.body} />
                   </p>
                 )}
                 {post.sharedOriginal.imageUrl && (

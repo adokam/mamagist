@@ -45,6 +45,7 @@ import {
   type PostAudience,
 } from "./audience";
 import { ComposerBar, FullCreatePostPage, type CreatePostDraft } from "./CreatePost";
+import { PostBodyText } from "./PostBodyText";
 import { SafeText } from "./SafeText";
 import { DemoCircles } from "./DemoCircles";
 import { INITIAL_DEMO_CIRCLES, type DemoCircle } from "./demoCirclesData";
@@ -1609,7 +1610,7 @@ function DemoCommunityPage({
           </div>
         ) : (
           <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-            <SafeText text={post.text} />
+            <PostBodyText key={post.id} text={post.text} />
           </p>
         )}
         {post.imageUrl && (
@@ -1656,7 +1657,7 @@ function DemoCommunityPage({
                 </button>
                 {post.sharedOriginal.text && (
                   <p className="px-3 pt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-                    <SafeText text={post.sharedOriginal.text} />
+                    <PostBodyText key={post.sharedOriginal.id} text={post.sharedOriginal.text} />
                   </p>
                 )}
                 {post.sharedOriginal.imageUrl && (
@@ -1942,7 +1943,7 @@ function DemoCommunityPage({
                   </p>
                   {post.text && (
                     <p className="mt-1 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-                      <SafeText text={post.text} />
+                      <PostBodyText key={post.id} text={post.text} />
                     </p>
                   )}
                   {post.imageUrl && (

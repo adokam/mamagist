@@ -25,6 +25,7 @@ import { INITIAL_DEMO_CIRCLES, type DemoCircle } from "./demoCirclesData";
 import type { CommunityLocation, CommunityLocationPatch } from "./communityNavigation";
 import { NameWithBadge } from "./Identity";
 import { InviteMotherButton } from "./InviteMother";
+import { PostBodyText } from "./PostBodyText";
 import { useCommunityBackClose } from "./PostMedia";
 import { FacebookTimestamp, POST_LIST_CLASS, POST_SECTION_CLASS } from "./timestamp";
 
@@ -292,7 +293,7 @@ export function DemoCircles({
           </button>
         </div>
         <p className="mt-2 px-4 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-          {post.text}
+          <PostBodyText key={post.id} text={post.text} />
         </p>
         {post.imageUrl && (
           <button
@@ -339,7 +340,7 @@ export function DemoCircles({
                 </button>
                 {post.sharedOriginal.text && (
                   <p className="px-3 pt-2 text-[15px] leading-relaxed break-words whitespace-pre-wrap">
-                    {post.sharedOriginal.text}
+                    <PostBodyText key={post.sharedOriginal.id} text={post.sharedOriginal.text} />
                   </p>
                 )}
                 {post.sharedOriginal.imageUrl && (
