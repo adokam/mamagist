@@ -46,7 +46,7 @@ describe("privacy policy page", () => {
     expect(text).toContain("online female voice from the phone maker or browser");
     expect(text).toContain("we send Groq your first message in that chat and Debby's reply");
     expect(text).toContain("title is shown only to you");
-    expect(PRIVACY_POLICY_VERSION).toBe("2026-12-27-debby-web-search");
+    expect(PRIVACY_POLICY_VERSION).toBe("2026-12-27-legal-operator");
     expect(text).toContain("For typed questions that need fresh facts, Debby may search the web.");
     expect(text).toContain("general topics, not only pregnancy");
     expect(text).toContain("remove your name, pregnancy week, due date and other private profile details");
