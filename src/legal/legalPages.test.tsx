@@ -9,6 +9,7 @@ import {
   COURT_CITY,
   DATA_REGION,
   LAST_UPDATED,
+  PRIVACY_POLICY_VERSION,
 } from "./legalInfo";
 import { PrivacyPage } from "./PrivacyPage";
 import { TermsPage } from "./TermsPage";
@@ -45,6 +46,13 @@ describe("privacy policy page", () => {
     expect(text).toContain("online female voice from the phone maker or browser");
     expect(text).toContain("we send Groq your first message in that chat and Debby's reply");
     expect(text).toContain("title is shown only to you");
+    expect(PRIVACY_POLICY_VERSION).toBe("2026-12-27-debby-web-search");
+    expect(text).toContain("For typed questions that need fresh facts, Debby may search the web.");
+    expect(text).toContain("general topics, not only pregnancy");
+    expect(text).toContain("remove your name, pregnancy week, due date and other private profile details");
+    expect(text).toContain("cleaned search words go to Groq and its search provider");
+    expect(text).toContain("Sources do not show under normal answers.");
+    expect(text).toContain("Voice call does not search yet.");
     expect(text).not.toContain("time you were last active");
     expect(text).toContain("mother tools entries");
     expect(text).toContain("always speaks with a female voice");

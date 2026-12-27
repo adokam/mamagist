@@ -58,6 +58,7 @@ const sections: LegalSection[] = [
     heading: "5. Debby is an AI",
     paragraphs: [
       "Debby is an AI guide. She is not a doctor. When you send a message, we send it to our AI provider, Groq, so it can write a reply. With your message we also send your first name, your pregnancy week or your baby's age, your stage, Debby's short notes about you, and your recent messages in that chat. We do not send your email, your last name, or your password. Debby can make mistakes and she cannot diagnose you.",
+      "For typed questions that need fresh facts, Debby may search the web. This can include general topics, not only pregnancy. Before search, we remove your name, pregnancy week, due date and other private profile details from the search words. The cleaned search words go to Groq and its search provider. Sources do not show under normal answers. Voice call does not search yet.",
       "If you use the microphone, we send your recording to Groq to turn it into text. We do not keep the recording. In an emergency, go to a hospital.",
       "The AI also writes a short title for each chat. To write it, we send Groq your first message in that chat and Debby's reply. We do not send your name for the title. The title is shown only to you in your chat list.",
       "On a voice call, Debby always speaks with a female voice from your phone. We choose a female voice stored on your phone first when one is available. If none is stored on your phone, we use an online female voice from the phone maker or browser when one is available, so Debby's reply words could leave your phone to be spoken. If your phone lists no female voice at all, Debby uses your phone default voice. The microphone is closed while Debby thinks or speaks. If your browser can write your words live, your browser speech service may hear your voice to write them, and no recording is made by Mamagist. In Chrome, live words may send your voice to Google to turn it into words. This happens only when you use the voice call in Chrome. Only when your browser cannot write your words live, or gives no words for sound it heard, does the call use your microphone to record your turn and send that recording to Groq to write your final words. We do not keep a recording of the call.",
@@ -67,7 +68,7 @@ const sections: LegalSection[] = [
     heading: "6. Who else handles your information",
     paragraphs: [
       `Supabase hosts our database and sign in. Your data is stored in ${DATA_REGION}.`,
-      "Groq provides the AI. It handles your messages, chat title text and microphone recordings outside Nigeria.",
+      "Groq provides the AI. It handles your messages, cleaned web search words, chat title text and microphone recordings outside Nigeria. Groq uses a search provider for web search.",
       "Google may handle your voice during a voice call in Chrome if live words are on. In another browser, that browser speech service may handle your voice. Your phone maker or browser may handle Debby's reply words if your phone uses an online voice to speak them.",
       "Vercel hosts the website. It does not receive your health information.",
       "We share only what each service needs to work.",
